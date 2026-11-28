@@ -102,6 +102,7 @@ h1, h2, h3, p {margin:0}
 h1 {font-size:clamp(17px, 2.6vw, 25px); letter-spacing:-.025em; margin-right:auto}
 .heading time {color:var(--sub); white-space:nowrap; font-size:12px}
 #reload {font-size:18px; width:36px; padding:3px}
+#vehicle-favorites {font-size:19px; width:36px; padding:3px}
 #filters {display:flex; gap:5px; max-width:100%; overflow:auto; scrollbar-width:none}
 #filters button {white-space:nowrap}
 #status {width:100%; color:var(--sub); font-size:12px}
@@ -167,6 +168,13 @@ form :is(input,select,textarea) {width:100%; min-width:0; min-height:37px; paddi
 .vehicle-type-option[aria-selected="true"] {font-weight:650}
 .vehicle-type-check {margin-left:auto; visibility:hidden}
 .vehicle-type-option[aria-selected="true"] .vehicle-type-check {visibility:visible}
+.favorites-search {width:100%; min-width:0; min-height:36px; padding:6px 8px; font-size:16px}
+.favorite-list li {display:flex; align-items:center; gap:6px}
+.favorite-vehicle {display:flex; align-items:center; gap:8px; flex:1; min-width:0; border:0; padding:4px 5px; text-align:left}
+.favorite-vehicle:hover {background:var(--tint)}
+.favorite-vehicle span {display:block; min-width:0; overflow-wrap:anywhere}
+.favorite-vehicle small {display:block; color:var(--sub); font-weight:400}
+.favorite-notes {white-space:pre-wrap}
 textarea {min-height:59px; resize:vertical}
 .form-note, .subtle {color:var(--sub); font-size:12px}
 .form-error {color:var(--working); font-size:12px}
@@ -291,7 +299,7 @@ textarea {min-height:59px; resize:vertical}
 <body>
 <main class="workspace">
   <header class="toolbar">
-    <div class="heading"><h1>Mapa del recinto</h1><time id="day"></time><button id="reload" type="button" aria-label="Actualizar mapa" title="Actualizar mapa">↻</button><button id="add" class="primary" type="button" disabled>＋ Agregar</button></div>
+    <div class="heading"><h1>Mapa del recinto</h1><time id="day"></time><button id="reload" type="button" aria-label="Actualizar mapa" title="Actualizar mapa">↻</button><button id="vehicle-favorites" type="button" aria-label="Vehículos favoritos" title="Vehículos favoritos" hidden>☆</button><button id="add" class="primary" type="button" disabled>＋ Agregar</button></div>
     <nav id="filters" aria-label="Capas del mapa">
       <button type="button" data-filter="all" aria-pressed="true">Todo</button>
       <button type="button" data-filter="cabins">Cabañas</button>
@@ -1271,6 +1279,7 @@ async function fetchSnapshot() {
     byId('day').dateTime = fresh.fecha;
     byId('day').textContent = simpleDate.format(new Date(fresh.fecha + 'T12:00:00Z'));
     byId('add').disabled = !['vehiculo', 'persona', 'tarea', 'lavanderia'].some(k => fresh.permisos?.[k]);
+    byId('vehicle-favorites').hidden = !fresh.permisos?.vehiculo;
     status('');
     draw();
     if (state.selection && !state.formOpen && !state.placing) {
@@ -1292,6 +1301,7 @@ async function fetchSnapshot() {
       state.data = null;
       state.parking = null;
       byId('add').disabled = true;
+      byId('vehicle-favorites').hidden = true;
       closeDetail();
       draw();
     }
@@ -2037,7 +2047,17 @@ function showBay(number, focus) {
       button('Editar', () => vehicleForm(number, car)),
       button('Quitar', () => confirmChange(car, 'retirar', 'p' + number, 'Quitar del puesto'))
     );
-  } else if (data().permisos.vehiculo) actions(button('Registrar vehículo', () => vehicleForm(number), 'primary'));
+    if (data().permisos.vehiculo) actions(button('☆ Guardar en favoritos', () => favoriteForm(null, 'p' + number, {
+      nombre:values.modelo || '',
+      tipo:values.vehiculo,
+      patente:values.patente,
+      modelo:values.modelo,
+      color:values.color,
+    })));
+  } else if (data().permisos.vehiculo) actions(
+    button('Registrar vehículo', () => vehicleForm(number), 'primary'),
+    button('Desde favoritos', () => showVehicleFavorites({number}))
+  );
 }
 function serviceGroup(code) {
   if (code === 'tinajaTonel') return 'tonel';
@@ -2096,17 +2116,149 @@ function showAdd() {
   showPanel('Agregar al mapa');
   const allowed = data().permisos;
   actions(
-    allowed.vehiculo && button('Vehículo', chooseBay),
+    allowed.vehiculo && button('Vehículo', () => chooseBay()),
     allowed.persona && button('Ubicar huésped', () => placeMarker('persona')),
     allowed.tarea && button('Tarea', () => placeMarker('tarea')),
     allowed.lavanderia && button('Lavandería', () => showDetail('lavanderia'))
   );
 }
-function chooseBay() {
-  showPanel('Elegir puesto', 'Vehículos');
+function chooseBay(favorite) {
+  showPanel('Elegir puesto', favorite?.nombre || 'Vehículos');
   const available = parkingNumbers.filter(n => !bayRecord(n));
   if (!available.length) detailBody.append(el('p', 'Todos los puestos tienen un vehículo registrado.'));
-  else actions(...available.map(n => button(parkingSlot(n).label || String(n), () => vehicleForm(n))));
+  else actions(...available.map(n => button(parkingSlot(n).label || String(n), () => vehicleForm(n, null, favorite))));
+  actions(button(favorite ? 'Volver a favoritos' : 'Desde favoritos', () => showVehicleFavorites()));
+}
+function favoriteBay(favorite) {
+  return data().elementos.find(entry => entry.tipo === 'vehiculo' && entry.datos.patente === favorite.patente);
+}
+function useFavorite(favorite, number) {
+  const active = favoriteBay(favorite);
+  if (active) return showDetail('p' + active.puesto);
+  if (number) return vehicleForm(number, null, favorite);
+  chooseBay(favorite);
+}
+async function showVehicleFavorites({number, group = 'frecuente'} = {}) {
+  state.formOpen = true;
+  showPanel('Vehículos favoritos', number ? parkingTitle(number) : '');
+  const back = () => showVehicleFavorites({number,group});
+  if (number) actions(button('Volver al puesto', () => showDetail('p' + number)));
+  else {
+    const frequent = button('Frecuentes', () => setGroup('frecuente'));
+    const references = button('Mis referencias', () => setGroup('referencia'));
+    function setGroup(value) {
+      group = value;
+      frequent.setAttribute('aria-pressed', String(group === 'frecuente'));
+      references.setAttribute('aria-pressed', String(group === 'referencia'));
+      render();
+    }
+    frequent.setAttribute('aria-pressed', String(group === 'frecuente'));
+    references.setAttribute('aria-pressed', String(group === 'referencia'));
+    actions(frequent, references);
+    actions(button('Nuevo favorito', () => favoriteForm(null, back, {clase:group}), 'primary'));
+  }
+  const search = el('input', '', 'favorites-search');
+  search.type = 'search';
+  search.placeholder = 'Buscar favorito';
+  search.setAttribute('aria-label', 'Buscar favorito');
+  search.hidden = true;
+  const result = el('div');
+  result.append(el('p', 'Cargando favoritos…', 'subtle'));
+  detailBody.append(search, result);
+  let favorites;
+
+  function render() {
+    if (!favorites) return;
+    const query = search.value.trim().toLocaleLowerCase('es-CL');
+    const entries = favorites.filter(favorite => favorite.clase === group);
+    search.hidden = entries.length < 2 && !query;
+    const filtered = entries.filter(favorite => [favorite.nombre,favorite.modelo,favorite.patente,favorite.tipo]
+      .join(' ').toLocaleLowerCase('es-CL').includes(query));
+    if (!filtered.length) {
+      result.replaceChildren(el('p', query ? 'No hay coincidencias.'
+        : group === 'frecuente' ? 'Todavía no hay vehículos frecuentes.' : 'Todavía no tienes referencias.', 'subtle'));
+      return;
+    }
+    const rows = el('ul', '', 'compact-list favorite-list');
+    for (const favorite of filtered) {
+      const row = el('li');
+      const info = button('', () => number ? useFavorite(favorite, number) : showFavorite(favorite, back), 'favorite-vehicle');
+      const icon = vehicleTypeIcon(favorite.tipo);
+      setVehicleColor(icon, favorite.color);
+      const caption = el('span', favorite.nombre);
+      const meta = [favorite.modelo && favorite.modelo !== favorite.nombre ? favorite.modelo : favorite.tipo, favorite.patente];
+      const active = group === 'frecuente' && favoriteBay(favorite);
+      if (active) meta.push(parkingTitle(active.puesto));
+      caption.append(el('small', meta.filter(Boolean).join(' · ')));
+      info.append(icon, caption);
+      row.append(info);
+      if (!number && group === 'frecuente') {
+        const use = button(active ? 'Ver puesto' : 'Usar', () => useFavorite(favorite));
+        use.setAttribute('aria-label', use.textContent + ' · ' + favorite.nombre);
+        row.append(use);
+      }
+      rows.append(row);
+    }
+    result.replaceChildren(rows);
+  }
+  search.addEventListener('input', render);
+  try {
+    const response = await request('vehicleFavorites');
+    if (!result.isConnected) return;
+    favorites = list(response);
+    render();
+  } catch (error) {
+    if (!result.isConnected) return;
+    const reason = error.code === 'PGRST202' ? 'Favoritos necesita la actualización de datos de Haku.' : error.message;
+    result.replaceChildren(el('p', reason, 'form-error'), button('Reintentar', back));
+  }
+}
+function showFavorite(favorite, back) {
+  showPanel(favorite.nombre, favorite.clase === 'frecuente' ? 'Vehículo frecuente' : 'Referencia personal');
+  detailBody.append(lines([
+    ['Tipo',favorite.tipo], ['Marca y modelo',favorite.modelo], ['Patente',favorite.patente], ['Color',favorite.color],
+  ]));
+  if (favorite.nota) detailBody.append(el('h3', 'Notas'), el('p', favorite.nota, 'favorite-notes'));
+  actions(
+    favorite.clase === 'frecuente' && button('Usar en el mapa', () => useFavorite(favorite), 'primary'),
+    button('Editar', () => favoriteForm(favorite, () => showFavorite(favorite, back))),
+    button('Quitar', () => form('Quitar de favoritos', '', [el('p',favorite.nombre)], async () => {
+      await request('vehicleFavorites', {p_accion:'quitar',p_id:favorite.id,p_revision:favorite.revision});
+      return back;
+    }, () => showFavorite(favorite, back), 'Quitar')),
+    button('Volver', back)
+  );
+}
+function favoriteForm(favorite, back, seed = {}) {
+  const values = favorite || seed;
+  const id = favorite?.id || newId();
+  const category = selectField('clase', 'Guardar como', [
+    ['frecuente','Frecuente (equipo)'], ['referencia','Referencia personal'],
+  ], values.clase || 'frecuente', true);
+  const categoryInput = category.querySelector('select');
+  categoryInput.disabled = Boolean(favorite);
+  const plate = input('patente','Patente',values.patente,{limit:30});
+  const plateInput = plate.querySelector('input');
+  const color = input('color','Color',values.color,{limit:80});
+  const type = vehicleTypeField(values.tipo || 'Sedán', color.querySelector('input'), {name:'tipo'});
+  function syncCategory() {
+    plate.hidden = plateInput.disabled = categoryInput.value === 'referencia';
+    plateInput.required = !plate.hidden;
+  }
+  categoryInput.addEventListener('change', syncCategory);
+  syncCategory();
+  form(favorite ? 'Editar favorito' : 'Guardar favorito', '', [
+    category, input('nombre','Nombre del favorito',values.nombre,{limit:80,required:true}),
+    type.element, plate, input('modelo','Marca y modelo',values.modelo,{limit:120}), color,
+    input('nota','Notas',values.nota,{limit:500,multiline:true}),
+  ], async fields => {
+    if (!fields.nombre.trim()) throw new Error('Escribe un nombre para el favorito.');
+    await request('vehicleFavorites', {
+      p_accion:'guardar', p_id:id, p_revision:favorite?.revision || 0,
+      p_datos:{...fields,clase:categoryInput.value},
+    });
+    return () => showVehicleFavorites({group:categoryInput.value});
+  }, back, 'Guardar favorito');
 }
 function selectField(name, label, values, selected = '', required = false) {
   const control = el('select');
@@ -2280,7 +2432,8 @@ function form(title, caption, fields, onSave, back, submitLabel = 'Guardar') {
   const submit = el('button', submitLabel, 'primary');
   submit.type = 'submit';
   const controls = el('div', '', 'actions');
-  const cancel = button('Volver', () => back ? showDetail(back) : closeDetail());
+  const navigate = next => typeof next === 'function' ? next() : next ? showDetail(next) : closeDetail();
+  const cancel = button('Volver', () => navigate(back));
   controls.append(cancel, submit);
   box.append(...fields, feedback, controls);
   box.addEventListener('submit', async event => {
@@ -2295,11 +2448,14 @@ function form(title, caption, fields, onSave, back, submitLabel = 'Guardar') {
     feedback.hidden = true;
     try {
       const next = await onSave(values);
+      if (typeof next === 'function') {
+        next();
+        return;
+      }
       state.formOpen = false;
       state.selection = '';
       await refresh(true);
-      if (next) showDetail(next);
-      else closeDetail();
+      navigate(next);
     } catch (error) {
       feedback.textContent = error.message;
       feedback.hidden = false;
@@ -2333,8 +2489,10 @@ function confirmChange(entry, action, back, title) {
   form(title, '', [el('p', entry.tipo === 'vehiculo' ? entry.datos.patente : 'Confirma el cambio del marcador.')],
     async () => { await change.run(action, {}); return back; }, back, 'Confirmar');
 }
-function vehicleForm(number, entry) {
-  const values = entry?.datos || {};
+function vehicleForm(number, entry, favorite) {
+  const values = entry?.datos || {
+    vehiculo:favorite?.tipo, patente:favorite?.patente, modelo:favorite?.modelo, color:favorite?.color,
+  };
   const change = changes('vehiculo', entry);
   const color = input('color','Color',values.color,{limit:80});
   const model = input('modelo','Modelo',values.modelo,{limit:120});
@@ -2723,6 +2881,7 @@ new ResizeObserver(() => {
 }).observe(viewport);
 byId('reload').onclick = refresh;
 byId('add').onclick = showAdd;
+byId('vehicle-favorites').onclick = () => { if (!state.saving) void showVehicleFavorites(); };
 byId('close').onclick = closeDetail;
 byId('cancel-placement').onclick = cancelPlacement;
 byId('plus').onclick = () => zoomBy(1.24);

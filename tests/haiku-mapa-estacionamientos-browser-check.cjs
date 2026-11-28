@@ -42,6 +42,7 @@ async function check(browser, theme, phone) {
         page.on('pageerror', error => errors.push(error.message));
         await page.addInitScript(({ theme, snapshot }) => {
             window.parkingFixture = snapshot;
+            window.favoritesFixture = [];
             window.ReactNativeWebView = {
                 postMessage(raw) {
                     const message = JSON.parse(raw);
@@ -56,13 +57,25 @@ async function check(browser, theme, phone) {
                         const entries = data.elementos;
                         const index = entries.findIndex(entry => entry.id === id);
                         const car = entries[index];
-                        if (!car || car.revision !== revision) throw new Error('La revisión del auto difiere.');
-                        if (action === 'retirar') entries.splice(index,1);
+                        if (action === 'guardar' && revision === 0) {
+                            entries.push({id,revision:1,tipo:'vehiculo',puesto:Number(message.args.p_datos.puesto),
+                                datos:{...message.args.p_datos,estacionado:message.args.p_datos.estacionado === 'true'}});
+                        } else if (!car || car.revision !== revision) throw new Error('La revisión del auto difiere.');
+                        else if (action === 'retirar') entries.splice(index,1);
                         else if (action === 'entrada' || action === 'salida') {
                             car.datos.estacionado = action === 'entrada';
                             car.revision++;
                         } else throw new Error('Acción inesperada: ' + action);
                         data = {id};
+                    } else if (message.method === 'vehicleFavorites') {
+                        const {p_accion:action,p_id:id,p_datos:fields} = message.args;
+                        const favorites = window.favoritesFixture;
+                        if (action === 'guardar') {
+                            const entry = {id,revision:1,...fields};
+                            favorites.push(entry);
+                            data = entry;
+                        } else if (!action) data = favorites;
+                        else throw new Error('Acción de favoritos inesperada: ' + action);
                     } else if (message.method !== 'snapshot') {
                         throw new Error('Consulta inesperada: ' + message.method);
                     }
@@ -134,8 +147,46 @@ async function check(browser, theme, phone) {
         await green(3).waitFor();
         await reserved(1).waitFor();
         assert.equal(await green(15).count(),0);
+
+        const tapButton = (name, exact = true) => click(details.getByRole('button',{name,exact}));
+        await page.evaluate(() => center(geometry.parking.p3.center,1.3));
+        await click(bay(3).locator('.hit'));
+        await tapButton('☆ Guardar en favoritos');
+        assert.equal(await details.getByLabel('Patente',{exact:true}).inputValue(),'TEST15');
+        await details.getByLabel('Nombre del favorito').fill('Auto de la dueña');
+        await tapButton('Guardar favorito');
+        await tapButton('Ver puesto · Auto de la dueña');
+        await details.getByRole('heading',{name:'Puesto 3',exact:true}).waitFor();
+        await change('Quitar');
+        assert.equal(await bay(3).locator('.parking-car').count(),0);
+
+        await page.evaluate(() => center(geometry.parking.p16.center,1.3));
+        await click(bay(16).locator('.hit'));
+        await tapButton('Desde favoritos');
+        await tapButton(/Auto de la dueña/);
+        assert.equal(await details.getByLabel('Patente',{exact:true}).inputValue(),'TEST15');
+        assert.equal(await details.getByLabel('Color',{exact:true}).inputValue(),'Cereza');
+        assert.equal(await details.locator('[name="vehiculo"]').inputValue(),'Sedán');
+        assert.equal(await details.getByLabel('Estadía',{exact:true}).isVisible(),false);
+        await tapButton('Guardar');
+        await details.getByText('Estacionado',{exact:true}).waitFor();
+        assert.equal(await bay(16).locator('.parking-car').count(),1);
+
+        await tapButton('☆ Guardar en favoritos');
+        await details.getByLabel('Guardar como').selectOption('referencia');
+        assert.equal(await details.getByLabel('Patente',{exact:true}).isVisible(),false);
+        await details.getByLabel('Nombre del favorito').fill('Auto para consultar');
+        await details.getByLabel('Marca y modelo').fill('Modelo de prueba');
+        await details.getByLabel('Notas',{exact:true}).fill('Consultar la versión híbrida');
+        await tapButton('Guardar favorito');
+        await tapButton(/Auto para consultar/);
+        await details.getByText('Consultar la versión híbrida',{exact:true}).waitFor();
+        assert.equal(await details.getByRole('button',{name:'Usar en el mapa'}).count(),0);
+        assert.equal(await bay(16).locator('.parking-car').count(),1);
+        assert.equal(await page.evaluate(() => window.favoritesFixture[1].patente),undefined);
+        assert(await details.evaluate(panel => panel.scrollWidth <= panel.clientWidth + 1));
         assert.deepEqual(errors,[]);
-        console.log('Estacionamientos verificados',theme,phone ? 'móvil' : 'escritorio');
+        console.log('Estacionamientos y favoritos verificados',theme,phone ? 'móvil' : 'escritorio');
     } finally {
         await context.close();
     }

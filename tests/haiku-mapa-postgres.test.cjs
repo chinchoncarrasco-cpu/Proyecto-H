@@ -306,6 +306,59 @@ test('Mapa y Huéspedes comparten vehículos y conservan las reglas de estadías
             {codigo:'tinajaTonel',numero:6,hora:'10:00:00',estado:'realizado'},
             {codigo:'lateCheckout',numero:5,hora:'13:30:00',estado:'programado'},
         ]);
+
+        await db.exec('reset role');
+        await db.exec(read('supabase/migrations/20261128235338_haiku_mapa_vehiculos_favoritos.sql'));
+        const otherOperator = uuid(83);
+        await db.query("insert into public.usuarios(id,nombre) values($1,'Segundo operador de prueba')", [otherOperator]);
+        await db.query('insert into private.permisos select $1::uuid, unnest($2::text[])',
+            [otherOperator, ['cabanas.ver','huespedes.ver','huespedes.gestionar']]);
+        const favorite = async (action = 'listar', id = null, revision = 0, values = {}) => (await db.query(
+            'select public.haiku_mapa_vehiculos_favoritos_v1($1,$2,$3,$4) as favoritos',
+            [action,id,revision,JSON.stringify(values)],
+        )).rows[0].favoritos;
+        await db.exec('set role anon');
+        await assert.rejects(() => favorite(), {code:'42501'});
+        await db.exec('set role authenticated');
+        await db.query("select set_config('request.jwt.claim.sub',$1,false)", [cleaningUser]);
+        await assert.rejects(() => favorite(), {code:'42501'});
+        await db.query("select set_config('request.jwt.claim.sub',$1,false)", [actor]);
+        await assert.rejects(() => db.query('select * from private.haiku_mapa_vehiculos_favoritos'), {code:'42501'});
+        assert.deepEqual(await favorite(), []);
+        const mapBeforeFavorites = await snapshot();
+        const frequentId = uuid(84), referenceId = uuid(85);
+        const frequent = {clase:'frecuente',nombre:'Auto frecuente',tipo:'Camioneta',patente:' qa-1234 ',color:'Blanco'};
+        const frequentSaved = await favorite('guardar', frequentId, 0, frequent);
+        assert.equal(frequentSaved.patente, 'QA1234');
+        assert.equal(frequentSaved.revision, 1);
+        assert.deepEqual(await favorite('guardar', frequentId, 0, frequent), frequentSaved);
+        await assert.rejects(() => favorite('guardar', uuid(86), 0, frequent), {code:'23505'});
+        await assert.rejects(() => favorite('guardar', uuid(86), 0, {...frequent,patente:''}), {code:'22023'});
+        const reference = {clase:'referencia',nombre:'Modelo de referencia',tipo:'Otro',modelo:'Modelo de prueba',
+            nota:'Consultar la versión híbrida',patente:'QA5698'};
+        const referenceSaved = await favorite('guardar', referenceId, 0, reference);
+        assert.equal(referenceSaved.patente, null);
+        assert.equal(referenceSaved.nota, reference.nota);
+        assert.equal(Object.hasOwn(referenceSaved,'usuario_id'), false);
+        assert.deepEqual(await snapshot(), mapBeforeFavorites);
+
+        await db.query("select set_config('request.jwt.claim.sub',$1,false)", [otherOperator]);
+        assert.deepEqual(await favorite(), [frequentSaved]);
+        await assert.rejects(() => favorite('guardar', referenceId, 1, {...reference,nota:'Edición ajena'}), {code:'40001'});
+        await assert.rejects(() => favorite('quitar', referenceId, 1), {code:'40001'});
+        const revisedFavorite = {...frequent,nombre:'Vehículo habitual',color:'Gris'};
+        const edited = await favorite('guardar', frequentId, 1, revisedFavorite);
+        assert.equal(edited.revision, 2);
+        assert.deepEqual(await favorite('guardar', frequentId, 1, revisedFavorite), edited);
+        await assert.rejects(() => favorite('guardar', frequentId, 1, frequent), {code:'40001'});
+
+        await db.query("select set_config('request.jwt.claim.sub',$1,false)", [actor]);
+        assert((await favorite()).some(entry => entry.id === referenceId && entry.nota === reference.nota));
+        const placed = {puesto:4,vehiculo:edited.tipo,patente:edited.patente,color:edited.color,estacionado:true};
+        await save(uuid(87),'vehiculo',placed,uuid(88));
+        await favorite('quitar', frequentId, edited.revision);
+        assert.equal((await parked(4)).datos.patente, edited.patente);
+        assert.deepEqual(await favorite(),[referenceSaved]);
     } finally {
         await db.close();
     }
