@@ -1356,7 +1356,10 @@ function cabinState(row) {
   if (hasHostedDeparture(row)) return ['Hospedado', 'continuing'];
   const checkoutTime = row.estado_operativo === 'sale-libre' ? row.salida_checkout_en : null;
   if (isCheckedOut(stay(row)?.stay, checkoutTime)) return ['Check-out', 'checkout'];
-  if (row.ingreso_checkin_en && ['libre-ingresa','sale-ingresa'].includes(row.estado_operativo)) return ['Check-in', 'continuing'];
+  if (['libre-ingresa','sale-ingresa'].includes(row.estado_operativo)) {
+    if (row.ingreso_checkin_en) return ['Check-in', 'continuing'];
+    if (data().ocupacion_estadias?.[row.ingreso_estadia_id]?.hospedada === true) return ['Hospedado', 'continuing'];
+  }
   return states[row.estado_operativo] || ['Sin datos', 'unknown'];
 }
 function cleaning(row) {

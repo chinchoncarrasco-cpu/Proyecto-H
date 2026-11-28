@@ -53,7 +53,7 @@ function fixture({ theme, snapshot, checkin }) {
                     id:stay,cabana_numero:args.p_numero,estado_estadia:current,tipo_estadia:'alojamiento',
                     fecha_ingreso:stay === 'turn-out' ? '2026-11-27' : window.checkoutFixture.fecha,
                     fecha_salida:stay === 'turn-out' ? '2026-11-28' : '2026-11-29',
-                    checkin_realizado_en:occupancy.por_llegar ? null : checkin,checkout_realizado_en:null,
+                    checkin_realizado_en:stay === 'turn-in' || occupancy.por_llegar ? null : checkin,checkout_realizado_en:null,
                 }]};
             });
             data = {fichas,puede_editar:args.p_numero === 10,puede_cancelar:false};
@@ -147,6 +147,17 @@ async function check(browser, theme, mobile) {
         await departure.getByText('Check-out',{exact:true}).waitFor();
         assert.equal(await color(10),'var(--arrival)');
         assert.equal(await cabin(10).locator('[fill="url(#cabin-light)"]').count(),0);
+
+        await page.evaluate(() => {
+            Object.assign(window.checkoutFixture.ocupacion_estadias['turn-in'],{hospedada:true,por_llegar:false});
+        });
+        await page.getByRole('button',{name:'Actualizar mapa'}).click();
+        await arrival.getByText('Hospedado',{exact:true}).waitFor();
+        assert.equal(await color(10),'var(--continuing)','El ingreso hospedado toma su color aunque falte la hora de check-in.');
+        await summary.getByText('Hospedado',{exact:true}).waitFor();
+        await summary.getByText('Próximo ingreso',{exact:true}).waitFor();
+        await departure.getByText('Check-out',{exact:true}).waitFor();
+        assert.equal(await cabin(10).locator('[fill="url(#cabin-light)"]').count(),1);
         assert.deepEqual(await page.evaluate(() => window.checkoutWrites),[['turn-out-r','turn-out','checked_out']]);
         assert.deepEqual(errors,[]);
         console.log('Check-out en el mapa verificado',theme,mobile ? 'móvil' : 'escritorio');
