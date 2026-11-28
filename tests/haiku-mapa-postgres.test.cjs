@@ -308,7 +308,7 @@ test('Mapa y Huéspedes comparten vehículos y conservan las reglas de estadías
         ]);
 
         await db.exec('reset role');
-        await db.exec(read('supabase/migrations/20261128225113_haiku_mapa_vehiculos_favoritos.sql'));
+        await db.exec(read('supabase/migrations/20261128235338_haiku_mapa_vehiculos_favoritos.sql'));
         const otherOperator = uuid(83);
         await db.query("insert into public.usuarios(id,nombre) values($1,'Segundo operador de prueba')", [otherOperator]);
         await db.query('insert into private.permisos select $1::uuid, unnest($2::text[])',
