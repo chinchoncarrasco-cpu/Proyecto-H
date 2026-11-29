@@ -66,7 +66,7 @@ const server=http.createServer((req,res)=>{
         assert.equal(await input.inputValue(),'Mi consulta de reserva pendiente');
         await accion('ingresos-manager');
         const manager=page.locator('.haku-guia-operativa[data-haku-guia-grupo="manager"]');
-        await manager.waitFor();assert.equal(await manager.locator('.haku-guia__opcion').count(),10);
+        await manager.waitFor();assert.equal(await manager.locator('.haku-guia__opcion').count(),12);
         await manager.screenshot({path:path.join(capturasDir,'manager-menu.png')});
         assert.equal(cargasGuia,2,'reintento del módulo sin otra consulta');
         assert.equal(await page.evaluate(()=>HAIKU_ASISTENTE.adjuntos().length),1);
@@ -87,8 +87,47 @@ const server=http.createServer((req,res)=>{
             assert.match(await manager.innerText(),/Fin de la guía.*No confirman que el pago o la reserva/s);
             await manager.getByRole('button',{name:'← Opciones',exact:true}).click();
         }
-        await manager.getByRole('button',{name:/^Agregar transferencia/}).click();
         const dialogo=page.getByRole('dialog',{name:'Captura del manual'});
+        for(const [nombre,paso,contenido,captura,clave] of [
+            ['Ingresar boleta de alojamiento',0,/Manager → Ventas → Boleta de Venta/,'Manager → Ventas → Boleta de Venta','fotos/m3-60'],
+            ['Ingresar boleta de alojamiento',1,/chileno · 66666666-6.*extranjero · 55555555-5/s,'Campo Cliente para ingresar el RUT','fotos/m3-62'],
+            ['Cuadrar pago Airbnb',3,/Documento N.º.*DDMMAA.*correlativo según el orden de ingreso.*607266/s,'Tipo documento ARE del abono de Airbnb','fotos/m3-70'],
+            ['Cuadrar pago Airbnb',4,/060726 en DDMMAA.*60726/s,'Tipo documento ANP de la diferencia de Airbnb','fotos/m3-71'],
+            ['Cuadrar pago Airbnb',5,/E-BOV · Haber.*\$165\.600.*ARE · Debe.*\$139\.160.*ANP · Debe.*\$26\.440/s,'Totales Debe y Haber del comprobante P','fotos/m3-69']
+        ]){
+            await manager.getByRole('button',{name:nombre,exact:true}).click();
+            for(let i=0;i<paso;i++)await manager.getByRole('button',{name:'Siguiente',exact:true}).click();
+            assert.match(await manager.innerText(),contenido);
+            for(const tema of ['claro','oscuro']){
+                for(const width of [1100,390,320]){
+                    await page.setViewportSize({width,height:900});
+                    await page.evaluate(({tema,movil})=>{
+                        const html=document.documentElement;
+                        html.dataset.haikuTema=tema;
+                        if(movil)html.dataset.hakuMobileAssistant='1';
+                        else delete html.dataset.hakuMobileAssistant;
+                        html.classList.toggle('haku-mobile-assistant-ready',movil);
+                    },{tema,movil:width<500});
+                    assert.ok(await manager.evaluate(e=>e.scrollWidth<=e.clientWidth+1),`${nombre} · ${tema} · ${width}`);
+                    assert.ok(await page.locator('#haiku-asistente-panel').evaluate(e=>e.scrollWidth<=e.clientWidth+1));
+                    const id=await manager.getAttribute('data-haku-guia-id');
+                    await manager.screenshot({path:path.join(capturasDir,`${id}-${paso+1}-${tema}-${width}.png`)});
+                    if(width!==390){
+                        const recorte=manager.getByRole('button',{name:'Ampliar captura: '+captura,exact:true});
+                        await recorte.locator('img[src^="blob:"]').evaluate(img=>img.decode());
+                        await recorte.click();
+                        await dialogo.locator('img[src^="blob:"]').evaluate(img=>img.decode());
+                        assert.deepEqual(await page.evaluate(()=>__capturas.at(-1)),[clave]);
+                        assert.ok(await dialogo.evaluate(e=>e.scrollWidth<=e.clientWidth+1));
+                        await page.keyboard.press('Escape');
+                        await dialogo.waitFor({state:'detached'});
+                        assert.equal(await recorte.evaluate(e=>e===document.activeElement),true);
+                    }
+                }
+            }
+            await manager.getByRole('button',{name:'← Opciones',exact:true}).click();
+        }
+        await manager.getByRole('button',{name:/^Agregar transferencia/}).click();
         await manager.getByRole('button',{name:'Ampliar captura: Finanzas → Comprobantes',exact:true}).click();
         await dialogo.locator('img[src^="blob:"]').evaluate(img=>img.decode());
         assert.deepEqual(await page.evaluate(()=>__capturas.at(-1)),['fotos/m1-03']);

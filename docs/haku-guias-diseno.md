@@ -2,11 +2,11 @@
 
 [Diseño editable en Figma](https://www.figma.com/design/QaCAPbu2nzVAFYlxQSVumT?node-id=4-5)
 
-Menús en dos columnas, cabecera sin duplicar el nombre, un paso a la vez, datos con divisores y capturas ampliables. Se conservan los contratos de historial, borrador y consultas del asistente. Las imágenes se sirven localmente y se cargan sólo en los pasos donde aportan contexto.
+Menús en dos columnas, cabecera sin duplicar el nombre, un paso a la vez, datos con divisores y capturas ampliables. Las guías de Manager leen el catálogo privado y cargan la ventana completa al pulsar el recorte. Las guías de reservas usan imágenes locales.
 
 ## Capturas incorporadas
 
-Todas proceden de `PROCESO DE RESERVAS.docx`, entregado por recepción. `INGRESOS MANAGER.docx` no contiene imágenes; no se inventan pantallas de Manager.
+Las imágenes locales de la tabla proceden de `PROCESO DE RESERVAS.docx`, entregado por recepción. Las guías de boleta y pago Airbnb usan las capturas de Manager, Cloudbeds y Santander que entregó recepción. Sus recortes y ventanas completas se guardan en el catálogo privado con los datos personales cubiertos.
 
 | Recurso local | Imagen del documento | Tratamiento |
 | --- | --- | --- |
@@ -23,4 +23,4 @@ Los recortes aplanados se inspeccionaron visualmente y con OCR. No se incluyen o
 
 ## Verificación
 
-Pruebas del catálogo y reglas de los manuales; recorrido de los diez ingresos Manager y los seis medios de reserva; historial y consulta en curso; miniaturas, diálogo nativo con foco y Escape, navegación entre capturas, error de carga y tamaños de 320/390/1100 px en ambos temas. Las capturas del navegador se guardan en el artefacto de CI `haku-guias-capturas`.
+Las pruebas recorren las doce guías de Manager y los seis medios de reserva. Verifican el historial, las consultas en curso, los recortes ampliables, el foco, Escape y la carga de imágenes en anchos de 320, 390 y 1100 px en ambos temas. Las capturas del navegador se guardan en el artefacto de CI `haku-guias-capturas`.
