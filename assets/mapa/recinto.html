@@ -112,6 +112,7 @@ h1 {font-size:clamp(17px, 2.6vw, 25px); letter-spacing:-.025em; margin-right:aut
 #viewport.placing, #viewport.placing .region {cursor:crosshair}
 /* Let the browser redraw the vectors at the current zoom scale. */
 #world {position:absolute; width:1136px; height:1578px; transform-origin:0 0; user-select:none}
+#viewport:not([data-scale]) #world {visibility:hidden}
 #base, #regions {position:absolute; inset:0; width:1136px; height:1578px; pointer-events:none}
 #base svg {display:block}
 #maipo-context {position:absolute; top:0; left:-920px; pointer-events:none}
@@ -135,6 +136,7 @@ h1 {font-size:clamp(17px, 2.6vw, 25px); letter-spacing:-.025em; margin-right:aut
 .viewport-tools {position:absolute; z-index:1; inset:auto 8px 8px; display:flex; justify-content:space-between; pointer-events:none}
 .viewport-tools div {display:flex; gap:4px}
 .viewport-tools button {pointer-events:auto; background:var(--paper); min-width:34px; padding:4px 7px}
+#center-reception {display:grid; place-items:center}
 #details {background:var(--paper); border-left:1px solid var(--line); flex:0 0 clamp(240px,26%,340px); overflow:auto; overscroll-behavior:contain}
 .detail-head {position:sticky; top:0; z-index:1; display:flex; align-items:flex-start; justify-content:space-between; gap:7px; background:var(--paper); padding:12px; border-bottom:1px solid var(--line)}
 .detail-head h2 {font-size:18px}
@@ -387,7 +389,15 @@ textarea {min-height:59px; resize:vertical}
       <div id="tooltip" role="tooltip" hidden></div>
       <div id="placement" hidden><span>Elige la ubicación en el mapa</span><button id="cancel-placement" type="button">Cancelar</button></div>
       <nav class="viewport-tools" aria-label="Navegación del plano">
-        <div class="sectors"><button type="button" data-sector="north">Norte</button><button type="button" data-sector="south">Sur</button></div>
+        <div class="sectors">
+          <button type="button" data-sector="north">Norte</button>
+          <button type="button" id="center-reception" aria-label="Centrar en Recepción y estacionamientos" title="Centrar en Recepción y estacionamientos">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true">
+              <circle cx="12" cy="12" r="5.5"/><path d="M12 2v4.5m0 11V22M2 12h4.5m11 0H22"/><circle cx="12" cy="12" r="1" fill="currentColor" stroke="none"/>
+            </svg>
+          </button>
+          <button type="button" data-sector="south">Sur</button>
+        </div>
         <div class="zoom"><button type="button" id="minus" aria-label="Alejar">−</button><button type="button" id="plus" aria-label="Acercar">＋</button><button type="button" id="center" aria-label="Ver todo el recinto" title="Ver todo el recinto">◎</button></div>
       </nav>
     </section>
@@ -1110,6 +1120,10 @@ const byId = id => document.getElementById(id);
 const viewport = byId('viewport'), world = byId('world'), regions = byId('regions');
 const details = byId('details'), detailBody = byId('detail-body'), tooltip = byId('tooltip');
 const view = { x: 0, y: 0, scale: 1 };
+const centralPoint = [676, 936];
+const centralSpan = 540;
+let openingCamera = window.parent === window && !window.ReactNativeWebView ? null : undefined;
+let showingCentralView = true, cameraChanged = false;
 const state = { data: null, parking: null, filter: 'all', selection: '', formOpen: false, placing: null, saving: false };
 const pending = new Map();
 const cabinReservationCache = new Map();
@@ -1231,7 +1245,13 @@ function receive(message) {
   if (message.type === 'init' || message.type === 'theme') {
     const theme = message.theme === 'dark' ? 'dark' : 'light';
     if (theme !== useTheme()) applyTheme(theme);
-    if (message.type === 'init') void refresh();
+    if (message.type === 'init') {
+      if (!measure) {
+        openingCamera = message.camera ?? null;
+        resizeCamera();
+      }
+      void refresh();
+    }
   } else if (message.type === 'refresh') {
     if (!state.formOpen && !state.placing && !state.saving) void refresh();
   } else if (message.type === 'reply') {
@@ -2697,7 +2717,8 @@ function pickAt(position, reference) {
 }
 
 const clamp = (n, min, max) => Math.max(min, Math.min(max, n));
-function renderCamera() {
+function renderCamera(remember = false) {
+  cameraChanged ||= remember;
   if (frame) return;
   frame = requestAnimationFrame(() => {
     frame = 0;
@@ -2705,31 +2726,48 @@ function renderCamera() {
     viewport.dataset.scale = view.scale.toFixed(5);
     viewport.dataset.x = view.x.toFixed(3);
     viewport.dataset.y = view.y.toFixed(3);
+    if (cameraChanged) {
+      cameraChanged = false;
+      const camera = showingCentralView ? null : {
+        x:(measure[0]/2 - view.x) / view.scale,
+        y:(measure[1]/2 - view.y) / view.scale,
+        scale:view.scale,
+      };
+      send({type:'camera',camera});
+    }
   });
 }
 function fitScale() { return Math.min((measure[0]-18)/width, (measure[1]-18)/height); }
-function boundsCamera() {
+function limitScale(scale) { return clamp(scale, Math.max(.12,fitScale()*.64),3.2); }
+function boundsCamera(remember) {
   for (const [i, axis] of ['x','y'].entries()) {
     const space = measure[i], extent = [width,height][i]*view.scale, margin = Math.min(120, space*.24);
     const westReach = axis === 'x' ? -westEdge*view.scale : 0;
     view[axis] = extent > space ? clamp(view[axis], space-extent-margin, margin+westReach)
       : clamp(view[axis], (space-extent)/2-margin, (space-extent)/2+margin+westReach);
   }
-  renderCamera();
+  renderCamera(remember);
 }
-function center(at, scale) {
+function center(at, scale, remember = false) {
   if (!measure) return;
+  showingCentralView = false;
   view.scale = scale;
   view.x = measure[0]/2-at[0]*scale;
   view.y = measure[1]/2-at[1]*scale;
-  boundsCamera();
+  boundsCamera(remember);
+}
+function centerReception(remember = false) {
+  if (!measure) return;
+  center(centralPoint, limitScale(Math.min(measure[0]-16, measure[1]) / centralSpan), remember);
+  showingCentralView = true;
 }
 function zoomAt(scale, point) {
-  const factor = clamp(scale, Math.max(.12,fitScale()*.64),3.2) / view.scale;
+  showingCentralView = false;
+  const factor = limitScale(scale) / view.scale;
   view.scale *= factor;
   view.x = point.x-(point.x-view.x)*factor;
   view.y = point.y-(point.y-view.y)*factor;
-  boundsCamera();
+  boundsCamera(true);
 }
 function mapPoint(e) {
   const r = viewport.getBoundingClientRect();
@@ -2811,7 +2849,7 @@ viewport.addEventListener('pointermove', e => {
   if (gesture.type === 'pinch') {
     const a = pointsDown.get(gesture.aid), b = pointsDown.get(gesture.bid);
     if (!a || !b) return;
-    view.scale = clamp(gesture.scale*Math.hypot(a.x-b.x,a.y-b.y)/gesture.span,Math.max(.12,fitScale()*.64),3.2);
+    view.scale = limitScale(gesture.scale*Math.hypot(a.x-b.x,a.y-b.y)/gesture.span);
     view.x = (a.x+b.x)/2-gesture.worldX*view.scale;
     view.y = (a.y+b.y)/2-gesture.worldY*view.scale;
   } else {
@@ -2823,6 +2861,7 @@ viewport.addEventListener('pointermove', e => {
     view.x = gesture.x+dx;
     view.y = gesture.y+dy;
   }
+  showingCentralView = false;
   boundsCamera();
 });
 function release(e, allowClick) {
@@ -2836,6 +2875,7 @@ function release(e, allowClick) {
   }
   gesture = null;
   viewport.dataset.dragging = 'false';
+  if (ref === null) renderCamera(true);
   if (allowClick && ref !== null) pickAt(mapPoint(e),ref);
 }
 viewport.addEventListener('pointerup', e => release(e,true));
@@ -2857,28 +2897,38 @@ viewport.addEventListener('keydown', e => {
   if (!measure) return;
   if (['ArrowLeft','ArrowRight','ArrowUp','ArrowDown'].includes(e.key)) {
     e.preventDefault();
+    showingCentralView = false;
     view.x += e.key==='ArrowLeft'?42:e.key==='ArrowRight'?-42:0;
     view.y += e.key==='ArrowUp'?42:e.key==='ArrowDown'?-42:0;
-    boundsCamera();
+    boundsCamera(true);
   }
   if (['+','=', '-'].includes(e.key)) { e.preventDefault(); zoomBy(e.key === '-' ? 1/1.24 : 1.24); }
 });
 function zoomBy(factor) {
   if (measure) zoomAt(view.scale*factor,{ x:measure[0]/2, y:measure[1]/2 });
 }
-new ResizeObserver(() => {
+function resizeCamera() {
   const next = [viewport.clientWidth,viewport.clientHeight];
-  if (next.some(v => v<60)) return;
+  if (openingCamera === undefined || next.some(v => v<60)) return;
   if (!measure) {
     measure = next;
-    center([568,844],Math.max(fitScale(),Math.min(next[0]/820,next[1]/980,.8)));
-  } else {
-    view.x += (next[0]-measure[0])/2;
-    view.y += (next[1]-measure[1])/2;
-    measure = next;
-    boundsCamera();
+    const saved = openingCamera;
+    if (saved && [saved.x,saved.y,saved.scale].every(Number.isFinite) && saved.scale > 0 && saved.scale <= 3.2) {
+      center([saved.x,saved.y], Math.max(Math.min(.12,fitScale()),saved.scale));
+    } else centerReception();
+    return;
   }
-}).observe(viewport);
+  if (showingCentralView) {
+    measure = next;
+    centerReception();
+    return;
+  }
+  view.x += (next[0]-measure[0])/2;
+  view.y += (next[1]-measure[1])/2;
+  measure = next;
+  boundsCamera();
+}
+new ResizeObserver(resizeCamera).observe(viewport);
 byId('reload').onclick = refresh;
 byId('add').onclick = showAdd;
 byId('vehicle-favorites').onclick = () => { if (!state.saving) void showVehicleFavorites(); };
@@ -2886,9 +2936,10 @@ byId('close').onclick = closeDetail;
 byId('cancel-placement').onclick = cancelPlacement;
 byId('plus').onclick = () => zoomBy(1.24);
 byId('minus').onclick = () => zoomBy(1/1.24);
-byId('center').onclick = () => { if (measure) center([width/2,height/2],fitScale()); };
+byId('center').onclick = () => { if (measure) center([width/2,height/2],fitScale(),true); };
+byId('center-reception').onclick = () => centerReception(true);
 for (const button of document.querySelectorAll('[data-sector]')) button.onclick = () => {
-  if (measure) center(button.dataset.sector==='north'?[372,420]:[659,1188],Math.max(.5,fitScale()*1.35));
+  if (measure) center(button.dataset.sector==='north'?[372,420]:[659,1188],Math.max(.5,fitScale()*1.35),true);
 };
 for (const button of byId('filters').querySelectorAll('button')) button.onclick = () => {
   state.filter = button.dataset.filter;

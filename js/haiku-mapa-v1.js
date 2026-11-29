@@ -9,6 +9,7 @@
     const root = document.documentElement;
 
     const channel = "haiku:mapa:v1";
+    const cameraKey = "haiku:mapa:camara:v1:";
     const rpc = Object.freeze({
         snapshot: "haiku_mapa_dia_v1",
         save: "haiku_mapa_guardar_v1",
@@ -32,6 +33,33 @@
     const guestMethods = new Set(["guestTags","guestSigned","guestPhoto","guestVehiclePhotos"]);
     const canReadGuest = () => window.haikuTienePermiso?.("huespedes.ver");
     let frame = null, user = null, ready = false, initialSnapshot = null;
+    let cameraAccount = null, camera = null;
+
+    function validCamera(value) {
+        return value && [value.x, value.y, value.scale].every(Number.isFinite)
+            && value.scale > 0 && value.scale <= 3.2;
+    }
+
+    function restoreCamera() {
+        if (cameraAccount === user) return camera;
+        cameraAccount = user;
+        camera = null;
+        try {
+            const saved = JSON.parse(sessionStorage.getItem(cameraKey + user));
+            if (validCamera(saved)) camera = saved;
+        } catch { /* The view still works when browser storage is unavailable. */ }
+        return camera;
+    }
+
+    function rememberCamera(value) {
+        if (value !== null && !validCamera(value)) return;
+        cameraAccount = user;
+        camera = value === null ? null : {x:value.x, y:value.y, scale:value.scale};
+        try {
+            if (camera) sessionStorage.setItem(cameraKey + user, JSON.stringify(camera));
+            else sessionStorage.removeItem(cameraKey + user);
+        } catch { /* Keep the camera in memory for this page. */ }
+    }
 
     function post(message) {
         frame?.contentWindow?.postMessage({channel, ...message}, "*");
@@ -107,7 +135,7 @@
         frame.setAttribute("data-haiku-mapa-interno", "");
         frame.setAttribute("sandbox", "allow-scripts allow-forms");
         frame.referrerPolicy = "no-referrer";
-        frame.src = "assets/mapa/recinto.html?v=16";
+        frame.src = "assets/mapa/recinto.html?v=17";
         user = identity();
         // Read today's map while the sandboxed document loads.
         initialSnapshot = query("snapshot", {});
@@ -148,7 +176,11 @@
         if (msg.type === "ready") {
             if (!isOpen()) { clearFrame(); return; }
             ready = true;
-            post({type:"init", theme:theme()});
+            post({type:"init", theme:theme(), camera:restoreCamera()});
+            return;
+        }
+        if (msg.type === "camera" && ready) {
+            rememberCamera(msg.camera);
             return;
         }
         if (msg.type === "navigate" && msg.args && typeof msg.args === "object" && isOpen()) {
