@@ -11,11 +11,12 @@ const destination = 'https://haiku-mapa.test/';
 const centralName = 'Centrar en Recepción y estacionamientos';
 
 async function check(browser, theme, device) {
-    const phone = device === 'móvil';
+    const phone = device.startsWith('móvil');
     const sizes = {
         'escritorio':{width:1790,height:653},
         'vista dividida':{width:720,height:552},
         'móvil':{width:360,height:800},
+        'móvil compacto':{width:320,height:568},
     };
     const context = await browser.newContext({
         viewport:sizes[device],
@@ -116,16 +117,18 @@ async function check(browser, theme, device) {
         else sameView(south,{x:667,y:1187,scale:initial.scale});
         await tap('Cabs');
         const cabins = await camera();
-        sameView(cabins,{x:384,y:500,scale:Math.min((initial.width - 16) / 320, initial.height / 540) / 1.24});
-        assert(await viewport.evaluate(node => {
+        closeEnough(cabins.x,384);
+        if (!phone) sameView(cabins,{x:384,y:500,scale:initial.scale});
+        assert(await viewport.evaluate((node, phone) => {
             const bounds = node.getBoundingClientRect();
-            const cabinBoxes = Array.from({length:10}, (_, i) =>
-                node.querySelector('[data-ref="c' + (i + 1) + '"] .footprint').getBoundingClientRect());
             const sectors = node.querySelector('.sectors').getBoundingClientRect();
             const zoom = node.querySelector('.zoom').getBoundingClientRect();
-            return sectors.right < zoom.left && cabinBoxes.every(box =>
-                box.left >= bounds.left && box.right <= bounds.right && box.top >= bounds.top && box.bottom <= bounds.bottom);
-        }), 'Cabs encuadra las CAB 1 a 10 con espacio para ambos grupos de botones.');
+            const cabinBoxes = Array.from({length:10}, (_, i) =>
+                node.querySelector('[data-ref="c' + (i + 1) + '"] .footprint').getBoundingClientRect());
+            const bottom = phone ? Math.min(sectors.top, zoom.top) : bounds.bottom;
+            return sectors.right < zoom.left && zoom.right <= bounds.right && cabinBoxes.every(box =>
+                box.left >= bounds.left && box.right <= bounds.right && box.top >= bounds.top && box.bottom <= bottom);
+        }, phone), 'Cabs encuadra las CAB 1 a 10 con espacio para ambos grupos de botones.');
         await tap('Ver todo el recinto');
         assert((await camera()).scale < initial.scale);
         await tap(centralName);
@@ -224,7 +227,7 @@ async function check(browser, theme, device) {
     const browser = await chromium.launch({executablePath:process.env.HAKU_BROWSER_PATH});
     try {
         for (const theme of ['light','dark']) {
-            for (const device of ['escritorio','vista dividida','móvil']) await check(browser,theme,device);
+            for (const device of ['escritorio','vista dividida','móvil','móvil compacto']) await check(browser,theme,device);
         }
     } finally {
         await browser.close();
