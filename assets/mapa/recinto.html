@@ -8,6 +8,7 @@
 <style>
 :root {
   color-scheme: light;
+  --map-button-height: 32px;
   --page: #faf6ee;
   --map: #f5efe5;
   --maipo-water: #e5eef0;
@@ -94,19 +95,21 @@ html, body {height:100%; margin:0; overflow:hidden}
 body {font:14px/1.38 Inter, system-ui, sans-serif; color:var(--ink); background:var(--page)}
 button, input, select, textarea {font:inherit; color:inherit}
 button, input, select, textarea {border:1px solid var(--line); border-radius:8px; background:var(--paper)}
-button {min-height:36px; padding:5px 11px; cursor:pointer; font-weight:640}
+button {min-height:var(--map-button-height); padding:4px 9px; cursor:pointer; font-weight:640}
 button:disabled {opacity:.45; cursor:default}
 button:focus-visible, [tabindex]:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-visible {outline:2px solid var(--accent); outline-offset:2px}
 button.primary {background:var(--accent); color:var(--accent-ink); border-color:transparent}
 button[aria-pressed="true"] {background:var(--tint); border-color:var(--accent)}
 .workspace {display:flex; flex-direction:column; height:100%; min-width:0}
-.toolbar {flex:none; padding:10px 12px 8px; display:flex; flex-wrap:wrap; align-items:center; gap:8px 14px; border-bottom:1px solid var(--line)}
-.heading {display:flex; flex:1 0 auto; gap:7px; align-items:center}
+.toolbar {flex:none; padding:8px 10px 7px; display:flex; flex-wrap:wrap; align-items:center; gap:6px 10px; border-bottom:1px solid var(--line)}
+.heading {display:flex; flex:1 0 auto; gap:6px; align-items:center}
 h1, h2, h3, p {margin:0}
 h1 {font-size:clamp(17px, 2.6vw, 25px); letter-spacing:-.025em; margin-right:auto}
 .heading time {color:var(--sub); white-space:nowrap; font-size:12px}
-#reload {font-size:18px; width:36px; padding:3px}
-#vehicle-favorites {font-size:19px; width:36px; padding:3px}
+#reload, #vehicle-favorites, .detail-head button {width:var(--map-button-height); padding:0; flex:none}
+#reload {font-size:18px}
+#vehicle-favorites {font-size:19px}
+#add {flex:none; white-space:nowrap}
 #filters {display:flex; gap:5px; max-width:100%; overflow:auto; scrollbar-width:none}
 #filters button {white-space:nowrap}
 #status {width:100%; color:var(--sub); font-size:12px}
@@ -149,13 +152,13 @@ h1 {font-size:clamp(17px, 2.6vw, 25px); letter-spacing:-.025em; margin-right:aut
 #vehicle-move-feedback {top:8px; left:8px; max-width:calc(100% - 16px); padding:6px 9px; pointer-events:none}
 .viewport-tools {position:absolute; z-index:1; inset:auto 8px 8px; display:flex; justify-content:space-between; pointer-events:none}
 .viewport-tools div {display:flex; gap:4px}
-.viewport-tools button {pointer-events:auto; background:var(--paper); min-width:34px; padding:4px 7px}
+.viewport-tools button {pointer-events:auto; background:var(--paper); min-width:var(--map-button-height); padding:3px 7px}
 #center-reception {display:grid; place-items:center}
 #details {background:var(--paper); border-left:1px solid var(--line); flex:0 0 clamp(240px,26%,340px); overflow:auto; overscroll-behavior:contain}
-.detail-head {position:sticky; top:0; z-index:1; display:flex; align-items:flex-start; justify-content:space-between; gap:7px; background:var(--paper); padding:12px; border-bottom:1px solid var(--line)}
+.detail-head {position:sticky; top:0; z-index:1; display:flex; align-items:flex-start; justify-content:space-between; gap:7px; background:var(--paper); padding:9px 11px; border-bottom:1px solid var(--line)}
 .detail-head h2 {font-size:18px}
 .detail-head p {font-size:12px; color:var(--sub)}
-.detail-head button {font-size:20px; width:36px; padding:2px 8px; background:transparent}
+.detail-head button {font-size:20px; background:transparent}
 #detail-body {padding:10px 12px 13px; display:flex; flex-direction:column; gap:9px}
 #detail-body h3 {font-size:13px; margin-top:4px}
 #detail-body p, #detail-body li {overflow-wrap:anywhere}
@@ -166,14 +169,14 @@ dd {margin:0; text-align:right; overflow-wrap:anywhere}
 .compact-list {list-style:none; padding:0; margin:0; display:grid; gap:3px}
 .compact-list li {padding:6px 0; border-bottom:1px solid var(--line)}
 .compact-list li:last-child {border:0}
-.actions {display:flex; flex-wrap:wrap; gap:5px}
-.actions button {flex:1 0 auto}
+.actions {display:flex; flex-wrap:wrap; align-items:center; gap:5px}
+.actions button {min-width:0; max-width:100%}
 form {display:grid; gap:7px}
 form label {display:grid; gap:3px; color:var(--sub); font-size:12px}
 form :is(input,select,textarea) {width:100%; min-width:0; min-height:37px; padding:6px 7px; font-size:15px; color:var(--ink)}
 .vehicle-type {display:grid; gap:3px}
 .vehicle-type-trigger, .vehicle-type-option {display:flex; align-items:center; gap:8px; padding:3px 8px; text-align:left; font-size:15px; font-weight:500}
-.vehicle-type-trigger {width:100%; min-height:37px}
+.vehicle-type-trigger {width:100%; min-height:max(37px, var(--map-button-height))}
 .vehicle-type-trigger[aria-expanded="true"] {border-color:var(--accent)}
 .vehicle-type-value {flex:1}
 .vehicle-type-art {display:block; width:16px; height:27px; flex:none}
@@ -205,18 +208,19 @@ textarea {min-height:59px; resize:vertical}
   .toolbar {padding:6px 8px; gap:5px}
   .heading, #filters {width:100%}
   .heading time {font-size:11px}
-  #filters button {min-height:36px; padding:4px 9px}
   #details {position:absolute; z-index:3; inset:auto 0 0; max-height:min(71%, 380px); min-height:105px; overflow:auto; border:1px solid var(--line); border-radius:15px 15px 0 0; box-shadow:0 -7px 24px #140b1730}
   .detail-head {padding:8px 10px}
   #detail-body {padding:8px 10px 10px; gap:7px}
-  #detail-body button, .detail-head button, .viewport-tools button {min-height:42px}
   #detail-body form :is(input,select,textarea) {font-size:16px}
   .vehicle-type-trigger, .vehicle-type-option {font-size:16px}
   .vehicle-type-options {max-height:min(16rem, var(--vehicle-options-room))}
   .vehicle-type-option {min-height:40px}
   footer .web-help {display:none}
 }
-@media (pointer:coarse) {#tooltip, footer .web-help {display:none !important}}
+@media (pointer:coarse) {
+  :root {--map-button-height:38px}
+  #tooltip, footer .web-help {display:none !important}
+}
 
 .guest-notes {border-top:1px solid var(--line); padding:7px 0 2px}
 .guest-notes summary {cursor:pointer; font-weight:650}
@@ -257,7 +261,7 @@ textarea {min-height:59px; resize:vertical}
 .reservation-tag[data-state="cancelada"], .reservation-tag[data-state="no_show"] {--tag:var(--blocked)}
 .reservation-picker summary .reservation-tag::after {content:"⌄"; flex:none}
 .reservation-options {display:grid; padding:3px; gap:1px; border:1px solid var(--line); border-radius:8px; background:var(--page)}
-.reservation-options button {display:grid; gap:2px; padding:5px 7px; min-height:30px; text-align:left; border-color:transparent; background:transparent; font-size:12px}
+.reservation-options button {display:grid; gap:2px; padding:5px 7px; text-align:left; border-color:transparent; background:transparent; font-size:12px}
 .reservation-options button:not(:disabled):is(:hover,:focus-visible), .reservation-options [aria-current="true"] {background:var(--tint)}
 .reservation-options small {font-size:11px; font-weight:400; color:var(--sub)}
 .reservation-confirm {display:grid; gap:6px; padding:6px 4px}
@@ -309,13 +313,13 @@ textarea {min-height:59px; resize:vertical}
 .cabin-actions:has([data-guest-view][aria-expanded="true"]) .primary {display:none}
 @media (max-width:740px) {
   .cabin-extra {padding-top:6px}
-  .cabin-mobility summary {padding:10px 0; min-height:40px}
+  .cabin-mobility summary {padding:5px 0; min-height:var(--map-button-height)}
   .cabin-staff {grid-template-columns:1fr}
   .cabin-extra .check {min-height:34px}
-  .reservation-picker summary, .reservation-readonly {min-height:40px}
+  .reservation-picker summary, .reservation-readonly {min-height:var(--map-button-height)}
   .reservation-tag {padding-block:6px}
   #details:has([data-guest-view][aria-expanded="true"]) {max-height:min(83%,550px)}
-  #detail-body #seccion-huespedes .hu-boton {min-height:38px}
+  #detail-body #seccion-huespedes .hu-boton {min-height:var(--map-button-height)}
   #detail-body #seccion-huespedes .hu-contexto .hu-boton,
   #detail-body #seccion-huespedes .hu-subtitulo .hu-boton {min-height:33px}
 }
@@ -416,7 +420,7 @@ textarea {min-height:59px; resize:vertical}
       <nav class="viewport-tools" aria-label="Navegación del plano">
         <div class="sectors">
           <button type="button" data-sector="north">Norte</button>
-          <button type="button" id="center-reception" aria-label="Centrar en Recepción y estacionamientos" title="Centrar en Recepción y estacionamientos">
+          <button type="button" id="center-reception" data-sector="reception" aria-label="Centrar en Recepción y estacionamientos" title="Centrar en Recepción y estacionamientos">
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true">
               <circle cx="12" cy="12" r="5.5"/><path d="M12 2v4.5m0 11V22M2 12h4.5m11 0H22"/><circle cx="12" cy="12" r="1" fill="currentColor" stroke="none"/>
             </svg>
@@ -1145,8 +1149,9 @@ const byId = id => document.getElementById(id);
 const viewport = byId('viewport'), world = byId('world'), regions = byId('regions');
 const details = byId('details'), detailBody = byId('detail-body'), tooltip = byId('tooltip');
 const view = { x: 0, y: 0, scale: 1 };
-const centralPoint = [676, 936];
+const sectorCenters = { north:[345, 369], reception:[687, 929], south:[667, 1187] };
 const centralSpan = 540;
+const zoomStep = 1.24;
 let openingCamera = window.parent === window && !window.ReactNativeWebView ? null : undefined;
 let showingCentralView = true, cameraChanged = false;
 const state = { data: null, parking: null, filter: 'all', selection: '', formOpen: false, placing: null, saving: false };
@@ -3014,10 +3019,11 @@ function center(at, scale, remember = false) {
   view.y = measure[1]/2-at[1]*scale;
   boundsCamera(remember);
 }
-function centerReception(remember = false) {
+function centerSector(sector, remember = false) {
   if (!measure) return;
-  center(centralPoint, limitScale(Math.min(measure[0]-16, measure[1]) / centralSpan), remember);
-  showingCentralView = true;
+  const closeScale = limitScale(Math.min(measure[0]-16, measure[1]) / centralSpan);
+  center(sectorCenters[sector], limitScale(closeScale / zoomStep), remember);
+  showingCentralView = sector === 'reception';
 }
 function zoomAt(scale, point) {
   showingCentralView = false;
@@ -3247,7 +3253,7 @@ viewport.addEventListener('keydown', e => {
     view.y += e.key==='ArrowUp'?42:e.key==='ArrowDown'?-42:0;
     boundsCamera(true);
   }
-  if (['+','=', '-'].includes(e.key)) { e.preventDefault(); zoomBy(e.key === '-' ? 1/1.24 : 1.24); }
+  if (['+','=', '-'].includes(e.key)) { e.preventDefault(); zoomBy(e.key === '-' ? 1/zoomStep : zoomStep); }
 });
 function zoomBy(factor) {
   if (measure) zoomAt(view.scale*factor,{ x:measure[0]/2, y:measure[1]/2 });
@@ -3260,12 +3266,12 @@ function resizeCamera() {
     const saved = openingCamera;
     if (saved && [saved.x,saved.y,saved.scale].every(Number.isFinite) && saved.scale > 0 && saved.scale <= 3.2) {
       center([saved.x,saved.y], Math.max(Math.min(.12,fitScale()),saved.scale));
-    } else centerReception();
+    } else centerSector('reception');
     return;
   }
   if (showingCentralView) {
     measure = next;
-    centerReception();
+    centerSector('reception');
     return;
   }
   view.x += (next[0]-measure[0])/2;
@@ -3279,12 +3285,11 @@ byId('add').onclick = showAdd;
 byId('vehicle-favorites').onclick = () => { if (!state.saving) void showVehicleFavorites(); };
 byId('close').onclick = closeDetail;
 byId('cancel-placement').onclick = cancelPlacement;
-byId('plus').onclick = () => zoomBy(1.24);
-byId('minus').onclick = () => zoomBy(1/1.24);
+byId('plus').onclick = () => zoomBy(zoomStep);
+byId('minus').onclick = () => zoomBy(1/zoomStep);
 byId('center').onclick = () => { if (measure) center([width/2,height/2],fitScale(),true); };
-byId('center-reception').onclick = () => centerReception(true);
 for (const button of document.querySelectorAll('[data-sector]')) button.onclick = () => {
-  if (measure) center(button.dataset.sector==='north'?[372,420]:[659,1188],Math.max(.5,fitScale()*1.35),true);
+  centerSector(button.dataset.sector,true);
 };
 for (const button of byId('filters').querySelectorAll('button')) button.onclick = () => {
   state.filter = button.dataset.filter;
