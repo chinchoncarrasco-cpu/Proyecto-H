@@ -10,9 +10,15 @@ const key = 'haiku:mapa:camara:v1:operador-prueba';
 const destination = 'https://haiku-mapa.test/';
 const centralName = 'Centrar en Recepción y estacionamientos';
 
-async function check(browser, theme, phone) {
+async function check(browser, theme, device) {
+    const phone = device === 'móvil';
+    const sizes = {
+        'escritorio':{width:1790,height:653},
+        'vista dividida':{width:720,height:552},
+        'móvil':{width:360,height:800},
+    };
     const context = await browser.newContext({
-        viewport:phone ? {width:360,height:800} : {width:1790,height:653},
+        viewport:sizes[device],
         isMobile:phone,
         hasTouch:phone,
     });
@@ -77,9 +83,11 @@ async function check(browser, theme, phone) {
         await ready();
         assert.equal(await frame.locator('html').getAttribute('data-theme'),theme);
         const initial = await camera();
-        closeEnough(initial.x,676,2);
-        closeEnough(initial.y,936);
-        closeEnough(initial.scale,Math.min(initial.width - 16,initial.height) / 540,0.00002);
+        const initialOffset = await viewport.getAttribute('data-x');
+        const previousZoom = Math.min(initial.width - 16,initial.height) / 540;
+        closeEnough(initial.x,687,2);
+        closeEnough(initial.y,929);
+        closeEnough(initial.scale,previousZoom / 1.24,0.00002);
         assert(await viewport.evaluate(node => {
             const frame = node.getBoundingClientRect();
             return ['recepcion','p1','p9','p16'].every(ref => {
@@ -92,13 +100,43 @@ async function check(browser, theme, phone) {
             buttons.map(button => button.getAttribute('aria-label') || button.textContent.trim())
         ), ['Norte',centralName,'Sur']);
 
+        await tap('Acercar');
+        closeEnough((await camera()).scale,previousZoom,0.00002);
+        await tap('Alejar');
+        closeEnough((await camera()).scale,initial.scale,0.00002);
         await tap('Norte');
-        assert((await camera()).y < 500);
+        const north = await camera();
+        closeEnough(north.scale,initial.scale,0.00002);
+        if (phone) assert(north.y < 500);
+        else sameView(north,{x:345,y:369,scale:initial.scale});
         await tap('Sur');
-        assert((await camera()).y > 1100);
+        const south = await camera();
+        closeEnough(south.scale,initial.scale,0.00002);
+        if (phone) assert(south.y > 1100);
+        else sameView(south,{x:667,y:1187,scale:initial.scale});
         await tap('Ver todo el recinto');
         assert((await camera()).scale < initial.scale);
         await tap(centralName);
+        sameView(await camera(),initial);
+        const buttonHeight = phone ? 38 : 32;
+        const controls = await frame.locator('.toolbar button, .viewport-tools button')
+            .evaluateAll(buttons => buttons.map(button => button.getBoundingClientRect().height));
+        assert.equal(controls.length,15);
+        assert(controls.every(height => height === buttonHeight));
+        const bay = frame.locator('#regions [data-ref="p1"] .hit');
+        await (phone ? bay.tap() : bay.click());
+        await frame.getByRole('heading',{name:'Puesto 1',exact:true}).waitFor();
+        const parkingActions = await frame.locator('#detail-body .actions').evaluate(row => {
+            const bounds = row.getBoundingClientRect();
+            return Array.from(row.querySelectorAll('button'), button => {
+                const rect = button.getBoundingClientRect();
+                return {height:rect.height, width:rect.width, available:bounds.width, text:button.textContent};
+            });
+        });
+        assert.deepEqual(parkingActions.map(action => action.text),['Registrar vehículo','Desde favoritos']);
+        assert(parkingActions.every(action => action.height === buttonHeight && action.width < action.available * .7));
+        await tap('Cerrar detalle');
+        await frame.locator('#viewport[data-x="' + initialOffset + '"]').waitFor();
         sameView(await camera(),initial);
         const initialCalls = await page.evaluate(() => window.snapshotCalls);
         await tap('Actualizar mapa');
@@ -164,7 +202,7 @@ async function check(browser, theme, phone) {
         await ready();
         sameView(await camera(),initial);
         assert.deepEqual(errors,[]);
-        console.log('Vista central y recarga verificadas',theme,phone ? 'móvil' : 'escritorio');
+        console.log('Encuadres y controles del mapa verificados',theme,device);
     } finally {
         await context.close();
     }
@@ -174,8 +212,7 @@ async function check(browser, theme, phone) {
     const browser = await chromium.launch({executablePath:process.env.HAKU_BROWSER_PATH});
     try {
         for (const theme of ['light','dark']) {
-            await check(browser,theme,false);
-            await check(browser,theme,true);
+            for (const device of ['escritorio','vista dividida','móvil']) await check(browser,theme,device);
         }
     } finally {
         await browser.close();
