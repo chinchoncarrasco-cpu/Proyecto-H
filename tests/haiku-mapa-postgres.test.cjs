@@ -372,6 +372,87 @@ test('Mapa y Huéspedes comparten vehículos y conservan las reglas de estadías
         await favorite('quitar', frequentId, edited.revision);
         assert.equal((await parked(4)).datos.patente, edited.patente);
         assert.deepEqual(await favorite(),[referenceSaved]);
+
+        // Walking and cycling follow the exact stay, independently of parking and checkout.
+        await db.exec('reset role');
+        await db.exec('alter table public.reserva_estadias add column fullday_liberado_en timestamptz');
+        const [walk, bike, walkCabin, reader, nextStay] = [90,91,92,93,94].map(uuid);
+        await db.query('insert into public.cabanas(id,numero) values($1,7)', [walkCabin]);
+        await db.query(`insert into public.reserva_estadias(id,reserva_id,cabana_id,fecha_ingreso,fecha_salida,adultos,estado_estadia)
+            values ($1,$3,$4,current_date-1,current_date,2,'hospedada'),
+                   ($2,$3,$5,current_date,current_date+1,2,'confirmada')`, [walk,bike,reservation,walkCabin,emptyCabin]);
+        await db.query("insert into public.usuarios(id,nombre) values($1,'Lectura de prueba')", [reader]);
+        await db.query('insert into private.permisos select $1::uuid, unnest($2::text[])',
+            [reader,['cabanas.ver','reservas.ver','huespedes.ver']]);
+        await db.exec(read('supabase/migrations/20261129020415_haiku_mapa_movilidad.sql'));
+        const move = async (id, number, action, mode, revision, token) => (await db.query(
+            'select public.haiku_mapa_registrar_movilidad_v1($1,$2,$3,$4,$5,$6) as movimiento',
+            [id,number,action,mode,revision,token],
+        )).rows[0].movimiento;
+        const checkIdentity = id => db.query("select set_config('request.jwt.claim.sub',$1,false)", [id]);
+
+        await db.exec('set role anon');
+        await assert.rejects(() => move(bike,11,'llegada','bici',0,uuid(95)), {code:'42501'});
+        await db.exec('set role authenticated');
+        await checkIdentity(actor);
+        const beforeMobility = await snapshot();
+        assert.deepEqual(beforeMobility.movilidad[bike],{revision:0});
+        assert.deepEqual(beforeMobility.movilidad[walk],{revision:0});
+        assert.deepEqual(beforeMobility.movilidad[fullDay],{revision:0});
+        assert.equal(beforeMobility.movilidad[stay],undefined);
+        assert.equal(beforeMobility.movilidad[future],undefined);
+        await assert.rejects(() => db.query('select * from private.haiku_mapa_movimientos'), {code:'42501'});
+        await assert.rejects(() => move(bike,7,'llegada','bici',0,uuid(95)), {code:'40001'});
+        await assert.rejects(() => move(bike,11,'llegada','auto',0,uuid(95)), {code:'22023'});
+        await assert.rejects(() => move(confirmedStay,5,'entrada','pie',0,uuid(95)), {code:'40001'});
+        const arrival = await move(bike,11,'llegada','bici',0,uuid(95));
+        assert.equal(arrival.revision,1);
+        assert.equal(arrival.medio,'bici');
+        assert.equal(arrival.llegada_medio,'bici');
+        assert(Number.isFinite(Date.parse(arrival.ultima_entrada)));
+        assert.deepEqual(await move(bike,11,'llegada','bici',0,uuid(95)),arrival);
+        await assert.rejects(() => move(bike,11,'llegada','pie',0,uuid(95)), {code:'22023'});
+        await assert.rejects(() => move(bike,11,'salida','pie',0,uuid(96)), {code:'40001'});
+        const out = await move(bike,11,'salida','pie',1,uuid(96));
+        assert.equal(out.accion,'salida');
+        assert.equal(out.ultima_entrada,arrival.ultima_entrada);
+        assert.equal(out.llegada_medio,'bici');
+        const back = await move(bike,11,'entrada','pie',2,uuid(97));
+        assert.equal(back.revision,3);
+        assert.equal(back.accion,'entrada');
+        assert.equal(back.ultima_salida,out.ultima_salida);
+        assert.equal(back.llegada_medio,'bici');
+        assert.deepEqual(await move(bike,11,'llegada','bici',0,uuid(95)),back);
+        const walkOut = await move(walk,7,'salida','pie',0,uuid(98));
+        assert.equal(walkOut.llegada_medio,null);
+        assert.deepEqual((await snapshot()).elementos,beforeMobility.elementos);
+        assert.deepEqual((await snapshot()).ocupacion_estadias,beforeMobility.ocupacion_estadias);
+
+        await checkIdentity(reader);
+        assert.deepEqual((await snapshot()).movilidad[bike],back);
+        await assert.rejects(() => move(bike,11,'salida','bici',3,uuid(99)), {code:'42501'});
+        await checkIdentity(cleaningUser);
+        assert.deepEqual((await snapshot()).movilidad,{});
+        await assert.rejects(() => move(bike,11,'salida','bici',3,uuid(99)), {code:'42501'});
+        await checkIdentity(otherOperator);
+        assert.deepEqual((await snapshot()).movilidad,{});
+        await assert.rejects(() => move(bike,11,'salida','bici',3,uuid(99)), {code:'42501'});
+
+        await db.exec('reset role');
+        await db.query('update public.reserva_estadias set checkout_realizado_en=now() where id=$1', [bike]);
+        await db.query('update public.reserva_estadias set fullday_liberado_en=now() where id=$1', [fullDay]);
+        await db.query(`insert into public.reserva_estadias(id,reserva_id,cabana_id,fecha_ingreso,fecha_salida,adultos)
+            values ($1,$2,$3,current_date,current_date+2,2)`, [nextStay,reservation,emptyCabin]);
+        await db.exec('set role authenticated');
+        await checkIdentity(actor);
+        const {movilidad} = await snapshot();
+        assert.equal(movilidad[bike],undefined);
+        assert.equal(movilidad[fullDay],undefined);
+        assert.deepEqual(movilidad[nextStay],{revision:0});
+        assert.deepEqual(movilidad[walk],walkOut);
+        await assert.rejects(() => move(bike,11,'salida','bici',3,uuid(99)), {code:'40001'});
+        await db.exec('reset role');
+        assert.equal((await db.query('select count(*)::int as total from private.haiku_mapa_movimientos')).rows[0].total,4);
     } finally {
         await db.close();
     }
