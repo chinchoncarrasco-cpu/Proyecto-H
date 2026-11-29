@@ -4,6 +4,7 @@
     if(root.HAIKU_GUIAS_OPERATIVAS_V1)return;
     const fuentes={manager:'INGRESOS MANAGER.docx',reservas:'PROCESO DE RESERVAS.docx'};
     const paso=(titulo,items,datos=[],nota='',recortes)=>({titulo,items,datos,nota,...(recortes&&{recortes})});
+    const fechaBancoDDMMAA='Fecha del banco en formato DDMMAA';
     const numeroTarjeta='Último dígito del año del cobro + código de autorización + mes (2 dígitos). Conserva los ceros del código; sustituye cada letra por 0.';
     const ejemploNumero='Ejemplo: cobro en diciembre de 2026, autorización 001234 → 600123412. No copies la fecha ni el código de los ejemplos del manual.';
     const rutManager='Extranjero · 66666666-6\nChileno · RUT real del titular, sin puntos y con guion';
@@ -25,11 +26,11 @@
         ],'',existente?[[0,'ruta-comprobantes'],[1,'filtro-i'],[2,'lista-comprobantes']]:
             [[0,'ruta-comprobantes'],[1,'ingresar'],['Glosa','glosa-transferencia'],['Tipo de comprobante','tipo-i']]),
         paso('Ingresar el abono ARE',['Identifica al titular de la reserva, aunque haya transferido otra persona.','Completa los campos y pulsa OTRO.'],[
-            ['Tipo de documento','ARE'],['N.º de documento',existente?'Fecha del banco DDMMAA + correlativo que corresponda (ej.: 0112252).':'Fecha del banco en formato DDMMAA (ej.: 011225).'],
+            ['Tipo de documento','ARE'],['N.º de documento',existente?'Fecha del banco DDMMAA + correlativo que corresponda (ej.: 0112252).':fechaBancoDDMMAA+' (ej.: 011225).'],
             ['Haiku','1'],['RUT',rutManager],['Glosa','Copia y pega el detalle del movimiento bancario'],['Haber','Monto reflejado en el banco']
         ],'',[[1,'otro-are'],['Glosa','glosa-are'],['Tipo de documento','are'],['RUT','rut']]),
         paso('Cuadrar con ABB$',['Completa la contrapartida y usa Cuadrar H=D.'],[
-            ['Tipo de documento','ABB$'],['N.º de documento','Fecha del banco en formato DDMMAA']
+            ['Tipo de documento','ABB$'],['N.º de documento',fechaBancoDDMMAA]
         ],'Si el comprobante ya existía, mantén la correlación indicada por Manager; no reemplaces un movimiento anterior.',
             [[0,'cuadrar-abb'],['Tipo de documento','abb']]),verificarManager
     ];}
@@ -78,6 +79,76 @@
         ],ejemploNumero,[[1,tipo==='débito'?'cuadrar-reco':'cuadrar-tcr'],
             ['Glosa',tipo==='débito'?'glosa-reco':'glosa-tcr'],['Tipo de documento',tipo==='débito'?'reco':'tcr']]),verificarManager
     ];}
+    const boletaCaja=paso('Retirar la boleta de caja',[
+        'En la barra superior de Manager, abre Menú de Ventas → Impresiones en Caja.',
+        'Busca el folio y verifica en Detalle de Pago que figure pagado.',
+        'Pulsa Imprimir en caja y elige NULA. Comprueba que el folio salió de la cola sin generar una copia física.'
+    ],[],'',[[0,'ruta-caja'],[1,'detalle-pago']]);
+    const boletaManager=[
+        paso('Abrir Boleta de Venta',[
+            'En la barra superior de Manager, abre Manager → Ventas → Boleta de Venta. Pulsa Ingresar en la ventana de la boleta.',
+            'En BOV N.º, copia el folio emitido en el SII. Marca Afecto o Exento según esa boleta.'
+        ],[['Tipo Venta','Abre la lista y selecciona VENTA CABAÑA']],
+            '',[[0,'boleta-ruta'],[1,'boleta-folio'],['Tipo Venta','boleta-tipo-venta']]),
+        paso('Identificar al cliente',[
+            'Escribe el RUT en Cliente, sin puntos y con guion. Si Manager muestra Cliente nuevo, pulsa Sí y completa sólo el nombre.'
+        ],[['RUT','Si lo conoces · RUT real del huésped\nSi falta y es chileno · 66666666-6\nSi falta y es extranjero · 55555555-5']],
+            '',[['RUT','boleta-cliente'],[0,'boleta-cliente-nuevo']]),
+        paso('Completar los datos del pago',[
+            'Busca Forma de Pago y Glosa Pago al pie de Boleta de Venta. Tras completarlos, pulsa OK en la barra superior para abrir Detalle de Boleta de Venta.'
+        ],[['Forma de Pago','Medio de pago de la reserva'],['Glosa Pago','Concepto al que corresponde el pago']],
+            '',[['Forma de Pago','boleta-forma-pago'],['Glosa Pago','boleta-glosa-pago']]),
+        paso('Agregar la cabaña e imprimir',[
+            'En Código, escribe C y el número de cabaña. El punto separa el número de cabaña de la cantidad de huéspedes.',
+            'Comprueba que Total c/IVA coincida con la boleta del SII y pulsa OK.',
+            'Con la línea guardada, pulsa Imprimir y elige el formato de la boleta. Vuelve a Boleta de Venta y verifica que aparezca el código.'
+        ],[['C4','Loft Clásico 4'],['C3.2','Loft Clásico 3 para dos personas']],
+            '',[[0,'boleta-codigo'],[2,'boleta-imprimir']]),
+        paso('Cuadrar la boleta con los pagos',[
+            'Vuelve a Boleta de Venta y abre Detalles de pago… al pie de la ventana.',
+            'Pulsa Cancelar varios en Detalle de pagos. Si aparece Identifique el Cliente, verifica el RUT y confirma.',
+            'Selecciona la boleta recién ingresada y los comprobantes de esa reserva. Comprueba que cubran el total y pulsa OK.'
+        ],[],'Con un RUT genérico, comprueba el folio y la referencia de cada comprobante antes de seleccionarlo.',
+            [[0,'boleta-detalles-pago'],[1,'boleta-cancelar-varios'],[2,'boleta-seleccion']]),
+        boletaCaja
+    ];
+    const airbnbManager=[
+        paso('Usar el total de Cloudbeds para la boleta',[
+            'En el calendario de Cloudbeds, abre la reserva y busca Total general en la pestaña Reserva. Verifica cabaña, noches y titular, y copia el desglose del correo Airbnb al Libro.',
+            'Usa el Total general de Cloudbeds en el Libro y para emitir la boleta en el SII. Carga ese mismo folio y total con la opción Ingresar boleta.'
+        ],[['Total de la boleta','Ejemplo · $165.600']], '',[[0,'airbnb-total-cloudbeds']]),
+        paso('Comprobar el abono de Airbnb',[
+            'En Santander Office Banking, abre Cuentas corrientes → Saldos y movimientos. Cruza el aviso de cobro de Airbnb con la reserva y comprueba el depósito en el banco.',
+            'Registra en el Libro la fecha efectiva del abono. Si un depósito agrupa varias reservas, identifica el importe que corresponde a esta estadía.'
+        ],[['Abono recibido','Ejemplo · $139.160']],
+            'La boleta queda pendiente en caja hasta verificar el abono y cuadrar el comprobante.',[[0,'airbnb-ruta-abonos']]),
+        paso('Abrir el comprobante de medios de pago',[
+            'Abre Manager → Ventas → Boleta de Venta y busca el folio. Desde Detalles de pago… pulsa Cancelar varios y confirma al cliente si Manager lo solicita.',
+            'Haz doble clic en el E-BOV de ese folio y cierra la lista. En el Detalle del Comprobante de Medios de Pago, pulsa Ingresar para completar las líneas que falten.'
+        ],[['Tipo de comprobante','P'],['E-BOV · Haber','Clientes · Total de la boleta']],
+            '',[[0,'boleta-cancelar-varios'],[1,'boleta-seleccion'],['Tipo de comprobante','airbnb-comprobante-p']]),
+        paso('Aplicar el abono ARE',[
+            'Si el ARE ya está registrado, vincúlalo a la reserva y verifica su número, fecha, RUT y monto.'
+        ],[['Tipo documento','ARE · Anticipo cliente por Reserva'],['Cuenta Contable','210301 · Anticipo de Clientes'],
+            ['Fecha','Fecha efectiva del abono en el banco'],
+            ['Documento N.º',fechaBancoDDMMAA+'. Si ya hay un ARE de esa fecha, agrega el correlativo según el orden de ingreso.',
+                'Ejemplo · 06/07/2026 → 060726. Con correlativo 6 → 0607266. En la captura figura como 607266.'],
+            ['Haiku','1'],['Debe','Importe recibido de Airbnb']], '',[['Tipo documento','airbnb-are']]),
+        paso('Aplicar la diferencia ANP',[
+            'Identifica el ANP por su número y proveedor RADAR CHILE SPA. Si necesitas agregar la línea, selecciona ANP en Tipo documento y el proveedor en RUT.',
+            'Resta al total de la boleta el abono recibido. Usa ese resultado en Debe y verifica la fecha y el número del documento ANP.'
+        ],[['Tipo documento','ANP · Anticipo a Proveedores'],['Cuenta Contable','110701 · Anticipos a proveedores nacionales'],
+            ['Documento N.º','Referencia del ANP de esa reserva',
+                'Ejemplo · El abono del 06/07/2026 corresponde a 060726 en DDMMAA. En la captura, el ANP figura como 60726.'],
+            ['Haiku','1'],['Debe','Total de la boleta menos abono recibido']], '',[['Tipo documento','airbnb-anp']]),
+        paso('Comprobar el cuadre antes de cerrar',[
+            'Comprueba que Debe y Haber sumen el mismo importe y pulsa OK. Confirma que la boleta quede pagada.',
+            'Si falta el ARE, el ANP o su referencia, deja el cierre pendiente hasta completar el comprobante.'
+        ],[['E-BOV · Haber','$165.600 · Total de la boleta'],['ARE · Debe','$139.160 · Abono recibido'],
+            ['ANP · Debe','$26.440 · Diferencia'],['Total Debe y Haber','$165.600 por cada lado']],
+            'El correo informa $20.840 de comisión en este caso. Para el ANP, usa la diferencia del cuadre.',[[0,'airbnb-cuadre']]),
+        boletaCaja
+    ];
     const correoInicial=paso('Verificar el correo de reserva',[
         'Revisa nombre, correo, cantidad de personas, entrada, salida, noches y precio.',
         'Identifica el origen: motor Cloudbeds, Booking, Airbnb o reserva directa en recepción.'
@@ -129,8 +200,8 @@
             'Copia el desglose desde “El viajero ha pagado” hasta “Ganas”: conserva total, comisiones y lo que recibe el alojamiento.']),
         paso('Anotar Airbnb en el Libro',['Pega el desglose del correo en la zona de pagos; no confundas el total del viajero con la ganancia del alojamiento.'],[
             ['Fecha','Vacía mientras no se refleje la transferencia'],['Detalle','Desglose copiado del correo Airbnb'],
-            ['Estadía','Cabaña y noches'],['Monto','Monto cancelado indicado en la reserva'],['Color','Naranjo claro, como el ejemplo del manual']
-        ],'El manual describe una transferencia que puede tardar 2 a 3 semanas. Comprueba su llegada; no inventes la fecha de pago. No incluye un asiento Manager específico para Airbnb.')
+            ['Estadía','Cabaña y noches'],['Monto','Total general de Cloudbeds, igual al de la boleta'],['Color','Naranjo claro, como el ejemplo del manual']
+        ],'El manual describe una transferencia que puede tardar 2 a 3 semanas. Al verificar el abono en el banco, continúa en Ingresos Manager → Cuadrar pago Airbnb.')
     ];
     const bookingLibro=[
         paso('Identificar la reserva Booking',['Revisa el correo de Booking y el del motor Cloudbeds.',
@@ -165,14 +236,16 @@
         booking:{nombre:'Booking',pasos:bookingLibro},airbnb:{nombre:'Airbnb',pasos:airbnbLibro},
         pos:{nombre:'Tarjeta en recepción',pasos:posLibro},efectivo:{nombre:'Efectivo',pasos:efectivoLibro}};
     const guias={
+        'manager-boleta':{grupo:'manager',nombre:'Ingresar boleta de alojamiento',resumen:'Folio, cabaña y pagos',fuente:'Procedimiento de recepción',pasos:boletaManager},
+        'manager-airbnb':{grupo:'manager',nombre:'Cuadrar pago Airbnb',resumen:'Boleta, abono y diferencia',fuente:'Procedimiento de recepción',pasos:airbnbManager},
         'manager-transferencia':{grupo:'manager',nombre:'Agregar transferencia',resumen:'Comprobante nuevo · ARE + ABB$',pasos:transferencia(false)},
         'manager-transferencia-existente':{grupo:'manager',nombre:'Transferencia en fecha ya creada',resumen:'Continuar el comprobante del día',pasos:transferencia(true)},
         'manager-webpay-credito':{grupo:'manager',nombre:'Agregar pago WebPay crédito',resumen:'TXC + AC+P',pasos:webpay('crédito')},
         'manager-webpay-debito':{grupo:'manager',nombre:'Agregar pago WebPay débito',resumen:'TXC + AC+P',pasos:webpay('débito')},
         'manager-booking':{grupo:'manager',nombre:'Agregar pago Booking',resumen:'Cobro de tarjeta · TCR + AC+B',pasos:booking()},
+        'manager-virtual':{grupo:'manager',nombre:'Cargo virtual',resumen:'TCR + AC+P',pasos:booking(true)},
         'manager-checkin-credito':{grupo:'manager',nombre:'Saldo al check-in · crédito',resumen:'Segundo 50% · BOVE + TCR',pasos:checkin('crédito')},
         'manager-checkin-debito':{grupo:'manager',nombre:'Saldo al check-in · débito',resumen:'Segundo 50% · BOVE + RECO',pasos:checkin('débito')},
-        'manager-virtual':{grupo:'manager',nombre:'Cargo virtual',resumen:'TCR + AC+P',pasos:booking(true)},
         'manager-futuro':{grupo:'manager',nombre:'Pago directo para reserva futura',resumen:'Crédito o débito · TXC + AC+P',pasos:webpay(null,true)},
         'manager-efectivo':{grupo:'manager',nombre:'Alojamiento en efectivo',resumen:'Regla por aclarar entre manuales',pasos:[paso('Aclarar el ingreso en efectivo',[
             'Consulta con administración cuál regla de efectivo corresponde aplicar.',
@@ -191,7 +264,7 @@
             'Verifica etiquetas; retira de Recibidos sólo las reservas pagadas y confirmadas.'
         ])]}
     };
-    const grupos={manager:{nombre:'Ingresos Manager',descripcion:'Elige qué ingreso necesitas registrar.'},
+    const grupos={manager:{nombre:'Ingresos Manager',descripcion:'Elige qué necesitas hacer en Manager.'},
         reservas:{nombre:'Proceso de reservas',descripcion:'Sigue el proceso completo o elige una etapa.'}};
     // Capturas recortadas y aplanadas: sólo controles; nunca los originales con datos de huéspedes.
     const raizImagenes=root.document?.currentScript?.src?new URL('../assets/guias/',root.document.currentScript.src).href:'assets/guias/';
@@ -213,6 +286,18 @@
         'm1-03':[862,664],
         'm3-01':[859,660],
         'm1-29':[780,514],
+        'm3-60':[783,666],
+        'm3-61':[624,579],
+        'm3-62':[623,578],
+        'm3-63':[622,576],
+        'm3-64':[621,536],
+        'm3-65':[782,667],
+        'm3-66':[783,384],
+        'm3-67':[439,279],
+        'm3-68':[662,309],
+        'm3-69':[758,540],
+        'm3-70':[759,556],
+        'm3-71':[759,558],
     };
     function recorte(id,titulo,ancho,alto,foto){
         const [anchoFoto,altoFoto]=tamanosFotosManager[foto];
@@ -253,6 +338,24 @@
         'glosa-are':recorte('glosa-are','Glosa del abono ARE',472,27,'m1-31'),
         'glosa-tcr':recorte('glosa-tcr','Glosa del cobro TCR',472,27,'m1-42'),
         'glosa-reco':recorte('glosa-reco','Glosa del saldo RECO',472,27,'m1-35'),
+        'boleta-ruta':recorte('boleta-ruta','Manager → Ventas → Boleta de Venta',203,21,'m3-60'),
+        'boleta-folio':recorte('boleta-folio','Campo BOV N.º de la boleta',174,24,'m3-61'),
+        'boleta-tipo-venta':recorte('boleta-tipo-venta','Tipo Venta · VENTA CABAÑA',196,25,'m3-61'),
+        'boleta-cliente':recorte('boleta-cliente','Campo Cliente para ingresar el RUT',173,24,'m3-62'),
+        'boleta-cliente-nuevo':recorte('boleta-cliente-nuevo','Ventana Cliente nuevo',199,28,'m3-62'),
+        'boleta-forma-pago':recorte('boleta-forma-pago','Campo Forma de Pago de la boleta',276,25,'m3-63'),
+        'boleta-glosa-pago':recorte('boleta-glosa-pago','Campo Glosa Pago de la boleta',275,25,'m3-63'),
+        'boleta-codigo':recorte('boleta-codigo','Código en Detalle de Boleta de Venta',220,25,'m3-64'),
+        'boleta-imprimir':recorte('boleta-imprimir','Imprimir en Detalle de Boleta de Venta',73,23,'m3-64'),
+        'boleta-detalles-pago':recorte('boleta-detalles-pago','Detalles de pago en Boleta de Venta',104,25,'m3-65'),
+        'boleta-cancelar-varios':recorte('boleta-cancelar-varios','Cancelar varios en Detalle de pagos',112,26,'m3-65'),
+        'boleta-seleccion':recorte('boleta-seleccion','Documento E-BOV en la lista de Cancelar varios',102,36,'m3-66'),
+        'airbnb-total-cloudbeds':recorte('airbnb-total-cloudbeds','Total general en la ficha de Cloudbeds',128,37,'m3-67'),
+        'airbnb-ruta-abonos':recorte('airbnb-ruta-abonos','Santander · Saldos y movimientos',194,28,'m3-68'),
+        'airbnb-comprobante-p':recorte('airbnb-comprobante-p','Comprobante de medios de pago tipo P',242,25,'m3-69'),
+        'airbnb-cuadre':recorte('airbnb-cuadre','Totales Debe y Haber del comprobante P',231,28,'m3-69'),
+        'airbnb-are':recorte('airbnb-are','Tipo documento ARE del abono de Airbnb',410,25,'m3-70'),
+        'airbnb-anp':recorte('airbnb-anp','Tipo documento ANP de la diferencia de Airbnb',417,25,'m3-71'),
     };
     const fotosTerminal=[
         captura('terminal-tarjetas.jpg','1 · Tarjetas','Terminal Transbank: opción VISA-MC-AMEX-DINERS.',480,540),
@@ -269,6 +372,8 @@
         'Completar Check-out y recoger vouchers':[{...fotosTerminal[2],titulo:'3 · Check-out'}]
     };
     const etiquetas={
+        'manager-boleta':['Ingresar boleta','Folio, cabaña y pagos'],
+        'manager-airbnb':['Cuadrar pago Airbnb','Boleta, abono y diferencia'],
         'manager-transferencia':['Transferencia','Comprobante nuevo'],
         'manager-transferencia-existente':['Fecha ya creada','Continuar transferencia'],
         'manager-webpay-credito':['WebPay crédito','TXC + AC+P'],
@@ -478,8 +583,7 @@
             }
             nodo(card,'p','haku-guia__intro',s.grupo==='reservas'?'O elige una etapa':g.descripcion);
             const menu=nodo(card,'div','haku-guia__opciones');
-            const ids=s.grupo==='manager'?['manager-transferencia','manager-transferencia-existente','manager-webpay-credito','manager-webpay-debito','manager-booking','manager-virtual','manager-checkin-credito','manager-checkin-debito','manager-futuro','manager-efectivo']:
-                Object.keys(guias).filter(id=>guias[id].grupo===s.grupo&&id!=='reserva-completa');
+            const ids=Object.keys(guias).filter(id=>guias[id].grupo===s.grupo&&id!=='reserva-completa');
             for(const id of ids){
                 const x=guias[id],[nombre,resumen]=etiquetas[id]||[x.nombre,x.resumen];
                 const b=boton(menu,'',()=>cambiar({id,indice:0,medio:''}),'haku-guia__opcion');
@@ -556,7 +660,7 @@
                 if(!p.opciones)boton(nav,s.indice===pasos.length-1?'Terminar guía':'Siguiente',()=>cambiar({indice:s.indice+1}),'haku-guia__principal');
             }
         }
-        nodo(card,'small','haku-guia__fuente','Manual · '+g.nombre).title=fuentes[s.grupo];
+        nodo(card,'small','haku-guia__fuente',guia?.fuente||'Manual · '+g.nombre).title=guia?.fuente||fuentes[s.grupo];
         if(s.grupo==='manager')void cargarCapturasPrivadas(card);
         if(enfocar){titulo.focus({preventScroll:true});card.scrollIntoView({block:'start',behavior:'auto'});}
         return card;

@@ -26,9 +26,9 @@ test('autorización conserva ceros, reemplaza letras y usa año del cobro; seña
     assert.match(texto('manager-webpay-credito'),/excepto 32161154/);
     assert.match(texto('manager-webpay-credito'),/empieza con 5/);
 });
-test('Manager distingue RUT extranjero y chileno; el genérico sin RUT sólo corresponde a Booking',()=>{
+test('los comprobantes anteriores conservan las reglas de RUT y la excepción de Booking',()=>{
     for(const [id,guia] of Object.entries(G.guias)){
-        if(guia.grupo!=='manager')continue;
+        if(guia.grupo!=='manager'||id==='manager-boleta')continue;
         for(const paso of guia.pasos){
             const rut=paso.datos.find(([campo])=>campo==='RUT');
             if(rut)assert.equal(rut[1],'Extranjero · 66666666-6\nChileno · RUT real del titular, sin puntos y con guion');
@@ -37,6 +37,41 @@ test('Manager distingue RUT extranjero y chileno; el genérico sin RUT sólo cor
     }
     const booking=G.pasosDe('manager-booking').find(p=>p.titulo==='Completar AC+B');
     assert.match(booking.datos.find(([campo])=>campo==='RUT')[2],/55555555-5 para el cliente chileno si Booking no informa su RUT/);
+});
+test('boleta de alojamiento usa el folio SII y sale de caja sólo después de cuadrar los pagos',()=>{
+    const pasos=G.pasosDe('manager-boleta');
+    assert.match(pasos[0].items.join(' '),/Manager → Ventas → Boleta de Venta.*BOV N.º.*SII/);
+    const cliente=pasos.find(p=>p.titulo==='Identificar al cliente');
+    assert.match(cliente.items[0],/sin puntos y con guion.*Cliente nuevo.*sólo el nombre/);
+    assert.equal(new Map(cliente.datos).get('RUT'),
+        'Si lo conoces · RUT real del huésped\nSi falta y es chileno · 66666666-6\nSi falta y es extranjero · 55555555-5');
+    assert.match(texto('manager-boleta'),/Forma de Pago.*Glosa Pago.*Detalle de Boleta de Venta.*C4.*C3\.2/s);
+    assert.match(pasos.at(-2).items.join(' '),/Cancelar varios.*comprobantes de esa reserva.*total.*OK/);
+    assert.match(pasos.at(-1).items.join(' '),/Impresiones en Caja.*figure pagado.*NULA.*sin generar una copia física/);
+});
+test('Airbnb distingue el total de la boleta, el abono bancario y la diferencia en el comprobante P',()=>{
+    const pasos=G.pasosDe('manager-airbnb');
+    assert.match(pasos[0].items.join(' '),/Total general de Cloudbeds en el Libro.*boleta en el SII.*mismo folio y total/);
+    assert.match(pasos[1].items.join(' '),/comprueba el depósito en el banco.*Registra en el Libro la fecha efectiva del abono/);
+    assert.equal(new Map(pasos[2].datos).get('Tipo de comprobante'),'P');
+    const are=new Map(pasos[3].datos);
+    assert.equal(are.get('Cuenta Contable'),'210301 · Anticipo de Clientes');
+    assert.equal(are.get('Fecha'),'Fecha efectiva del abono en el banco');
+    assert.match(are.get('Documento N.º'),/Fecha del banco en formato DDMMAA.*ya hay un ARE de esa fecha.*correlativo según el orden de ingreso/);
+    assert.match(pasos[3].datos.find(([campo])=>campo==='Documento N.º')[2],/060726.*0607266.*607266/);
+    assert.match(new Map(pasos[4].datos).get('Cuenta Contable'),/^110701 · Anticipos a proveedores nacionales$/);
+    assert.equal(new Map(pasos[4].datos).get('Documento N.º'),'Referencia del ANP de esa reserva');
+    assert.match(pasos[4].datos.find(([campo])=>campo==='Documento N.º')[2],/06\/07\/2026.*\b060726\b en DDMMAA.*\b60726\b/);
+    assert.match(pasos[4].items[0],/RADAR CHILE SPA/);
+    assert.deepEqual(pasos.at(-2).datos,[
+        ['E-BOV · Haber','$165.600 · Total de la boleta'],
+        ['ARE · Debe','$139.160 · Abono recibido'],
+        ['ANP · Debe','$26.440 · Diferencia'],
+        ['Total Debe y Haber','$165.600 por cada lado']
+    ]);
+    assert.equal(pasos.at(-1),G.pasosDe('manager-boleta').at(-1));
+    assert.doesNotMatch(texto('manager-airbnb'),/ABB\$|Tarjeta \(sin especificar\)/);
+    assert.match(texto('reserva-airbnb'),/Total general de Cloudbeds, igual al de la boleta.*Ingresos Manager → Cuadrar pago Airbnb/s);
 });
 test('efectivo conserva la contradicción y no fabrica un asiento EFE8',()=>{
     assert.match(texto('manager-efectivo'),/Los manuales se contradicen/);
@@ -94,8 +129,8 @@ test('los recortes reales tienen una foto completa privada y las demás guías c
         assert.ok(fs.statSync(path.join(__dirname,'../assets/guias',ref.archivo)).size>1000);
         archivos.add(ref.archivo);
     }
-    assert.equal(recortes.size,33);
-    assert.equal(fotos.size,16);
+    assert.equal(recortes.size,51);
+    assert.equal(fotos.size,28);
     assert.equal(archivos.size,8);
     assert.equal(G.imagenesDe({titulo:'Realizar Check-in en el terminal'}).length,4);
     assert.equal(G.imagenesDe({titulo:'Completar Check-out y recoger vouchers'})[0].titulo,'3 · Check-out');
@@ -107,7 +142,8 @@ test('los recortes reales tienen una foto completa privada y las demás guías c
     }
 });
 test('los recortes de Manager corresponden a los campos o indicaciones de cada paso',()=>{
-    for(const guia of Object.values(G.guias).filter(g=>g.grupo==='manager')){
+    const pasosSinCaptura=new Set(['Obtener la cartola Transbank','Aclarar el ingreso en efectivo']);
+    for(const [id,guia] of Object.entries(G.guias).filter(([,g])=>g.grupo==='manager')){
         for(const paso of guia.pasos){
             const recortes=paso.recortes||[];
             const campos=new Map(paso.datos);
@@ -117,14 +153,14 @@ test('los recortes de Manager corresponden a los campos o indicaciones de cada p
             }
             const principal=recortes.find(([ancla])=>typeof ancla==='string');
             if(campos.has('Glosa'))assert.equal(principal[0],'Glosa',paso.titulo);
-            else if(campos.has('RUT'))assert.deepEqual(principal,['RUT','rut'],paso.titulo);
+            else if(campos.has('RUT'))assert.deepEqual(principal,['RUT',id==='manager-boleta'?'boleta-cliente':'rut'],paso.titulo);
             const porAncla=new Map(recortes);
             paso.items.forEach((indicacion,indice)=>{
                 if(indicacion.includes('Finanzas → Comprobantes'))assert.equal(porAncla.get(indice),'ruta-comprobantes');
                 if(indicacion.includes('Impresiones en Caja'))assert.equal(porAncla.get(indice),'ruta-caja');
                 if(/Cuadra[ r].*?[DH]=[HD]/.test(indicacion))assert.match(porAncla.get(indice),/^cuadrar-/);
             });
-            if(!['Obtener la cartola Transbank','Aclarar el ingreso en efectivo'].includes(paso.titulo))assert.ok(recortes.length,paso.titulo);
+            if(!pasosSinCaptura.has(paso.titulo))assert.ok(recortes.length,paso.titulo);
             const documento=campos.get('Tipo de documento');
             if(documento){
                 const id=documento.toLowerCase().replace('$','').replace('+','');
