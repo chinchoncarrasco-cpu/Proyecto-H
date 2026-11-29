@@ -426,6 +426,7 @@ textarea {min-height:59px; resize:vertical}
             </svg>
           </button>
           <button type="button" data-sector="south">Sur</button>
+          <button type="button" data-sector="cabins" title="Enfocar las cabañas del río">Cabs</button>
         </div>
         <div class="zoom"><button type="button" id="minus" aria-label="Alejar">−</button><button type="button" id="plus" aria-label="Acercar">＋</button><button type="button" id="center" aria-label="Ver todo el recinto" title="Ver todo el recinto">◎</button></div>
       </nav>
@@ -1149,8 +1150,9 @@ const byId = id => document.getElementById(id);
 const viewport = byId('viewport'), world = byId('world'), regions = byId('regions');
 const details = byId('details'), detailBody = byId('detail-body'), tooltip = byId('tooltip');
 const view = { x: 0, y: 0, scale: 1 };
-const sectorCenters = { north:[345, 369], reception:[687, 929], south:[667, 1187] };
+const sectorCenters = { north:[345, 369], reception:[687, 929], south:[667, 1187], cabins:[384, 500] };
 const centralSpan = 540;
+const cabinsWidthSpan = 320;
 const zoomStep = 1.24;
 let openingCamera = window.parent === window && !window.ReactNativeWebView ? null : undefined;
 let showingCentralView = true, cameraChanged = false;
@@ -1457,8 +1459,12 @@ function isCheckedOut(stayId, checkoutTime) {
 function cabinState(row) {
   if (!row) return ['Sin datos', 'unknown'];
   if (hasHostedDeparture(row)) return ['Hospedado', 'continuing'];
-  const checkoutTime = row.estado_operativo === 'sale-libre' ? row.salida_checkout_en : null;
-  if (isCheckedOut(stay(row)?.stay, checkoutTime)) return ['Check-out', 'checkout'];
+  const departureOnly = row.estado_operativo === 'sale-libre';
+  const checkoutTime = departureOnly ? row.salida_checkout_en : null;
+  if (isCheckedOut(stay(row)?.stay, checkoutTime)) {
+    if (departureOnly && cleaning(row)[1] === 'ready') return states['libre-libre'];
+    return ['Check-out', 'checkout'];
+  }
   if (['libre-ingresa','sale-ingresa'].includes(row.estado_operativo)) {
     if (row.ingreso_checkin_en) return ['Check-in', 'continuing'];
     if (data().ocupacion_estadias?.[row.ingreso_estadia_id]?.hospedada === true) return ['Hospedado', 'continuing'];
@@ -3021,7 +3027,8 @@ function center(at, scale, remember = false) {
 }
 function centerSector(sector, remember = false) {
   if (!measure) return;
-  const closeScale = limitScale(Math.min(measure[0]-16, measure[1]) / centralSpan);
+  const spanX = sector === 'cabins' ? cabinsWidthSpan : centralSpan;
+  const closeScale = limitScale(Math.min((measure[0]-16) / spanX, measure[1] / centralSpan));
   center(sectorCenters[sector], limitScale(closeScale / zoomStep), remember);
   showingCentralView = sector === 'reception';
 }

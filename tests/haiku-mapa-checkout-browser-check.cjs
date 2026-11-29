@@ -12,19 +12,24 @@ const occupancy = {huespedes:2, noches:1, hospedada:false, por_llegar:false, che
 const snapshot = {
     fecha:date, permisos:{}, elementos:[], personas:[],
     cabanas:[
+        {numero:1, estado_operativo:'sale-libre', salida_estadia_id:'cleaning', salida_reserva_id:'previous',
+            salida_checkout_en:'2026-11-27T18:00:00Z', aseo_inicio:'2026-11-27T14:00:00Z', aseo_estado:'en_proceso'},
+        {numero:2, estado_operativo:'sale-libre', salida_estadia_id:'verified', salida_reserva_id:'previous', aseo_estado:'verificado'},
         {numero:3, nombre:'Loft Clásico 3', estado_operativo:'libre-ingresa', ingreso_estadia_id:'early',
             ingreso_reserva_id:'group', ingreso_titular:'Titular de prueba', ingreso_checkin_en:checkin, aseo_estado:'pendiente'},
         {numero:4, estado_operativo:'continua', continua_estadia_id:'in-house', continua_reserva_id:'group', aseo_estado:'completado'},
         {numero:5, estado_operativo:'sale-libre', salida_estadia_id:'planned', salida_reserva_id:'previous', aseo_estado:'en_curso'},
-        {numero:6, estado_operativo:'sale-libre', salida_estadia_id:'only-out', salida_reserva_id:'only-out-r'},
+        {numero:6, estado_operativo:'sale-libre', salida_estadia_id:'only-out', salida_reserva_id:'only-out-r', aseo_estado:'completado'},
+        {numero:8, estado_operativo:'bloqueada', aseo_estado:'completado'},
         {numero:9, estado_operativo:'sale-libre', salida_estadia_id:'completed', salida_reserva_id:'previous',
             salida_checkout_en:'2026-11-27T18:00:00Z'},
         {numero:10, estado_operativo:'libre-ingresa', ingreso_estadia_id:'turn-out', ingreso_reserva_id:'turn-out-r',
             ingreso_titular:'Huésped alojado', ingreso_checkin_en:checkin},
         {numero:11, estado_operativo:'sale-ingresa', ingreso_estadia_id:'next', ingreso_reserva_id:'next',
-            salida_estadia_id:'early-previous', salida_reserva_id:'previous', salida_titular:'Salida de prueba'},
+            salida_estadia_id:'early-previous', salida_reserva_id:'previous', salida_titular:'Salida de prueba', aseo_estado:'completado'},
     ],
     ocupacion_estadias:{
+        cleaning:occupancy, verified:occupancy,
         early:occupancy, 'in-house':{checked_out:false,hospedada:true}, planned:{checked_out:false},
         'only-out':{checked_out:false,hospedada:true},
         'turn-out':{huespedes:2,noches:1,checked_out:false,hospedada:true},
@@ -42,6 +47,15 @@ function fixture({ theme, snapshot, checkin }) {
         if (type !== 'request') return;
         let data;
         if (method === 'snapshot') data = window.checkoutFixture;
+        else if (method === 'cleaning') {
+            const row = window.checkoutFixture.cabanas.find(row => row.numero === args.p_numero);
+            if (args.p_cambios?.fin) {
+                row.aseo_estado = 'completado';
+                row.aseo_fin = args.p_fecha + 'T' + args.p_cambios.fin + ':00-03:00';
+            }
+            data = {puede_leer:true,puede_editar:true,version:row.aseo_fin || row.aseo_inicio,
+                estado:row.aseo_estado,inicio:row.aseo_inicio,fin:row.aseo_fin};
+        }
         else if (method === 'reservationState') {
             const row = window.checkoutFixture.cabanas.find(row => row.numero === args.p_numero);
             const fichas = args.p_estadias.map(stay => {
@@ -84,6 +98,8 @@ async function check(browser, theme, mobile) {
         await page.locator('#viewport[data-scale]').waitFor();
         const cabin = n => page.locator('#regions [data-ref="c' + n + '"]');
         const color = n => cabin(n).locator('.footprint').getAttribute('fill');
+        assert.equal(await color(1),'var(--checkout)','El aseo en proceso conserva el color de salida confirmada.');
+        assert.equal(await color(2),'var(--free)','El aseo verificado libera la cabaña que hizo Check-out.');
         assert.equal(await color(3),'var(--checkout)','CAB 3 salió antes de su fecha prevista.');
         assert.equal(await cabin(3).getAttribute('aria-label'),'CAB 3 · Check-out');
         assert.equal(await cabin(3).locator('[fill="url(#cabin-light)"]').count(),0);
@@ -94,6 +110,8 @@ async function check(browser, theme, mobile) {
         }
         assert.equal(await color(4),'var(--continuing)','Otra estadía de la misma reserva sigue hospedada.');
         assert.equal(await color(5),'var(--departure)','Una salida prevista conserva su color.');
+        assert.equal(await color(6),'var(--continuing)','Una salida pendiente conserva Hospedado aunque el aseo esté listo.');
+        assert.equal(await color(8),'var(--blocked)','Una cabaña bloqueada conserva su color aunque el aseo esté listo.');
         assert.equal(await color(9),'var(--checkout)','La hora de salida sigue siendo válida para datos anteriores.');
         assert.equal(await color(11),'var(--arrival)','El próximo ingreso tiene prioridad sobre la salida anterior.');
 
@@ -102,8 +120,20 @@ async function check(browser, theme, mobile) {
             const target = cabin(n).locator('.footprint');
             await (mobile ? target.tap() : target.click());
         };
-        await openCabin(3);
         const summary = page.locator('.cabin-summary');
+        await openCabin(1);
+        await summary.getByText('Check-out',{exact:true}).waitFor();
+        await page.getByRole('button',{name:'Gestionar aseo',exact:true}).click();
+        await page.getByLabel('Hora OUT').fill('12:15');
+        await page.getByRole('button',{name:'Guardar aseo',exact:true}).click();
+        await summary.getByText('Libre',{exact:true}).waitFor();
+        assert.equal(await color(1),'var(--free)','Guardar el aseo cambia el color a Libre aunque el Check-out se registrara más tarde.');
+        assert.equal(await cabin(1).getAttribute('aria-label'),'CAB 1 · Libre');
+        assert.equal(await cabin(1).locator('circle.ready').count(),2);
+        await page.locator('.reservation-tag[data-state="checked_out"]').waitFor();
+        await page.locator('#close').click();
+
+        await openCabin(3);
         await summary.getByText('Check-out',{exact:true}).waitFor();
         await page.locator('.reservation-tag[data-state="checked_out"]').waitFor();
         await page.evaluate(() => {

@@ -98,7 +98,7 @@ async function check(browser, theme, device) {
         }));
         assert.deepEqual(await frame.locator('.sectors button').evaluateAll(buttons =>
             buttons.map(button => button.getAttribute('aria-label') || button.textContent.trim())
-        ), ['Norte',centralName,'Sur']);
+        ), ['Norte',centralName,'Sur','Cabs']);
 
         await tap('Acercar');
         closeEnough((await camera()).scale,previousZoom,0.00002);
@@ -114,6 +114,18 @@ async function check(browser, theme, device) {
         closeEnough(south.scale,initial.scale,0.00002);
         if (phone) assert(south.y > 1100);
         else sameView(south,{x:667,y:1187,scale:initial.scale});
+        await tap('Cabs');
+        const cabins = await camera();
+        sameView(cabins,{x:384,y:500,scale:Math.min((initial.width - 16) / 320, initial.height / 540) / 1.24});
+        assert(await viewport.evaluate(node => {
+            const bounds = node.getBoundingClientRect();
+            const cabinBoxes = Array.from({length:10}, (_, i) =>
+                node.querySelector('[data-ref="c' + (i + 1) + '"] .footprint').getBoundingClientRect());
+            const sectors = node.querySelector('.sectors').getBoundingClientRect();
+            const zoom = node.querySelector('.zoom').getBoundingClientRect();
+            return sectors.right < zoom.left && cabinBoxes.every(box =>
+                box.left >= bounds.left && box.right <= bounds.right && box.top >= bounds.top && box.bottom <= bounds.bottom);
+        }), 'Cabs encuadra las CAB 1 a 10 con espacio para ambos grupos de botones.');
         await tap('Ver todo el recinto');
         assert((await camera()).scale < initial.scale);
         await tap(centralName);
@@ -121,7 +133,7 @@ async function check(browser, theme, device) {
         const buttonHeight = phone ? 38 : 32;
         const controls = await frame.locator('.toolbar button, .viewport-tools button')
             .evaluateAll(buttons => buttons.map(button => button.getBoundingClientRect().height));
-        assert.equal(controls.length,15);
+        assert.equal(controls.length,16);
         assert(controls.every(height => height === buttonHeight));
         const bay = frame.locator('#regions [data-ref="p1"] .hit');
         await (phone ? bay.tap() : bay.click());
