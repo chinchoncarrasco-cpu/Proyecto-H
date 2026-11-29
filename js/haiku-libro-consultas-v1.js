@@ -1512,6 +1512,7 @@
         CONFLICTO:'CONFLICTO'
     });
     const APROBACION_MANUAL_PAGO = 'Requiere aprobación manual de la asociación y el pago.';
+    const FALTA_FECHA_COMPROBANTE = 'Falta la fecha del comprobante; no se usa la fecha del bloque como fecha de pago.';
     const WEBPAY_ABONO_INCOMPLETO = 'Comprueba la fecha de abono, el tipo de tarjeta y el código de autorización de WebPay.';
     const AIRBNB_LIQUIDACION_PENDIENTE = 'Confirma la recepción, la fecha y el monto liquidado por Airbnb.';
     const TRANSFERENCIA_NO_HABILITADA = 'La transferencia está identificada. Proyecto H aún no habilita guardarla desde esta comparación.';
@@ -1939,8 +1940,8 @@
             else resolver(item,estados.NUEVO_SEGURO,null,'transferencia_bancaria_contextual');
         }
 
-        const asignarUnicos = (evidencia, obtenerCandidatos, { deferirMultiples=false } = {}) => {
-            const propuestas = asociados.filter(item=>!resoluciones.has(item.p)).map(item => ({ item,
+        const asignarUnicos = (evidencia, obtenerCandidatos, { deferirMultiples=false, movimientos=asociados } = {}) => {
+            const propuestas = movimientos.filter(item=>!resoluciones.has(item.p)).map(item => ({ item,
                 candidatos:[...new Map(obtenerCandidatos(item).filter(p=>p?.id).map(p=>[p.id,p])).values()] }));
             const reclamos = new Map();
             for (const propuesta of propuestas) for (const candidato of propuesta.candidatos) {
@@ -1967,6 +1968,15 @@
         // item_id histórico, siempre acompañados por la firma financiera exacta.
         asignarUnicos('identidad_persistida',item => (pagos || []).filter(pago =>
             firmaFinancieraCompatible(item,pago) && origenPersistidoCoincide(item,pago)));
+
+        // Una fecha confirmada al incorporar Airbnb queda en el pago. El Libro
+        // puede seguir sin fecha o titular; sólo su ítem exacto acredita el registro.
+        asignarUnicos('airbnb_incorporado',item => {
+            const id = idMovimientoIncorporacion({pago:item.p,reserva:item.result.libro});
+            return (pagos || []).filter(p => p.datos_origen?.contexto === 'haku_libro_incorporacion' &&
+                p.datos_origen.aprobado_manualmente === true && p.datos_origen.item_id === id &&
+                p.fecha_pago && firmaFinancieraCompatible(item,p,{fecha:Boolean(item.p.fecha_comprobante)}));
+        }, {movimientos:items.filter(i => i.result.estado === 'asociada' && medioLibro(i.p) === 'airbnb_prepaid_card')});
 
         // 2) Distribuciones persistidas. La composición completa consume cada
         // componente guardado exactamente una vez, sin usar aplicaciones nocturnas.
@@ -2261,6 +2271,53 @@
         return paginas(() => cliente.from('vista_estado_cargos')
             .select('cargo_id,reserva_id,estadia_id,tipo_cargo,estado,monto_ajustado,saldo_cargo')
             .eq('reserva_id',reservaId).eq('tipo_cargo','alojamiento').eq('estado','activo'), 'cargo_id');
+    }
+
+    function totalAlojamientoAirbnbLibro(r) {
+        const movimientos = [...r.pagos,...r.pagos_sin_asociacion].filter(p => p.tipo_movimiento === 'alojamiento' &&
+            !/anulad|cancelad|invalido/.test(S.normalizar(p.estado_pago)));
+        if (movimientos.length !== 1 || r.advertencias?.length || r.tipo_estadia === 'full_day') return null;
+        const [pago] = movimientos, evidencia = pago.evidencia_financiera;
+        const noches = (Date.parse(r.fecha_checkout)-Date.parse(r.fecha_checkin))/86400000;
+        const concepto = S.normalizar(pago.concepto);
+        const periodo = concepto.match(/^cab(?:ana)?\s*(\d{1,2})\s*\/\s*(\d+)\s*noches?$/);
+        const totalExplicito = /^(?:total (?:de )?(?:alojamiento|la estadia)|alojamiento completo)$/.test(concepto);
+        const medioDocumentado = root.HAIKU_LIBRO_PAGOS_CANON_V1?.medioDesdeTexto({...pago,medio_pago:null}) === 'airbnb_prepaid_card';
+        if (medioLibro(pago) !== 'airbnb_prepaid_card' || !medioDocumentado || !(totalExplicito || pago.desglose_airbnb?.total_viajero) ||
+            pago.moneda !== 'CLP' || pago.cabana !== r.cabana || pago.fecha_bloque !== r.fecha_checkin ||
+            !Number.isSafeInteger(pago.monto) || pago.monto < noches || !Number.isInteger(noches) || noches < 1 ||
+            !pago.origen?.hoja || !pago.origen?.celda || pago.advertencias?.length ||
+            evidencia?.sector !== 'pagos' || evidencia.columnas_ocupadas?.monto !== true ||
+            /\b(?:anticipo|parcial|diferencia (?:de )?tarifa|saldo (?:restante|pendiente)|reembolso|devolucion)\b/.test(S.normalizar(pago.texto_original)) ||
+            !(totalExplicito || periodo && Number(periodo[1]) === r.cabana && Number(periodo[2]) === noches)) return null;
+        return pago;
+    }
+    async function leerTarifasAirbnb(comp,cliente) {
+        const tarifas = new Map();
+        for (const x of comp.pagosDetalle) {
+            const p = x.pago, r = x.reserva;
+            if (medioLibro(p) !== 'airbnb_prepaid_card' || totalAlojamientoAirbnbLibro(r) !== p) continue;
+            const destino = destinoConfirmacionAirbnb(comp,x);
+            if (!comprobanteAirbnbAsociado(comp,x,destino) || !mismasFechas(r,destino) ||
+                destino.tipo_estadia !== 'alojamiento' || destino.grupo_reserva_id ||
+                comp.snapshot.estadias.filter(s => s.reserva_id === destino.reserva_id).length !== 1) continue;
+            tarifas.set(p,{reserva_id:destino.reserva_id,estadia_id:destino.id,cabana:r.cabana,
+                ingreso:r.fecha_checkin,salida:r.fecha_checkout,total_objetivo:p.monto,origen:p.origen});
+        }
+        const ids = [...new Set([...tarifas.values()].map(t=>t.reserva_id))], saldos = new Map();
+        try {
+            for (let i=0;i<ids.length;i+=50) for (const s of await paginas(() => cliente.from('vista_saldos_alojamiento_reserva')
+                .select('reserva_id,total_alojamiento,pagado_alojamiento,saldo_alojamiento').in('reserva_id',ids.slice(i,i+50)), 'reserva_id'))
+                saldos.set(s.reserva_id,s);
+        } catch (_) { /* La tarjeta conserva la revisión si falta el saldo. */ }
+        for (const t of tarifas.values()) {
+            const s = saldos.get(t.reserva_id);
+            if (s && [s.total_alojamiento,s.pagado_alojamiento,s.saldo_alojamiento]
+                .every(n=>n != null && Number.isSafeInteger(Number(n)) && Number(n)>=0) &&
+                Number(s.total_alojamiento) === Number(s.pagado_alojamiento) + Number(s.saldo_alojamiento))
+                Object.assign(t,{total_actual:Number(s.total_alojamiento),pagado_actual:Number(s.pagado_alojamiento),saldo_actual:Number(s.saldo_alojamiento)});
+        }
+        return tarifas;
     }
 
     async function sesionComparacion(cliente) {
@@ -2690,6 +2747,7 @@
             resultados.pagosFueraPeriodo = resultados.pagosDetalle.filter(x => !pertinente(x) && filtrar(x.reserva,q));
             resultados.pagosDetalle = resultados.pagosDetalle.filter(pertinente);
         }
+        if (q.incluirFinanzas !== false) resultados.snapshot.tarifasAirbnb = await leerTarifasAirbnb(resultados,cliente);
         resultados.serviciosDetalle = serviciosUnicos;
         resultados.soloPagos=Boolean(q.solo_pagos||q.por_fecha_pago);
         resultados.criterioServiciosNotas = operativa ? 'operativo_v2' : 'no_disponible';
@@ -4081,20 +4139,36 @@
         const s = destinos.length === 1 && destinos[0].estado === 'asociada' ? destinos[0].sistema : null;
         return uuidPagoManual(s?.reserva_id) && uuidPagoManual(s?.id) && candidatoElegible(s) ? s : null;
     }
+    function comprobanteAirbnbAsociado(comp,x,destino) {
+        const p = x?.pago, r = x?.reserva;
+        if (!p || !r || !destino) return false;
+        if (r.pagos.includes(p)) return true;
+        const titular = S.normalizar(p.titular);
+        return r.pagos_sin_asociacion.includes(p) && (titular === 'el viajero ha pagado' ||
+            !titular && root.HAIKU_LIBRO_PAGOS_CANON_V1?.firmaComprobanteAirbnb(p.texto_original)) &&
+            p.cabana === r.cabana && p.cabana === destino.cabana && mismasFechas(r,destino) &&
+            !p.advertencias?.length && !r.advertencias?.length &&
+            comp.filter(i => i.libro?.cabana === p.cabana && i.libro.fecha_checkin === p.fecha_bloque).length === 1 &&
+            comp.snapshot.estadias.filter(s => s.cabana === p.cabana && (s.fecha_checkin === p.fecha_bloque ||
+                s.fecha_checkin < p.fecha_bloque && s.fecha_checkout > p.fecha_bloque)).length === 1;
+    }
     function pagosRelacionadosAirbnb(comp, x, referencia = null) {
         const destino = destinoConfirmacionAirbnb(comp,x), p = x?.pago;
         if (!p || !destino) return [];
         const ref = String(referencia || p.referencia_externa || '').trim();
+        const importes = [p.monto, p.desglose_airbnb?.total_viajero, p.desglose_airbnb?.ganancias_anfitrion]
+            .filter(Number.isSafeInteger);
         return (comp.snapshot?.pagos_todos || comp.snapshot?.pagos || []).filter(s =>
             !/anulad|cancelad|invalid/.test(S.normalizar(s.estado)) && s.tipo_movimiento !== 'devolucion' && (
                 origenPersistidoCoincide({p,result:{libro:x.reserva,sistema:destino}},s) ||
                 medioSistema(s) === 'airbnb_prepaid_card' && (
                     ref && String(s.referencia_externa || '').trim() === ref ||
-                    s.reserva_id === destino.reserva_id && Number(s.monto) === Number(p.monto) &&
+                    s.reserva_id === destino.reserva_id && importes.includes(Number(s.monto)) &&
                     String(s.moneda || 'CLP').toUpperCase() === p.moneda)));
     }
     function firmaConfirmacionAirbnb(comp,x) {
-        return firmaManualPago(comp,{...x,reserva_sistema_id:destinoConfirmacionAirbnb(comp,x)?.reserva_id});
+        return JSON.stringify([firmaManualPago(comp,{...x,reserva_sistema_id:destinoConfirmacionAirbnb(comp,x)?.reserva_id}),
+            comp.snapshot?.tarifasAirbnb?.get(x.pago) || null]);
     }
     function propuestaConfirmacionAirbnb(item,comp,generacion) {
         const p = item?.pagoLibro, x = comp?.pagosDetalle?.find(x => x.pago === p);
@@ -4105,19 +4179,8 @@
         const alojamiento = x?.reserva?.tipo_estadia === 'alojamiento' ||
             x?.reserva?.tipo_estadia == null && destino?.tipo_estadia === 'alojamiento' &&
             x.reserva.fecha_checkout > x.reserva.fecha_checkin;
-        // El aviso real comienza con este encabezado, que el parser financiero
-        // conserva como titular. Sólo permitir su asociación manual en la fila
-        // de una única reserva/CAB/Check-In, sin advertencias de identidad.
-        // La evidencia Airbnb completa sigue siendo obligatoria en el canon.
-        const asociado = x?.reserva?.pagos.includes(p) ||
-            x?.reserva?.pagos_sin_asociacion.includes(p) &&
-            S.normalizar(p?.titular) === 'el viajero ha pagado' &&
-            p.cabana === x.reserva.cabana && p.cabana === destino?.cabana &&
-            !p.advertencias?.length && !x.reserva.advertencias?.length &&
-            Array.from(comp || []).filter(r => r.libro?.cabana === p.cabana &&
-                r.libro.fecha_checkin === p.fecha_bloque).length === 1;
-        const admisibles = new Set([APROBACION_MANUAL_PAGO,
-            'Falta la fecha del comprobante; no se usa la fecha del bloque como fecha de pago.']);
+        const asociado = comprobanteAirbnbAsociado(comp,x,destino);
+        const admisibles = new Set([APROBACION_MANUAL_PAGO,FALTA_FECHA_COMPROBANTE]);
         if (!Number.isSafeInteger(generacion) || !/^[a-f0-9]{64}$/i.test(estado?.version || '') ||
             root.haikuTienePermiso?.('pagos.registrar') !== true || !destino ||
             !['dudosos','pagos'].includes(item.categoria) || item.pagoSistema || item.distribucionManual ||
@@ -5108,6 +5171,20 @@
         for (const r of reservas.map(normalizarReservaComparacion).filter(r => !esReservaValida(r))) add('pendientes', 'invalida:' + claveReserva(r), (r.titular || 'Sin titular') + ' · CAB ' + (r.cabana || 'sin dato'), null, ['Faltan titular, cabaña o fechas válidas.']);
         const destinosFinancieros = new Map(destinos);
         destinosFinancierosSeguros.forEach((valor,clave) => destinosFinancieros.set(clave,valor));
+        const ajustesTarifaAirbnb = new Map(), versionLibro = estadoComparacion(comp)?.version;
+        for (const x of comp.pagosDetalle || []) {
+            const tarifa = snapshot.tarifasAirbnb?.get(x.pago), r = x.reserva, llave = claveReserva(r);
+            const destino = destinosFinancieros.get(llave);
+            if (!tarifa || !destino || destino.bloqueado || destino.estadia_id !== tarifa.estadia_id ||
+                reservasDejadasPendientes.has(llave) || tarifa.total_actual == null || tarifa.total_actual === tarifa.total_objetivo ||
+                tarifa.pagado_actual > tarifa.total_objetivo || !/^[a-f0-9]{64}$/i.test(versionLibro || '')) continue;
+            const id = 'tarifa-airbnb:' + tarifa.estadia_id;
+            const item = add('actualizaciones',id,'CAB ' + r.cabana + ' · ' + r.titular + ' · ' + r.fecha_checkin + ' → ' + r.fecha_checkout + ' · Tarifa Airbnb',
+                {tipo:'tarifa_airbnb_libro',...tarifa,version_libro:versionLibro},[],[...destino.dependeDe],['reservas.editar','pagos.ver','pagos.registrar']);
+            item.cambios = [{campo:'Alojamiento',anterior:money(tarifa.total_actual),libro:money(tarifa.total_objetivo)}];
+            item.reservaLibro = r;
+            ajustesTarifaAirbnb.set(x.pago,id);
+        }
         const distribuciones = distribucionesManuales(comp, destinosFinancieros);
         const comprobantesDistribuidosRevisados = new Set();
         const transferenciasRepartidasVistas = new Set();
@@ -5395,6 +5472,10 @@
                 motivos.push('El concepto del Libro no identifica a qué cargo corresponde el pago.');
             else if (p.tipo_movimiento !== 'alojamiento') motivos.push(...motivosDestinoFinanciero(x.destinoFinanciero, capacidadServicios));
             const medio = medioLibro(p);
+            const tarifaAirbnb = snapshot.tarifasAirbnb?.get(p), ajusteAirbnb = ajustesTarifaAirbnb.get(p);
+            if (tarifaAirbnb && (tarifaAirbnb.total_actual == null || tarifaAirbnb.total_actual !== tarifaAirbnb.total_objetivo && !ajusteAirbnb))
+                motivos.push('Comprueba el total de alojamiento de Airbnb antes de registrar el pago.');
+            if (tarifaAirbnb?.pagado_actual > 0) motivos.push('Ya hay dinero aplicado al alojamiento. Comprueba el saldo y si el abono de Airbnb está registrado.');
             if (p.pago_recibido !== true || p.estado_pago !== 'registrado_en_libro')
                 motivos.push('El Libro no confirma un pago recibido.');
             if (!medio) motivos.push(p.medio_pago === 'webpay' ? 'Falta precisar el medio de pago de WebPay. Revisa si es crédito o débito.' :
@@ -5469,9 +5550,13 @@
                     confirmacion_airbnb:{fecha_pago:confirmacionAirbnb.fechaPago,referencia_externa:confirmacionAirbnb.referenciaExterna,
                         confirmacion_recibida:true,usuario:confirmacionAirbnb.usuario,version:confirmacionAirbnb.version,
                         generacion:confirmacionAirbnb.generacion,reserva_id:confirmacionAirbnb.reservaId,monto:p.monto,origen:p.origen}
-                } : {})}, aprobado_manualmente: manual };
-            if (!p.fecha_comprobante && !confirmacionAirbnb) motivos.push('Falta la fecha del comprobante; no se usa la fecha del bloque como fecha de pago.');
-            const item = add(motivos.length ? 'dudosos' : 'pagos', id, texto + (destino?.reserva_ref ? ' · Asociar después de crear la reserva' : destino?.reserva_id ? ' · Reserva ' + destino.reserva_id : ''), payload, [...new Set(motivos)], destino?.dependeDe || [], ['pagos.registrar']);
+                } : {}),...(tarifaAirbnb && tarifaAirbnb.total_actual != null ? {tarifa_airbnb_libro_v1:{
+                    estadia_id:tarifaAirbnb.estadia_id,cabana:tarifaAirbnb.cabana,ingreso:tarifaAirbnb.ingreso,
+                    salida:tarifaAirbnb.salida,total:tarifaAirbnb.total_objetivo,
+                    total_viajero:p.desglose_airbnb?.total_viajero,ganancias_anfitrion:p.desglose_airbnb?.ganancias_anfitrion}} : {})}, aprobado_manualmente: manual };
+            if (!p.fecha_comprobante && !confirmacionAirbnb) motivos.push(FALTA_FECHA_COMPROBANTE);
+            const dependencias = [...(destino?.dependeDe || []),...(ajusteAirbnb ? [ajusteAirbnb] : [])];
+            const item = add(motivos.length ? 'dudosos' : 'pagos', id, texto + (destino?.reserva_ref ? ' · Asociar después de crear la reserva' : destino?.reserva_id ? ' · Reserva ' + destino.reserva_id : ''), payload, [...new Set(motivos)], dependencias, ['pagos.registrar']);
             const motivosAprobables = new Set([APROBACION_MANUAL_PAGO, 'Hay otro pago con la misma reserva y monto, pero sin identificador fuerte; revisa ambos antes de aprobar.',
                 'Confirma la distribución explícita del comprobante antes de preparar el pago.']);
             item.aprobable = !transferenciaSinId && motivos.length > 0 && motivos.every(motivo => motivosAprobables.has(motivo));
@@ -6406,7 +6491,7 @@
                     restantes.length === confirmadas.length;
                 detalle.estadias.push(filaEstadia(ctx,r,atribuible ? restantes[confirmadas.indexOf(r)] : null));
             } else if (r.tipo === 'pago') detalle.pagos.push(fila(ctx,r,'Incorporado'));
-            else if (['reserva_actualizar','pago_actualizar'].includes(r.tipo)) {
+            else if (['reserva_actualizar','pago_actualizar','tarifa_airbnb_libro'].includes(r.tipo)) {
                 if (r.reserva_id && r.reserva_id !== ctx.reservaId ||
                     r.estadia_id && r.estadia_id !== ctx.estadiaId ||
                     r.pago_id && r.pago_id !== ctx.pagoId ||
@@ -9264,6 +9349,10 @@
             if (!pago.folio && !autorizacion) campos.append(datoIncorporacion('Folio / Autorización', 'Sin dato'));
         } else if (datos.codigoMedio.startsWith('webpay_')) {
             campos.append(datoIncorporacion('CodAut', datos.segundo[1]));
+        } else if (datos.codigoMedio === 'airbnb_prepaid_card' && pago.desglose_airbnb) {
+            const desglose = pago.desglose_airbnb;
+            campos.append(datoIncorporacion('Pagó el huésped', money(desglose.total_viajero)));
+            if (desglose.ganancias_anfitrion) campos.append(datoIncorporacion('Ganancias anfitrión', money(desglose.ganancias_anfitrion)));
         } else {
             const [etiqueta, valor] = datos.segundo;
             const glosa = etiqueta === 'Glosa' ? S.evidenciaTransferencia(pago)?.glosa_original : null;
@@ -9701,6 +9790,9 @@
             elemento('p','',aprobado ? 'El pago se registrará al confirmar la incorporación.' :
                 'Completa la fecha real a partir del correo de confirmación del pago.'));
         contenido.append(cabecera,resumenRevisionManual(item,p));
+        const ajusteTarifa = plan.items.find(i => i.payload?.tipo === 'tarifa_airbnb_libro' && item.dependeDe.includes(i.id))?.payload;
+        if (ajusteTarifa) contenido.append(filaRevisionManual('Alojamiento según el Libro',
+            money(ajusteTarifa.total_actual) + ' → ' + money(ajusteTarifa.total_objetivo)));
         if (aprobado) {
             contenido.append(filaRevisionManual('Fecha real del pago',fechaRevisionManual(decision.fechaPago)),
                 filaRevisionManual('Referencia Airbnb / externa',decision.referenciaExterna || 'No proporcionada'),
@@ -9719,7 +9811,10 @@
             fecha = campo('Fecha real del pago *','date'); fecha.value = ''; fecha.required = true;
             referencia = campo('Referencia Airbnb / externa (opcional, sólo si existe en el correo)','text');
             referencia.value = item.pagoLibro.referencia_externa || '';
-            confirmacion = campo('He recibido la confirmación de pago de Airbnb','checkbox'); confirmacion.required = true;
+            confirmacion = campo(item.pagoLibro.desglose_airbnb
+                ? 'El comprobante de Airbnb confirma el abono de ' + money(item.pagoLibro.monto)
+                : 'He recibido la confirmación de pago de Airbnb','checkbox');
+            confirmacion.required = true;
             const aviso = elemento('p','haiku-manual-validacion'); aviso.setAttribute('role','status'); aviso.setAttribute('aria-live','polite');
             guardar = boton('Completar confirmación Airbnb','haiku-manual-primario');
             let guardando = false;
@@ -10167,8 +10262,9 @@
         if (!item?.manualPago || item.categoria !== 'dudosos') return false;
         if (item.manualPago.tipo !== CONFIRMACION_AIRBNB) return true;
         if (item.payload?.argumentos?.p_fecha_pago || item.decisionPagoManual?.confirmacionRecibida) return false;
-        const propuesta = propuestaConfirmacionAirbnb(item, contextoVisualItems.get(item),
-            root.HAIKU_LIBRO_RESERVA_V1?.estado?.().generacion);
+        const estado = root.HAIKU_LIBRO_RESERVA_V1?.estado?.();
+        if (item.manualPago.version !== estado?.version) return false;
+        const propuesta = propuestaConfirmacionAirbnb(item, contextoVisualItems.get(item), estado.generacion);
         return Boolean(propuesta && ['generacion','version','reservaId','estadiaId','firma']
             .every(campo => propuesta[campo] === item.manualPago[campo]));
     }
@@ -10204,7 +10300,7 @@
     function renderizarItemIncorporacion(item, controles, actualizar, aprobar, comparacion, plan, confirmarTitular) {
         const vista = presentacionIncorporacion(item);
         const esPagoLibro = Boolean(item.pagoLibro);
-        const actualizacionReserva = item.categoria === 'actualizaciones' && item.payload?.tipo === 'reserva_actualizar';
+        const actualizacionReserva = item.categoria === 'actualizaciones' && ['reserva_actualizar','tarifa_airbnb_libro'].includes(item.payload?.tipo);
         const fila = elemento("article", `haiku-incorporacion-item haiku-incorporacion-item--${item.categoria}`);
         if (actualizacionReserva) fila.className += ' haku-actualizacion-libro';
         if (esPagoLibro) {
@@ -10387,8 +10483,15 @@
             fila.append(movimientosLibroIncorporacion(item.movimientosLibro,plan));
         }
 
-        const motivosRevisionPago = item.categoria === 'dudosos' && item.motivos.includes(APROBACION_MANUAL_PAGO)
-            ? item.motivosRevisionPago || [] : [];
+        const desgloseAirbnb = item.pagoLibro?.desglose_airbnb;
+        const tarifaAirbnb = comparacion?.snapshot?.tarifasAirbnb?.get(item.pagoLibro);
+        const confirmarAbonoAirbnb = item.categoria === 'dudosos' && item.manualPago?.tipo === CONFIRMACION_AIRBNB &&
+            (desgloseAirbnb || tarifaAirbnb) && !item.pagoLibro.advertencias?.length;
+        const importeAirbnbDifiere = desgloseAirbnb && ![desgloseAirbnb.total_viajero, desgloseAirbnb.ganancias_anfitrion].includes(item.pagoLibro.monto);
+        const motivosRevisionPago = confirmarAbonoAirbnb
+            ? [(importeAirbnbDifiere && !tarifaAirbnb ? 'El monto del Libro difiere del desglose. ' : '') +
+                'Confirma el monto y la fecha real con el comprobante de abono de Airbnb.']
+            : item.categoria === 'dudosos' && item.motivos.includes(APROBACION_MANUAL_PAGO) ? item.motivosRevisionPago || [] : [];
         const origenPago = item.pagoLibro?.origen;
         const detalle = item.transferenciaRepartida ? `Libro · ${origenPago.hoja} ${item.transferenciaRepartida.partes.map(p => p.origen.celda).join(', ')}` :
             motivosRevisionPago.length ?
@@ -10402,6 +10505,7 @@
         if (franja) fila.append(franja);
         const motivosVisibles = new Set([...motivosRevisionPago, ...item.motivos.filter(motivo =>
             !(item.reprogramacion&&motivo===MOTIVO_REPROGRAMACION)&&
+            !(confirmarAbonoAirbnb && motivo === FALTA_FECHA_COMPROBANTE) &&
             !((motivosRevisionPago.length || esPagoLibro && item.motivos.length > 1) && motivo === APROBACION_MANUAL_PAGO) &&
             !(franja && motivo === 'Hay otro pago con la misma reserva y monto, pero sin identificador fuerte; revisa ambos antes de aprobar.'))]);
         const fechaComprobante = item.pagoLibro?.fecha_comprobante, ingreso = item.pagoLibro?.fecha_bloque;

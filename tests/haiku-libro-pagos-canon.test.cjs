@@ -14,6 +14,22 @@ global.HAIKU_LIBRO_RESERVA_V1 = Object.freeze({
 require('../js/haiku-libro-pagos-canon-v1.js');
 const C = global.HAIKU_LIBRO_PAGOS_CANON_V1;
 
+test('el correo pegado de Airbnb conserva los importes separados y la fecha vacía', () => {
+    const texto = 'El viajero ha pagado//Alojamiento 134.454 $//Comisión de servicio del viajero0 $//' +
+        'Impuestos 25.546 $//Total (CLP)160.000 $Cobro del anfitrión//' +
+        'Comisión de servicio del anfitrión (15,5 %)-20.840 $Ganas139.160 $';
+    const original = {monto:165600, moneda:'CLP', medio_pago:null, fecha_comprobante:null, texto_original:texto};
+    const pago = C.corregirPago(original);
+    assert.equal(pago.medio_pago, 'airbnb_prepaid_card');
+    assert.deepEqual(pago.desglose_airbnb, {total_viajero:160000, ganancias_anfitrion:139160});
+    assert.equal(pago.monto, 165600);
+    assert.equal(pago.fecha_comprobante, null);
+    assert.equal(original.medio_pago, null);
+    assert.equal(C.corregirPago({...original, texto_original:texto.replace('(CLP)', '(USD)')}).desglose_airbnb, undefined);
+    assert.equal(C.medioDesdeTexto({texto_original:'Reserva en Airbnb // Total (CLP)160.000'}), null);
+    assert.equal(C.medioDesdeTexto({texto_original:'El viajero ha pagado // Ganas139.160 // Ganas139.160'}), null);
+});
+
 test('TDC identifica crédito en voucher físico y en WebPay, con revisión si el medio se contradice',()=>{
     assert.equal(C.medioDesdeTexto({texto_original:'BOVTAR: 002900 // FOLIO: 003012 // TDC'}),'credito');
     assert.equal(C.medioDesdeTexto({texto_original:'WebPay x confirmar // Cod. aut. 12345 // TDC'}),'webpay_credito');

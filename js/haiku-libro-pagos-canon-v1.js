@@ -79,19 +79,39 @@
         if (!/\bel viajero ha pagado\b/.test(t) && !liquidacionAirbnbPendiente(t)) return false;
         // Dos rótulos distintos del mismo comprobante; ni un canal, un monto
         // ni repetir una señal acreditan el medio. No agrega fecha o identidad.
+        // Al pegar el correo, el importe puede quedar junto al rótulo.
         const desglose = [
-            /\bcomision de servicio del viajero\b/,
-            /\bcomision de servicio del anfitrion\b/,
+            /\bcomision de servicio del viajero(?=\b|\d)/,
+            /\bcomision de servicio del anfitrion(?=\b|\d)/,
             /\bimpuesto sobre el uso de la propiedad\b/,
             /\bprecio de la habitacion\b/,
-            /\bganas\b/
+            /\bcobro del anfitrion\b/,
+            /\bganas(?=\b|\d)/
         ];
         return desglose.filter(senal => senal.test(t)).length >= 2;
     }
 
+    function montoRotuladoAirbnb(texto, patron) {
+        const coincidencias = [...texto.matchAll(patron)];
+        const monto = coincidencias.length === 1 ? coincidencias[0][1] : '';
+        if (!/^(?:\d+|\d{1,3}(?:\.\d{3})+|\d{1,3}(?:,\d{3})+)$/.test(monto)) return null;
+        const numero = Number(monto.replace(/[.,]/g, ''));
+        return Number.isSafeInteger(numero) && numero > 0 ? numero : null;
+    }
+
+    function desgloseComprobanteAirbnb(texto) {
+        if (!firmaComprobanteAirbnb(texto)) return null;
+        const secciones = normalizarTexto(texto).split(/\bcobro del anfitrion\b/);
+        const totalViajero = montoRotuladoAirbnb(secciones[0], /\btotal\s*\(\s*clp\s*\)\s*:?\s*\$?\s*([\d.,]+)(?![\w.,])/g);
+        if (!totalViajero) return null;
+        const gananciasAnfitrion = secciones.length === 2 ? montoRotuladoAirbnb(secciones[1],
+            /\bganas\s*:?\s*\$?\s*([\d.,]+)(?![\w.,]|\s*(?:usd\b|us\$|eur\b|€))/g) : null;
+        return {total_viajero:totalViajero, ganancias_anfitrion:gananciasAnfitrion};
+    }
+
     function medioDesdeTexto(pago) {
         const t = normalizarTexto(`${pago?.texto_original || ""} ${pago?.concepto || ""}`);
-        if (/\b(?:airbnb\s+prepaid\s+card|prepago\s+(?:de\s+)?airbnb)\b/.test(t) || firmaComprobanteAirbnb(pago?.texto_original))
+        if (/\b(?:airbnb\s+prepaid\s+card|prepaid\s+card\s+airbnb|prepago\s+(?:de\s+)?airbnb)\b/.test(t) || firmaComprobanteAirbnb(pago?.texto_original))
             return "airbnb_prepaid_card";
         const webpay = /\bweb\s*pay(?=\b|(?:x|por)\s*confirmar\b|confirmad[oa]\b)/.test(t);
         const debito = /\bdebito\b/.test(t);
@@ -241,6 +261,10 @@
         copia.bove = pago.bove || null;
         copia.bove_administrativo = pago.bove || null;
         copia.medio_pago = medioDesdeTexto(pago);
+        if (copia.medio_pago === 'airbnb_prepaid_card' && pago.moneda === 'CLP') {
+            const desglose = desgloseComprobanteAirbnb(pago.texto_original);
+            if (desglose) copia.desglose_airbnb = desglose;
+        }
         if (copia.medio_pago === "airbnb_prepaid_card" && liquidacionAirbnbPendiente(pago.texto_original)) {
             copia.airbnb_liquidacion_pendiente = true;
             copia.estado_pago = "por_confirmar";
@@ -317,7 +341,7 @@
 
     // El cálculo también se usa sin UI; instalar sólo envuelve la fuente Web.
     const api = Object.freeze({ mediosCanonicos, pagoConMedioManual, corregirPago, aplicarTarjetaPosSinTipo,
-        corregirResultado, medioDesdeTexto, liquidacionAirbnbPendiente, agruparTransaccionesDistribuidas, montoTotalDeclarado });
+        corregirResultado, medioDesdeTexto, firmaComprobanteAirbnb, liquidacionAirbnbPendiente, agruparTransaccionesDistribuidas, montoTotalDeclarado });
     root.HAIKU_LIBRO_PAGOS_CANON_V1 = api;
     if (typeof module !== "undefined" && module.exports) module.exports = api;
     if (!root.document) return;
