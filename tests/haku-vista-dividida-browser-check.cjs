@@ -13,10 +13,8 @@ const sections = ["resumen", "calendario", "cabanas", "servicios", "pagos", "cie
     "historial", "reservas", "huespedes", "libro-reserva"];
 
 async function abrir(browser, width) {
-    const page = await browser.newPage({ viewport: { width, height: 900 }, timezoneId: "America/Santiago" });
-    const errors = [];
-    page.on("pageerror", error => errors.push(error.message));
-    await page.addInitScript(() => {
+    const context = await browser.newContext({ viewport: { width, height: 900 }, timezoneId: "America/Santiago" });
+    await context.addInitScript(() => {
         window.HAIKU_PRIVACIDAD = { estado: () => ({ modo: "visible", armado: true }) };
         window.cargarAbonosPagos = () => {};
         window.cargarSaldosCheckin = () => {};
@@ -25,9 +23,16 @@ async function abrir(browser, width) {
         window.haikuSupabase = {
             auth: { onAuthStateChange: callback => cambiosSesion.push(callback) }
         };
-        window.__cerrarSesion = () => cambiosSesion.forEach(callback => callback("SIGNED_OUT"));
+        window.__iniciarSesion = usuario => {
+            window.haikuSesion = { auth: { id: usuario } };
+            window.dispatchEvent(new CustomEvent("haiku:auth-ready", { detail: window.haikuSesion }));
+        };
+        window.__cerrarSesion = () => {
+            window.haikuSesion = null;
+            cambiosSesion.forEach(callback => callback("SIGNED_OUT"));
+        };
     });
-    await page.route("**/*", route => {
+    await context.route("**/*", route => {
         const url = new URL(route.request().url());
         if (url.hostname === "cdn.jsdelivr.net") {
             return route.fulfill({ contentType: "text/javascript", body: "window.supabase={createClient:()=>({})}" });
@@ -44,7 +49,16 @@ async function abrir(browser, width) {
         }[path.extname(file)];
         return route.fulfill({ contentType, body: fs.readFileSync(file) });
     });
+    const page = await context.newPage();
+    const errors = [];
+    page.on("pageerror", error => errors.push(error.message));
     await page.goto(origin + "/panel.html");
+    await prepararDocumento(page);
+    await iniciarSesion(page);
+    return { page, errors };
+}
+
+async function prepararDocumento(page) {
     await page.waitForFunction(() => window.HAIKU_VISTA_DIVIDIDA_V1);
     await page.addStyleTag({ content: "*,*::before,*::after{transition:none!important;animation:none!important}" });
     await page.evaluate(() => {
@@ -54,7 +68,29 @@ async function abrir(browser, width) {
             boton.addEventListener("click", () => window.__entradas.push(boton.dataset.seccion));
         }
     });
-    return { page, errors };
+}
+
+async function iniciarSesion(page, mapa = false, usuario = "operador-prueba") {
+    await page.evaluate(({ mapa, usuario }) => {
+        window.addEventListener("haiku:auth-ready", () => {
+            document.querySelector('.haiku-cereza-navegacion [data-seccion="mapa"]').hidden = !mapa;
+        }, { once: true });
+        window.__iniciarSesion(usuario);
+    }, { mapa, usuario });
+}
+
+async function recargar(page, sinCache = false) {
+    if (sinCache) {
+        const origenAnterior = await page.evaluate(() => performance.timeOrigin);
+        const cdp = await page.context().newCDPSession(page);
+        try {
+            await cdp.send("Page.reload", { ignoreCache: true });
+            await page.waitForFunction(origen => performance.timeOrigin !== origen, origenAnterior);
+        } finally {
+            await cdp.detach();
+        }
+    } else await page.reload();
+    await prepararDocumento(page);
 }
 
 const seccion = (page, id) => page.locator("#seccion-" + id);
@@ -243,9 +279,69 @@ async function escritorio(browser) {
     await boton.click();
     await page.evaluate(() => window.__cerrarSesion());
     assert.equal(await boton.getAttribute("aria-pressed"), "false");
+    await recargar(page);
+    await iniciarSesion(page);
+    assert.equal(await boton.getAttribute("aria-pressed"), "false", "cerrar sesión descarta la vista de esa pestaña");
     assert.deepEqual(errors, []);
-    await page.close();
+    await page.context().close();
     console.log("OK escritorio · secciones disponibles, ajuste, intercambio, foco, permisos y temas");
+}
+
+async function restauracion(browser) {
+    const { page, errors } = await abrir(browser, 1440);
+    const boton = page.getByRole("button", { name: "Vista dividida", exact: true });
+    const izquierda = page.getByRole("combobox", { name: "Sección del panel izquierdo" });
+    const derecha = page.getByRole("combobox", { name: "Sección del panel derecho" });
+    const separador = page.getByRole("separator", { name: "Ancho del panel izquierdo" });
+    await iniciarSesion(page, true);
+    await boton.click();
+    await derecha.selectOption("mapa");
+    await page.getByRole("button", { name: "Intercambiar paneles" }).click();
+    await derecha.focus();
+    await separador.press("ArrowRight");
+
+    for (const sinCache of [false, true]) {
+        if (sinCache) await page.locator("#haiku-tema-boton").evaluate(el => el.click());
+        await recargar(page, sinCache);
+        assert.equal(await page.locator("html").getAttribute("data-haiku-tema"), sinCache ? "oscuro" : "claro");
+        assert.equal(await boton.getAttribute("aria-pressed"), "false", "la vista espera la sesión validada");
+        await iniciarSesion(page, true);
+        await izquierda.waitFor();
+        assert.equal(await izquierda.inputValue(), "mapa");
+        assert.equal(await derecha.inputValue(), "resumen");
+        assert.equal(await boton.getAttribute("aria-pressed"), "true");
+        assert.equal(await separador.getAttribute("aria-valuenow"), "55");
+        assert.equal(await seccion(page, "mapa").isVisible(), true);
+        assert.equal(await seccion(page, "resumen").getAttribute("data-haiku-vista-foco"), "");
+        assert.deepEqual(await page.evaluate(() => window.__entradas), ["mapa", "resumen"]);
+        console.log("OK " + (sinCache ? "Ctrl+F5 oscuro" : "F5 claro") + " · paneles, ancho y foco recuperados");
+    }
+
+    const otraPestana = await page.context().newPage();
+    await otraPestana.goto(origin + "/panel.html");
+    await prepararDocumento(otraPestana);
+    await iniciarSesion(otraPestana, true);
+    assert.equal(await otraPestana.locator("#haiku-vista-dividir").getAttribute("aria-pressed"), "false");
+    await otraPestana.close();
+
+    await recargar(page);
+    await iniciarSesion(page);
+    assert.equal(await boton.getAttribute("aria-pressed"), "true");
+    assert.equal(await derecha.inputValue(), "resumen");
+    assert.equal(await seccion(page, "mapa").isVisible(), false);
+    assert.ok(!(await page.evaluate(() => window.__entradas)).includes("mapa"));
+
+    await boton.click();
+    await recargar(page);
+    await iniciarSesion(page);
+    assert.equal(await boton.getAttribute("aria-pressed"), "false");
+    assert.equal(await page.locator(".seccion-app.activa").count(), 1);
+    await boton.click();
+    await recargar(page);
+    await iniciarSesion(page, true, "otro-operador");
+    assert.equal(await boton.getAttribute("aria-pressed"), "false");
+    assert.deepEqual(errors, []);
+    await page.context().close();
 }
 
 async function movil(browser, width) {
@@ -261,6 +357,10 @@ async function movil(browser, width) {
         assert.equal(await seccion(page, "libro-reserva").isVisible(), true);
         assert.equal(await seccion(page, "resumen").isVisible(), false);
         await selector.selectOption("cierre");
+        await recargar(page);
+        await iniciarSesion(page);
+        assert.equal(await page.locator("html").getAttribute("data-haiku-tema"), tema);
+        assert.equal(await selector.inputValue(), "cierre");
         await page.getByRole("button", { name: "Ver Resumen", exact: true }).click();
         assert.equal(await selector.inputValue(), "resumen");
         assert.equal(await page.getByRole("button", { name: "Ver Cierre de turno", exact: true }).isVisible(), true);
@@ -271,13 +371,14 @@ async function movil(browser, width) {
         console.log("OK " + width + " px " + tema + " · alternancia en una columna");
     }
     assert.deepEqual(errors, []);
-    await page.close();
+    await page.context().close();
 }
 
 (async () => {
     const browser = await chromium.launch({ headless: true, executablePath: process.env.HAKU_CHROMIUM_PATH });
     try {
         await escritorio(browser);
+        await restauracion(browser);
         await movil(browser, 390);
         await movil(browser, 320);
     } finally {

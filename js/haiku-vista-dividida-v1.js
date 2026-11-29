@@ -23,9 +23,11 @@
     const ANCHO_MINIMO_PANEL = 320;
     const ANCHO_SEPARADOR = 12;
     const SELECTOR_PANEL = ".seccion-app[data-haiku-vista-lado]";
+    const CLAVE_VISTA = "haikuVistaDivididaPestanaV1";
     let paneles = [];
     let ladoEnFoco = 0;
     let proporcion = 50;
+    let usuarioVista = null;
     let visibles = [];
     let panelSinRueda;
     let arrastre;
@@ -68,6 +70,41 @@
         return Math.max(minimo, Math.min(100 - minimo, valor));
     }
 
+    function guardarVista() {
+        try {
+            if (!paneles.length) sessionStorage.removeItem(CLAVE_VISTA);
+            else if (usuarioVista !== null) sessionStorage.setItem(CLAVE_VISTA, JSON.stringify({
+                usuario: usuarioVista, paneles, ladoEnFoco, proporcion
+            }));
+        } catch { /* La vista sigue disponible si el navegador bloquea el almacenamiento. */ }
+    }
+
+    function restaurarVista() {
+        const usuario = window.haikuSesion?.auth?.id ?? (window.haikuSupabase ? null : "");
+        if (usuario === null || usuario === usuarioVista) return;
+        if (paneles.length) cerrar();
+        usuarioVista = usuario;
+
+        let guardada;
+        try { guardada = JSON.parse(sessionStorage.getItem(CLAVE_VISTA)); }
+        catch { return; }
+        if (!guardada) return;
+        const ids = guardada.paneles;
+        if (guardada.usuario !== usuario || !Array.isArray(ids) || ids.length !== 2 ||
+            ids[0] === ids[1] || !ids.every(id => rutas.has(id))) {
+            guardarVista();
+            return;
+        }
+
+        paneles = ids;
+        ladoEnFoco = guardada.ladoEnFoco === 1 ? 1 : 0;
+        proporcion = Number.isFinite(guardada.proporcion) ? limitarProporcion(guardada.proporcion, 25) : 50;
+        actualizarOpciones();
+        if (!paneles.length) return;
+        // Entrar por el menú ejecuta los lectores de cada sección y conserva el foco guardado.
+        for (const id of [paneles[1 - ladoEnFoco], paneles[ladoEnFoco]]) rutas.get(id).boton.click();
+    }
+
     function actualizarAncho() {
         if (area.dataset.haikuVista !== "doble") return;
         const minimo = minimoPanel(area.clientWidth - ANCHO_SEPARADOR);
@@ -79,6 +116,12 @@
         separador.setAttribute("aria-valuemax", 100 - minimo);
         separador.setAttribute("aria-valuenow", porcentaje);
         separador.setAttribute("aria-valuetext", porcentaje + " % para el panel izquierdo");
+    }
+
+    function cambiarProporcion(valor) {
+        proporcion = valor;
+        actualizarAncho();
+        guardarVista();
     }
 
     function pintar() {
@@ -125,6 +168,7 @@
             if (!visibles.includes(id) && posiciones.has(id)) rutas.get(id).seccion.scrollTo(posiciones.get(id));
         }
         visibles = siguientes;
+        guardarVista();
         if (foco !== focoAnterior) window.dispatchEvent(new Event("haiku:vista-dividida-foco"));
     }
 
@@ -132,6 +176,7 @@
         const id = disponible(paneles[ladoEnFoco]) ? paneles[ladoEnFoco] : [...rutas.keys()].find(disponible);
         const scroll = seccionEnFoco()?.scrollTop || 0;
         paneles = [];
+        guardarVista();
         visibles = [];
         posiciones.clear();
         limpiarArrastre();
@@ -268,18 +313,14 @@
         const cambio = valor !== arrastre.inicial;
         limpiarArrastre();
         if (!cambio) return;
-        proporcion = valor;
-        actualizarAncho();
+        cambiarProporcion(valor);
     });
     for (const evento of ["pointercancel", "lostpointercapture"]) {
         separador.addEventListener(evento, e => {
             if (arrastre?.puntero === e.pointerId) limpiarArrastre();
         });
     }
-    separador.addEventListener("dblclick", () => {
-        proporcion = 50;
-        actualizarAncho();
-    });
+    separador.addEventListener("dblclick", () => cambiarProporcion(50));
     separador.addEventListener("keydown", evento => {
         if (evento.key === "Escape" && arrastre) {
             evento.preventDefault();
@@ -297,8 +338,7 @@
         if (!Object.hasOwn(valores, evento.key)) return;
         evento.preventDefault();
         limpiarArrastre();
-        proporcion = valores[evento.key];
-        actualizarAncho();
+        cambiarProporcion(valores[evento.key]);
     });
 
     const ajustarAlEspacio = new ResizeObserver(() => {
@@ -315,9 +355,14 @@
     new MutationObserver(actualizarOpciones).observe(navegacion, {
         subtree: true, attributes: true, attributeFilter: ["hidden", "disabled"]
     });
+    window.addEventListener("haiku:auth-ready", () => queueMicrotask(restaurarVista));
     window.haikuSupabase?.auth?.onAuthStateChange?.(evento => {
-        if (evento === "SIGNED_OUT" && paneles.length) cerrar();
+        if (evento !== "SIGNED_OUT") return;
+        if (paneles.length) cerrar();
+        else guardarVista();
+        usuarioVista = null;
     });
     window.HAIKU_VISTA_DIVIDIDA_V1 = Object.freeze({ navegar, seccionEnFoco });
     actualizarOpciones();
+    restaurarVista();
 })();
