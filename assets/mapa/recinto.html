@@ -130,6 +130,10 @@ h1 {font-size:clamp(17px, 2.6vw, 25px); letter-spacing:-.025em; margin-right:aut
 .region[data-vehicle-drop="blocked"] .hit {stroke:var(--working); stroke-width:3}
 .region .footprint {stroke:var(--outline); stroke-width:2; stroke-linejoin:round}
 .region[aria-current="true"] .footprint, .region:focus-visible .footprint {stroke:var(--accent); stroke-width:3}
+.cabin-mobility-badge .mobility-rim {fill:var(--paper); stroke:var(--accent); stroke-width:1.6}
+.cabin-mobility-badge[data-away] .mobility-rim {stroke:var(--outline); stroke-dasharray:3 2}
+.cabin-mobility-badge[data-away] .mobility-glyph {stroke:var(--sub)}
+.cabin-mobility-badge:focus-visible .mobility-rim {stroke:var(--accent); stroke-width:3}
 .region text, .river {fill:var(--ink); font-weight:700; text-anchor:middle; dominant-baseline:central; paint-order:stroke; stroke:var(--map); stroke-width:1.8; pointer-events:none}
 .region .parking-name {pointer-events:painted}
 .region .zone-tag {fill:var(--paper); stroke:var(--line); stroke-width:1.25}
@@ -213,6 +217,14 @@ textarea {min-height:59px; resize:vertical}
 .guest-notes {border-top:1px solid var(--line); padding:7px 0 2px}
 .guest-notes summary {cursor:pointer; font-weight:650}
 .guest-notes > div {padding-top:5px}
+.cabin-mobility {border-top:1px solid var(--line); padding-top:5px; scroll-margin-top:60px}
+.cabin-mobility summary {cursor:pointer; font-weight:650; padding:4px 0; min-height:29px}
+.cabin-mobility-status {float:right; display:inline-flex; gap:4px; align-items:center; font-size:11px; color:var(--sub)}
+.cabin-mobility-body {display:grid; gap:7px}
+.cabin-mobility-body > p {font-size:12px}
+.mobility-modes {display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:5px}
+.mobility-modes button {display:flex; align-items:center; justify-content:center; gap:5px}
+.cabin-mobility-body .actions button {padding-inline:6px}
 .cabin-summary, .cabin-extra > div, .cabin-extra-content {display:grid; gap:8px; min-width:0}
 .cabin-summary-notes, .cabin-summary-agenda {border-top:1px solid var(--line); padding-top:5px; font-size:12px}
 #detail-body :is(.cabin-summary-notes, .cabin-summary-agenda) h3 {margin:0 0 2px; font-size:12px}
@@ -293,6 +305,7 @@ textarea {min-height:59px; resize:vertical}
 .cabin-actions:has([data-guest-view][aria-expanded="true"]) .primary {display:none}
 @media (max-width:740px) {
   .cabin-extra {padding-top:6px}
+  .cabin-mobility summary {padding:10px 0; min-height:40px}
   .cabin-staff {grid-template-columns:1fr}
   .cabin-extra .check {min-height:34px}
   .reservation-picker summary, .reservation-readonly {min-height:40px}
@@ -1179,6 +1192,10 @@ const markerGlyphs = {
   general:'M-5 -8h10v15h-10Z M-2 -3h4 M-2 1h4',
 };
 const markerColors = { persona:'#6da2be', mantencion:'#d4b16d', aseo:'#a6c6a5', peligro:'#e4957f', areas_verdes:'#9db686', general:'#c4a5be' };
+const mobilityModes = {
+  pie:{label:'A pie', path:'M2 -5.3a1.4 1.4 0 1 0 0-2.8a1.4 1.4 0 0 0 0 2.8ZM-4 .2l2.3-2.7 2.2-.8 2.3 2.8 2.4.5M.5-3.3l-1.4 4.6L-4 6.8M-.9 1.3l3.3 2.2.7 3.4'},
+  bici:{label:'Bicicleta', path:'M-3.2 3.3a2.8 2.8 0 1 1-5.6 0a2.8 2.8 0 0 1 5.6 0Zm12 0a2.8 2.8 0 1 1-5.6 0a2.8 2.8 0 0 1 5.6 0ZM-6 3.3l3.2-5.7h6.6L.2 3.3H-6Zm6.2 0-2.8-6.8m-1.6 0h3.1m4-1.7h1.8L6 3.3'},
+};
 const empty = () => ({ cabanas:[], personas:[], elementos:[], agenda:[], catalogo:[], permisos:{} });
 const data = () => state.data || empty();
 const list = value => Array.isArray(value) ? value : [];
@@ -1190,31 +1207,41 @@ const agendaLabel = service => service.hora.slice(0,5) + ' · ' + (service.nombr
 const item = id => data().elementos.find(x => x.id === id);
 const bayRecord = n => data().elementos.find(x => x.tipo === 'vehiculo' && x.puesto === n);
 const cabinRow = n => data().cabanas.find(row => row.numero === n);
+const arrivedWithoutVehicle = id => Boolean(data().movilidad?.[id]?.llegada_medio);
+function cabinMobility(n) {
+  const record = data().movilidad?.[stay(cabinRow(n))?.stay];
+  return record && (record.revision || data().permisos.persona) ? record : null;
+}
 function parkingForHostedStays() {
   const targets = getTargets();
   const occupancy = data().ocupacion_estadias;
   const hosted = target => occupancy?.[target.id]?.hospedada === true;
-  const needsVehicle = new Set(targets.filter(hosted).map(target => target.row.numero));
+  const needsVehicle = new Set(targets.filter(target => hosted(target) && !arrivedWithoutVehicle(target.id)).map(target => target.row.numero));
   const hostedBays = new Set();
+  const staysWithVehicle = new Set();
   for (const car of data().elementos) {
     if (car.tipo !== 'vehiculo') continue;
     const cabin = parkingSlot(car.puesto)?.cabin ?? car.puesto;
     const matches = targets.filter(target => car.reserva_id ? target.reserve === car.reserva_id : target.row.numero === cabin);
     // For a booking that covers several cabins, use the bay's cabin when it is part of the booking.
     const atCabin = matches.filter(target => target.row.numero === cabin);
-    for (const target of (atCabin.length ? atCabin : matches).filter(hosted)) {
+    for (const target of atCabin.length ? atCabin : matches) {
+      staysWithVehicle.add(target.id);
+      if (!hosted(target)) continue;
       hostedBays.add(car.puesto);
       needsVehicle.delete(target.row.numero);
     }
   }
-  return { needsVehicle, hostedBays };
+  return { needsVehicle, hostedBays, staysWithVehicle };
 }
 function bayReserved(n, car = bayRecord(n)) {
   if (car) return false;
   if (state.parking?.needsVehicle.has(n)) return true;
   const row = cabinRow(n);
-  if (row?.estado_operativo === 'fullday') return Boolean(data().ocupacion_estadias?.[row.fullday_estadia_id]?.por_llegar);
+  if (row?.estado_operativo === 'fullday') return !arrivedWithoutVehicle(row.fullday_estadia_id)
+    && Boolean(data().ocupacion_estadias?.[row.fullday_estadia_id]?.por_llegar);
   if (!row?.ingreso_estadia_id || !['libre-ingresa','sale-ingresa'].includes(row.estado_operativo)) return false;
+  if (arrivedWithoutVehicle(row.ingreso_estadia_id)) return false;
   return data().ocupacion_estadias?.[row.ingreso_estadia_id]?.por_llegar ?? !row.ingreso_checkin_en;
 }
 const personName = e => data().personas.find(p => p.id === e.datos.persona_id && p.reserva_id === e.reserva_id)?.nombre || 'Huésped';
@@ -1222,6 +1249,10 @@ const zones = geometry.places;
 const simpleDate = new Intl.DateTimeFormat('es-CL', { day:'numeric', month:'short', timeZone:'UTC' });
 const chileTime = new Intl.DateTimeFormat('es-CL', { hour:'2-digit', minute:'2-digit', hourCycle:'h23', timeZone:'America/Santiago' });
 const formatTime = v => v && Number.isFinite(Date.parse(v)) ? chileTime.format(new Date(v)) : '';
+const chileMovementTime = new Intl.DateTimeFormat('es-CL', {
+  day:'numeric', month:'short', hour:'2-digit', minute:'2-digit', hourCycle:'h23', timeZone:'America/Santiago',
+});
+const movementTime = v => formatTime(v) ? chileMovementTime.format(new Date(v)) : '';
 const useTheme = () => document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light';
 const accessDenied = error => ['42501','UNAUTHORIZED','PGRST301','PGRST302','PGRST303'].includes(error.code);
 
@@ -1319,6 +1350,7 @@ async function fetchSnapshot() {
       if (summary && pane?.dataset.context === cabinContext(number)) {
         const updated = cabinSummary(number, summary.querySelector('.summary-notes-more')?.open);
         if (!summary.isEqualNode(updated)) summary.replaceWith(updated);
+        detailBody.querySelector('.cabin-mobility')?.sync();
         if (!state.saving) void reservations?.reload();
       } else {
         showDetail(state.selection, false);
@@ -1366,6 +1398,29 @@ function scheduledServiceBadge(cabin) {
   badge.append(createSvg('rect', { x:-7, y:-7, width:14, height:14, rx:3, fill:'var(--paper)', stroke:'var(--waiting)' }),
     createSvg('path', { d:'M-4.25 -3.75H4.25V4.5H-4.25Z M-4.25 -1H4.25 M-2 -5V-2.5 M2 -5V-2.5 M-1.5 1.5H1.5',
       fill:'none', stroke:'var(--ink)', 'stroke-linecap':'round', 'stroke-linejoin':'round' }));
+  return badge;
+}
+function mobilityGlyph(mode) {
+  return createSvg('path', { d:mobilityModes[mode].path, class:'mobility-glyph', fill:'none',
+    stroke:'var(--ink)', 'stroke-width':1.55, 'stroke-linecap':'round', 'stroke-linejoin':'round', 'pointer-events':'none' });
+}
+function mobilityIcon(mode) {
+  const icon = createSvg('svg', { viewBox:'-10 -10 20 20', width:17, height:17, 'aria-hidden':'true' });
+  icon.append(mobilityGlyph(mode));
+  return icon;
+}
+const mobilityStatus = record => record.accion === 'salida' ? 'Fuera del recinto' : 'En el recinto';
+function cabinMobilityBadge(cabin, record) {
+  // CAB 10 is narrower and needs more room beside its two-digit label.
+  const inset = cabin.number === 10 ? .1 : .26;
+  const gutter = cabin.number === 10 ? 12 : 4;
+  const [x,y] = cabin.corners[2].map((coord,i) => coord*(1-inset) + cabin.corners[1][i]*inset);
+  const badge = region('movilidad-' + cabin.number, cabin.title + ' · ' + mobilityModes[record.medio].label + ' · ' + mobilityStatus(record));
+  badge.classList.add('cabin-mobility-badge');
+  badge.setAttribute('transform', 'translate(' + (x+gutter) + ' ' + y + ')');
+  badge.toggleAttribute('data-away', record.accion === 'salida');
+  badge.append(createSvg('circle', { r:12, fill:'transparent' }),
+    createSvg('circle', { r:9.5, class:'mobility-rim', 'pointer-events':'none' }), mobilityGlyph(record.medio));
   return badge;
 }
 function region(id, label) {
@@ -1449,6 +1504,12 @@ function draw() {
       if (serviceCount) g.append(scheduledServiceBadge(c));
     }
     nodes.push(g);
+  }
+  if (filter === 'all' || filter === 'cabins' || filter === 'people') {
+    for (const cabin of Object.values(geometry.cabins)) {
+      const record = cabinMobility(cabin.number);
+      if (record && Object.hasOwn(mobilityModes, record.medio)) nodes.push(cabinMobilityBadge(cabin, record));
+    }
   }
   if (filter === 'all' || filter === 'parking') {
     for (const [ref, p] of Object.entries(geometry.parking)) {
@@ -1569,10 +1630,21 @@ function closeDetail() {
   markSelection();
 }
 function showDetail(id, focus = true) {
+  const openMobility = id.startsWith('movilidad-');
+  if (openMobility) id = 'c' + id.slice('movilidad-'.length);
   state.selection = id;
   state.formOpen = false;
   markSelection();
-  if (Object.hasOwn(geometry.cabins, id)) return showCabin(Number(id.slice(1)), focus);
+  if (Object.hasOwn(geometry.cabins, id)) {
+    showCabin(Number(id.slice(1)), focus);
+    const panel = openMobility && detailBody.querySelector('.cabin-mobility');
+    if (panel) {
+      panel.open = true;
+      panel.querySelector('summary').focus({preventScroll:true});
+      panel.scrollIntoView({block:'nearest'});
+    }
+    return;
+  }
   if (Object.hasOwn(geometry.parking, id)) return showBay(Number(id.slice(1)), focus);
   if (Object.hasOwn(zones, id)) return showZone(id, focus);
   if (id.startsWith('m-')) {
@@ -1594,7 +1666,7 @@ function cabinStayCounts(ref) {
 function cabinContext(n) {
   const row = cabinRow(n), ref = stay(row);
   return [data().fecha, ref?.reserve, ref?.stay, row?.ingreso_estadia_id, row?.salida_estadia_id,
-    cabinGuest(ref)?.id, Boolean(data().permisos.huesped)].join('/');
+    cabinGuest(ref)?.id, Boolean(data().permisos.huesped), Boolean(cabinMobility(n)), Boolean(data().permisos.persona)].join('/');
 }
 function openGuest(person, reserve, stayId) {
   send({ type:'navigate', method:'guest', args:{ id:person.id, reserva:reserve, estadia:stayId } });
@@ -1897,7 +1969,116 @@ function showCabin(n, focus) {
   if (guest) disclosure('Ver huésped', 'Ficha del huésped', body => cabinProfile(body, guest, ref), true);
   if (guest && data().permisos.huesped) controls.append(button('Nota o preferencia', () => guestForm(guest, ref.reserve, 'c' + n), 'primary'));
   if (controls.childElementCount) detailBody.append(controls, pane);
+  if (cabinMobility(n)) detailBody.append(cabinMobilityPanel(n, ref.stay));
   if (guest) notesPanel(guest, ref.reserve);
+}
+function cabinMobilityPanel(number, stayId) {
+  const panel = el('details', '', 'cabin-mobility');
+  const summary = el('summary', 'A pie y en bici');
+  const current = el('span', '', 'cabin-mobility-status');
+  const body = el('div', '', 'cabin-mobility-body');
+  const times = el('div');
+  const feedback = el('p');
+  feedback.hidden = true;
+  summary.append(current);
+  body.append(times);
+  panel.append(summary, body);
+  const editable = data().permisos.persona;
+  const modes = el('div', '', 'mobility-modes');
+  modes.setAttribute('role', 'group');
+  modes.setAttribute('aria-label', 'Medio de traslado');
+  const buttons = new Map();
+  let selected = '', lastOperation, displayedRevision = -1, lastMode;
+  const actionRow = el('div', '', 'actions');
+  const exit = button('Marcar salida', () => void mark('salida'));
+  const entry = button('Marcar entrada', () => void mark(arrivalAvailable() ? 'llegada' : 'entrada'), 'primary');
+  const arrivalAvailable = () => cabinMobility(number)?.revision === 0 && !state.parking?.staysWithVehicle.has(stayId);
+
+  if (editable) {
+    for (const [key, mode] of Object.entries(mobilityModes)) {
+      const choice = button(mode.label, () => {
+        selected = key;
+        feedback.hidden = true;
+        updateControls();
+      });
+      choice.prepend(mobilityIcon(key));
+      buttons.set(key, choice);
+      modes.append(choice);
+    }
+    actionRow.append(exit, entry);
+    body.append(modes, actionRow, feedback);
+  }
+
+  function updateControls() {
+    for (const [key, choice] of buttons) {
+      choice.setAttribute('aria-pressed', String(key === selected));
+      choice.disabled = state.saving;
+    }
+    const label = arrivalAvailable() ? 'Registrar llegada' : 'Marcar entrada';
+    if (entry.textContent !== label) entry.textContent = label;
+    entry.disabled = exit.disabled = state.saving || !selected;
+  }
+  panel.sync = () => {
+    const record = cabinMobility(number);
+    if (!record) return;
+    if (displayedRevision !== record.revision) {
+      const mode = Object.hasOwn(mobilityModes, record.medio) ? record.medio : '';
+      if (!selected || selected === lastMode) selected = mode;
+      lastMode = mode;
+      displayedRevision = record.revision;
+      current.replaceChildren();
+      if (mode) current.append(mobilityIcon(mode), document.createTextNode(mobilityStatus(record)));
+      const history = lines([
+        ['Llegada', mobilityModes[record.llegada_medio]?.label],
+        ['Última entrada', movementTime(record.ultima_entrada)], ['Última salida', movementTime(record.ultima_salida)],
+      ]);
+      times.replaceChildren(history);
+      times.hidden = !history.childElementCount;
+    }
+    if (editable) updateControls();
+  };
+  function message(text, failed = false) {
+    if (!panel.isConnected) return;
+    feedback.hidden = false;
+    feedback.className = failed ? 'form-error' : 'subtle';
+    feedback.setAttribute('role', failed ? 'alert' : 'status');
+    feedback.textContent = text;
+  }
+  async function mark(action) {
+    const record = cabinMobility(number);
+    if (state.saving || !selected || !record || stay(cabinRow(number))?.stay !== stayId) return;
+    const key = [record.revision, action, selected].join('/');
+    if (lastOperation?.key !== key) lastOperation = { key, id:newId() };
+    state.saving = true;
+    byId('close').disabled = true;
+    updateControls();
+    message('Registrando…');
+    try {
+      const next = await request('cabinMobility', {
+        p_estadia:stayId, p_numero:number, p_accion:action, p_medio:selected,
+        p_revision:record.revision, p_operacion:lastOperation.id,
+      });
+      if (snapshotRequest) await snapshotRequest;
+      const visible = data().movilidad?.[stayId];
+      if (visible && next?.revision > visible.revision) {
+        data().movilidad[stayId] = next;
+        state.parking = parkingForHostedStays();
+        draw();
+        panel.sync();
+      }
+      message(({llegada:'Llegada registrada.', entrada:'Entrada registrada.', salida:'Salida registrada.'})[action]);
+      await refresh(true);
+    } catch (error) {
+      if (error.code === '40001') await refresh(true);
+      message(error.message, true);
+    } finally {
+      state.saving = false;
+      byId('close').disabled = false;
+      detailBody.querySelector('.cabin-mobility')?.sync();
+    }
+  }
+  panel.sync();
+  return panel;
 }
 function cabinCleaning(body, n, date) {
   const slot = el('div', '', 'cabin-extra-content');
@@ -2901,6 +3082,10 @@ function clearVehicleDrag() {
   vehicleMoveFeedback('');
 }
 function tooltipFor(id) {
+  if (id?.startsWith('movilidad-')) {
+    const record = cabinMobility(Number(id.slice('movilidad-'.length)));
+    return record ? mobilityModes[record.medio].label + ' · ' + mobilityStatus(record) : '';
+  }
   if (id?.startsWith('c') && Object.hasOwn(geometry.cabins,id)) {
     const cabin = geometry.cabins[id];
     const ref = stay(cabinRow(cabin.number));

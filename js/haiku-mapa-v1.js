@@ -14,6 +14,7 @@
         snapshot: "haiku_mapa_dia_v1",
         save: "haiku_mapa_guardar_v1",
         vehicleFavorites: "haiku_mapa_vehiculos_favoritos_v1",
+        cabinMobility: "haiku_mapa_registrar_movilidad_v1",
         guest: "haiku_huesped_guardar_v1",
         profile: "haiku_mapa_huesped_v1",
         guestDetail: "haiku_huesped_perfil_v1",
@@ -135,7 +136,7 @@
         frame.setAttribute("data-haiku-mapa-interno", "");
         frame.setAttribute("sandbox", "allow-scripts allow-forms");
         frame.referrerPolicy = "no-referrer";
-        frame.src = "assets/mapa/recinto.html?v=18";
+        frame.src = "assets/mapa/recinto.html?v=19";
         user = identity();
         // Read today's map while the sandboxed document loads.
         initialSnapshot = query("snapshot", {});
