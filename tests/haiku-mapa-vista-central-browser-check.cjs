@@ -11,11 +11,12 @@ const destination = 'https://haiku-mapa.test/';
 const centralName = 'Centrar en Recepción y estacionamientos';
 
 async function check(browser, theme, device) {
-    const phone = device === 'móvil';
+    const phone = device.startsWith('móvil');
     const sizes = {
         'escritorio':{width:1790,height:653},
         'vista dividida':{width:720,height:552},
         'móvil':{width:360,height:800},
+        'móvil compacto':{width:320,height:568},
     };
     const context = await browser.newContext({
         viewport:sizes[device],
@@ -98,7 +99,7 @@ async function check(browser, theme, device) {
         }));
         assert.deepEqual(await frame.locator('.sectors button').evaluateAll(buttons =>
             buttons.map(button => button.getAttribute('aria-label') || button.textContent.trim())
-        ), ['Norte',centralName,'Sur']);
+        ), ['Norte',centralName,'Sur','Cabs']);
 
         await tap('Acercar');
         closeEnough((await camera()).scale,previousZoom,0.00002);
@@ -114,6 +115,20 @@ async function check(browser, theme, device) {
         closeEnough(south.scale,initial.scale,0.00002);
         if (phone) assert(south.y > 1100);
         else sameView(south,{x:667,y:1187,scale:initial.scale});
+        await tap('Cabs');
+        const cabins = await camera();
+        closeEnough(cabins.x,384);
+        if (!phone) sameView(cabins,{x:384,y:500,scale:initial.scale});
+        assert(await viewport.evaluate((node, phone) => {
+            const bounds = node.getBoundingClientRect();
+            const sectors = node.querySelector('.sectors').getBoundingClientRect();
+            const zoom = node.querySelector('.zoom').getBoundingClientRect();
+            const cabinBoxes = Array.from({length:10}, (_, i) =>
+                node.querySelector('[data-ref="c' + (i + 1) + '"] .footprint').getBoundingClientRect());
+            const bottom = phone ? Math.min(sectors.top, zoom.top) : bounds.bottom;
+            return sectors.right < zoom.left && zoom.right <= bounds.right && cabinBoxes.every(box =>
+                box.left >= bounds.left && box.right <= bounds.right && box.top >= bounds.top && box.bottom <= bottom);
+        }, phone), 'Cabs encuadra las CAB 1 a 10 con espacio para ambos grupos de botones.');
         await tap('Ver todo el recinto');
         assert((await camera()).scale < initial.scale);
         await tap(centralName);
@@ -121,7 +136,7 @@ async function check(browser, theme, device) {
         const buttonHeight = phone ? 38 : 32;
         const controls = await frame.locator('.toolbar button, .viewport-tools button')
             .evaluateAll(buttons => buttons.map(button => button.getBoundingClientRect().height));
-        assert.equal(controls.length,15);
+        assert.equal(controls.length,16);
         assert(controls.every(height => height === buttonHeight));
         const bay = frame.locator('#regions [data-ref="p1"] .hit');
         await (phone ? bay.tap() : bay.click());
@@ -212,7 +227,7 @@ async function check(browser, theme, device) {
     const browser = await chromium.launch({executablePath:process.env.HAKU_BROWSER_PATH});
     try {
         for (const theme of ['light','dark']) {
-            for (const device of ['escritorio','vista dividida','móvil']) await check(browser,theme,device);
+            for (const device of ['escritorio','vista dividida','móvil','móvil compacto']) await check(browser,theme,device);
         }
     } finally {
         await browser.close();

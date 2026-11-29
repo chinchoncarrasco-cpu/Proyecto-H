@@ -150,8 +150,9 @@ h1 {font-size:clamp(17px, 2.6vw, 25px); letter-spacing:-.025em; margin-right:aut
 #tooltip {padding:6px 9px; pointer-events:none; width:max-content; max-width:min(290px,calc(100% - 8px)); overflow-wrap:anywhere; white-space:pre-line; font-size:12px}
 #placement {top:8px; left:8px; padding:5px 6px 5px 10px; display:flex; align-items:center; gap:8px}
 #vehicle-move-feedback {top:8px; left:8px; max-width:calc(100% - 16px); padding:6px 9px; pointer-events:none}
-.viewport-tools {position:absolute; z-index:1; inset:auto 8px 8px; display:flex; justify-content:space-between; pointer-events:none}
+.viewport-tools {position:absolute; z-index:1; inset:auto 8px 8px; display:flex; flex-wrap:wrap; gap:4px; pointer-events:none}
 .viewport-tools div {display:flex; gap:4px}
+.viewport-tools .zoom {margin-inline-start:auto}
 .viewport-tools button {pointer-events:auto; background:var(--paper); min-width:var(--map-button-height); padding:3px 7px}
 #center-reception {display:grid; place-items:center}
 #details {background:var(--paper); border-left:1px solid var(--line); flex:0 0 clamp(240px,26%,340px); overflow:auto; overscroll-behavior:contain}
@@ -220,6 +221,9 @@ textarea {min-height:59px; resize:vertical}
 @media (pointer:coarse) {
   :root {--map-button-height:38px}
   #tooltip, footer .web-help {display:none !important}
+}
+@media (max-width:360px) {
+  .viewport-tools .sectors button {padding-inline:3px}
 }
 
 .guest-notes {border-top:1px solid var(--line); padding:7px 0 2px}
@@ -426,6 +430,7 @@ textarea {min-height:59px; resize:vertical}
             </svg>
           </button>
           <button type="button" data-sector="south">Sur</button>
+          <button type="button" data-sector="cabins" title="Enfocar las cabañas del río">Cabs</button>
         </div>
         <div class="zoom"><button type="button" id="minus" aria-label="Alejar">−</button><button type="button" id="plus" aria-label="Acercar">＋</button><button type="button" id="center" aria-label="Ver todo el recinto" title="Ver todo el recinto">◎</button></div>
       </nav>
@@ -1149,8 +1154,9 @@ const byId = id => document.getElementById(id);
 const viewport = byId('viewport'), world = byId('world'), regions = byId('regions');
 const details = byId('details'), detailBody = byId('detail-body'), tooltip = byId('tooltip');
 const view = { x: 0, y: 0, scale: 1 };
-const sectorCenters = { north:[345, 369], reception:[687, 929], south:[667, 1187] };
+const sectorCenters = { north:[345, 369], reception:[687, 929], south:[667, 1187], cabins:[384, 500] };
 const centralSpan = 540;
+const cabinsWidthSpan = 320;
 const zoomStep = 1.24;
 let openingCamera = window.parent === window && !window.ReactNativeWebView ? null : undefined;
 let showingCentralView = true, cameraChanged = false;
@@ -1457,8 +1463,12 @@ function isCheckedOut(stayId, checkoutTime) {
 function cabinState(row) {
   if (!row) return ['Sin datos', 'unknown'];
   if (hasHostedDeparture(row)) return ['Hospedado', 'continuing'];
-  const checkoutTime = row.estado_operativo === 'sale-libre' ? row.salida_checkout_en : null;
-  if (isCheckedOut(stay(row)?.stay, checkoutTime)) return ['Check-out', 'checkout'];
+  const departureOnly = row.estado_operativo === 'sale-libre';
+  const checkoutTime = departureOnly ? row.salida_checkout_en : null;
+  if (isCheckedOut(stay(row)?.stay, checkoutTime)) {
+    if (departureOnly && cleaning(row)[1] === 'ready') return states['libre-libre'];
+    return ['Check-out', 'checkout'];
+  }
   if (['libre-ingresa','sale-ingresa'].includes(row.estado_operativo)) {
     if (row.ingreso_checkin_en) return ['Check-in', 'continuing'];
     if (data().ocupacion_estadias?.[row.ingreso_estadia_id]?.hospedada === true) return ['Hospedado', 'continuing'];
@@ -3021,8 +3031,15 @@ function center(at, scale, remember = false) {
 }
 function centerSector(sector, remember = false) {
   if (!measure) return;
-  const closeScale = limitScale(Math.min(measure[0]-16, measure[1]) / centralSpan);
-  center(sectorCenters[sector], limitScale(closeScale / zoomStep), remember);
+  const [viewportWidth, viewportHeight] = measure;
+  const cabins = sector === 'cabins';
+  const spanX = cabins ? cabinsWidthSpan : centralSpan;
+  const controlsSpace = cabins && viewportWidth <= 520
+    ? viewportHeight - viewport.querySelector('.viewport-tools').offsetTop : 0;
+  const closeScale = limitScale(Math.min((viewportWidth-16) / spanX, (viewportHeight-controlsSpace) / centralSpan));
+  const scale = limitScale(closeScale / zoomStep);
+  const [x,y] = sectorCenters[sector];
+  center([x, y + controlsSpace/(2*scale)], scale, remember);
   showingCentralView = sector === 'reception';
 }
 function zoomAt(scale, point) {
