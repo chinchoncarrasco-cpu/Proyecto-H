@@ -14,8 +14,8 @@ const snapshot = {
     cabanas:[
         {numero:3, nombre:'Loft Clásico 3', estado_operativo:'libre-ingresa', ingreso_estadia_id:'early',
             ingreso_reserva_id:'group', ingreso_titular:'Titular de prueba', ingreso_checkin_en:checkin, aseo_estado:'pendiente'},
-        {numero:4, estado_operativo:'continua', continua_estadia_id:'in-house', continua_reserva_id:'group'},
-        {numero:5, estado_operativo:'sale-libre', salida_estadia_id:'planned', salida_reserva_id:'previous'},
+        {numero:4, estado_operativo:'continua', continua_estadia_id:'in-house', continua_reserva_id:'group', aseo_estado:'completado'},
+        {numero:5, estado_operativo:'sale-libre', salida_estadia_id:'planned', salida_reserva_id:'previous', aseo_estado:'en_curso'},
         {numero:6, estado_operativo:'sale-libre', salida_estadia_id:'only-out', salida_reserva_id:'only-out-r'},
         {numero:9, estado_operativo:'sale-libre', salida_estadia_id:'completed', salida_reserva_id:'previous',
             salida_checkout_en:'2026-11-27T18:00:00Z'},
@@ -87,7 +87,11 @@ async function check(browser, theme, mobile) {
         assert.equal(await color(3),'var(--checkout)','CAB 3 salió antes de su fecha prevista.');
         assert.equal(await cabin(3).getAttribute('aria-label'),'CAB 3 · Check-out');
         assert.equal(await cabin(3).locator('[fill="url(#cabin-light)"]').count(),0);
-        assert.equal(await cabin(3).locator('[fill="var(--waiting)"]').count(),2);
+        for (const [number,tone] of [[3,'waiting'],[4,'ready'],[5,'working']]) {
+            const dots = await cabin(number).locator('circle.' + tone).evaluateAll(nodes => nodes.map(node => getComputedStyle(node).fill));
+            const legend = await page.locator('footer .aura.' + tone).evaluate(node => getComputedStyle(node).backgroundColor);
+            assert.deepEqual(dots,[legend,legend]);
+        }
         assert.equal(await color(4),'var(--continuing)','Otra estadía de la misma reserva sigue hospedada.');
         assert.equal(await color(5),'var(--departure)','Una salida prevista conserva su color.');
         assert.equal(await color(9),'var(--checkout)','La hora de salida sigue siendo válida para datos anteriores.');
