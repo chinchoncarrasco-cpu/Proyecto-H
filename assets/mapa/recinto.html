@@ -37,6 +37,8 @@
   --ready: #318051;
   --working: #bd5e26;
   --waiting: #986d0d;
+  --cleaning-working: #b84512;
+  --cleaning-waiting: #8a7100;
   --parking-reserved: #f7c999;
   --parking-reserved-outline: #a95417;
   --parking-away-opacity: .42;
@@ -76,6 +78,8 @@
   --ready: #8ed2a6;
   --working: #efa976;
   --waiting: #edc96f;
+  --cleaning-working: #ff773d;
+  --cleaning-waiting: #ffe45b;
   --parking-reserved: #764c33;
   --parking-reserved-outline: #efa976;
   --vehicle-body: #9c4d65;
@@ -195,8 +199,8 @@ textarea {min-height:59px; resize:vertical}
 .workspace > footer .web-help {margin-left:auto}
 .aura {width:6px; height:6px; border-radius:50%; background:var(--tone); box-shadow:0 0 0 3px color-mix(in srgb, var(--tone) 24%, transparent)}
 .ready {--tone:var(--ready)}
-.working {--tone:var(--working)}
-.waiting {--tone:var(--waiting)}
+.working {--tone:var(--cleaning-working)}
+.waiting {--tone:var(--cleaning-waiting)}
 @media (max-width:740px) {
   .toolbar {padding:6px 8px; gap:5px}
   .heading, #filters {width:100%}
@@ -1495,10 +1499,10 @@ function draw() {
     }
     if (enabled) {
       const [, tone] = cleaning(row);
-      if (tone) g.append(
-        createSvg('circle', { cx:c.dot[0], cy:c.dot[1], r:9, opacity:.24, fill:'var(--' + tone + ')', 'pointer-events':'none' }),
-        createSvg('circle', { cx:c.dot[0], cy:c.dot[1], r:4.5, fill:'var(--' + tone + ')', 'pointer-events':'none' })
-      );
+      if (tone) {
+        const dot = { cx:c.dot[0], cy:c.dot[1], class:tone, fill:'var(--tone)', 'pointer-events':'none' };
+        g.append(createSvg('circle', { ...dot, r:9, opacity:.24 }), createSvg('circle', { ...dot, r:4.5 }));
+      }
       g.append(textAt(c.title, c.center, 16));
       if (noteCount) g.append(summaryNoteBadge(c));
       if (serviceCount) g.append(scheduledServiceBadge(c));
