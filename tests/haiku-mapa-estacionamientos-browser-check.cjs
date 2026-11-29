@@ -110,7 +110,7 @@ async function check(browser, theme, phone) {
         assert.deepEqual(await styles(2),{border,opacity:1,icon:1});
 
         await page.evaluate(() => center(geometry.parking.p2.center,1.3));
-        await click(bay(2).locator('.hit'));
+        await click(bay(2).locator('[data-vehicle-grip]'));
         const change = async label => {
             await click(details.getByRole('button',{name:label,exact:true}));
             await click(details.getByRole('button',{name:'Confirmar',exact:true}));
@@ -150,7 +150,7 @@ async function check(browser, theme, phone) {
 
         const tapButton = (name, exact = true) => click(details.getByRole('button',{name,exact}));
         await page.evaluate(() => center(geometry.parking.p3.center,1.3));
-        await click(bay(3).locator('.hit'));
+        await click(bay(3).locator('[data-vehicle-grip]'));
         await tapButton('☆ Guardar en favoritos');
         assert.equal(await details.getByLabel('Patente',{exact:true}).inputValue(),'TEST15');
         await details.getByLabel('Nombre del favorito').fill('Auto de la dueña');

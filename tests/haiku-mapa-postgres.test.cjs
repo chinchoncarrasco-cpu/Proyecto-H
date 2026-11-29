@@ -232,6 +232,19 @@ test('Mapa y Huéspedes comparten vehículos y conservan las reglas de estadías
         assert.equal((await parked(16)).vehiculo_id,null);
         await assert.rejects(() => save(uuid(55),'vehiculo',{...vehicle,puesto:17,patente:'QA1701'},uuid(67)), /Revisa el puesto/);
 
+        const beforeMove = await parked(15);
+        const {vehiculo,patente,modelo,color,nota} = beforeMove.datos;
+        await save(overflowCar,'vehiculo',{
+            puesto:13, reserva_id:beforeMove.reserva_id, vehiculo_id:beforeMove.vehiculo_id,
+            vehiculo, patente, modelo, color, nota,
+        },uuid(93),beforeMove.revision);
+        assert.equal(await parked(15),undefined);
+        const moved = await parked(13);
+        assert.equal(moved.id,beforeMove.id);
+        assert.equal(moved.reserva_id,beforeMove.reserva_id);
+        assert.equal(moved.vehiculo_id,beforeMove.vehiculo_id);
+        assert.deepEqual(moved.datos,beforeMove.datos);
+
         await db.exec('reset role');
         await db.query('update public.reserva_estadias set checkout_realizado_en=now() where id=$1', [stay]);
         await db.query(`update public.reserva_estadias set estado_estadia='checked_out',
