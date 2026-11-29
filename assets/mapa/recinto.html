@@ -109,11 +109,12 @@ h1 {font-size:clamp(17px, 2.6vw, 25px); letter-spacing:-.025em; margin-right:aut
 .content {display:flex; flex:1; min-height:0; position:relative}
 #viewport {flex:1; min-width:0; position:relative; overflow:hidden; isolation:isolate; background:var(--map); touch-action:none; cursor:grab; outline-offset:-3px}
 #viewport[data-dragging="true"] {cursor:grabbing}
+#viewport[data-moving-vehicle], #viewport[data-moving-vehicle] .region {cursor:grabbing}
 #viewport.placing, #viewport.placing .region {cursor:crosshair}
 /* Let the browser redraw the vectors at the current zoom scale. */
 #world {position:absolute; width:1136px; height:1578px; transform-origin:0 0; user-select:none}
 #viewport:not([data-scale]) #world {visibility:hidden}
-#base, #regions {position:absolute; inset:0; width:1136px; height:1578px; pointer-events:none}
+#base, #regions, #vehicle-drag-layer {position:absolute; inset:0; width:1136px; height:1578px; pointer-events:none}
 #base svg {display:block}
 #maipo-context {position:absolute; top:0; left:-920px; pointer-events:none}
 .region {cursor:pointer; pointer-events:all; outline:none}
@@ -123,6 +124,10 @@ h1 {font-size:clamp(17px, 2.6vw, 25px); letter-spacing:-.025em; margin-right:aut
 .region[data-parking-hosted] .hit {stroke:var(--ready); stroke-width:2.8}
 .region[data-parking-hosted][data-vehicle-away] .hit {stroke-opacity:var(--parking-away-opacity)}
 .region[data-vehicle-away] .parking-car {opacity:var(--parking-away-opacity)}
+.region[data-vehicle-origin] .parking-car {opacity:.24}
+[data-vehicle-grip] {cursor:grab; -webkit-touch-callout:none}
+.region[data-vehicle-drop="allowed"] .hit {fill:var(--tint); fill-opacity:.7; stroke:var(--accent); stroke-width:3}
+.region[data-vehicle-drop="blocked"] .hit {stroke:var(--working); stroke-width:3}
 .region .footprint {stroke:var(--outline); stroke-width:2; stroke-linejoin:round}
 .region[aria-current="true"] .footprint, .region:focus-visible .footprint {stroke:var(--accent); stroke-width:3}
 .region text, .river {fill:var(--ink); font-weight:700; text-anchor:middle; dominant-baseline:central; paint-order:stroke; stroke:var(--map); stroke-width:1.8; pointer-events:none}
@@ -130,9 +135,10 @@ h1 {font-size:clamp(17px, 2.6vw, 25px); letter-spacing:-.025em; margin-right:aut
 .region .zone-tag {fill:var(--paper); stroke:var(--line); stroke-width:1.25}
 .region[aria-current="true"] .zone-tag, .region:focus-visible .zone-tag {stroke:var(--accent); stroke-width:2.5}
 .river {fill:var(--sub); font-size:19px; font-weight:500; text-anchor:start}
-#tooltip, #placement {position:absolute; z-index:2; color:var(--ink); background:var(--paper); border:1px solid var(--line); border-radius:9px; box-shadow:0 5px 18px #1610182c}
+#tooltip, #placement, #vehicle-move-feedback {position:absolute; z-index:2; color:var(--ink); background:var(--paper); border:1px solid var(--line); border-radius:9px; box-shadow:0 5px 18px #1610182c}
 #tooltip {padding:6px 9px; pointer-events:none; width:max-content; max-width:min(290px,calc(100% - 8px)); overflow-wrap:anywhere; white-space:pre-line; font-size:12px}
 #placement {top:8px; left:8px; padding:5px 6px 5px 10px; display:flex; align-items:center; gap:8px}
+#vehicle-move-feedback {top:8px; left:8px; max-width:calc(100% - 16px); padding:6px 9px; pointer-events:none}
 .viewport-tools {position:absolute; z-index:1; inset:auto 8px 8px; display:flex; justify-content:space-between; pointer-events:none}
 .viewport-tools div {display:flex; gap:4px}
 .viewport-tools button {pointer-events:auto; background:var(--paper); min-width:34px; padding:4px 7px}
@@ -385,8 +391,10 @@ textarea {min-height:59px; resize:vertical}
           </g>
         </svg>
         <svg id="regions" viewBox="0 0 1136 1578" aria-label="Ubicaciones del recinto"></svg>
+        <svg id="vehicle-drag-layer" viewBox="0 0 1136 1578" aria-hidden="true"></svg>
       </div>
       <div id="tooltip" role="tooltip" hidden></div>
+      <div id="vehicle-move-feedback" role="status" hidden></div>
       <div id="placement" hidden><span>Elige la ubicación en el mapa</span><button id="cancel-placement" type="button">Cancelar</button></div>
       <nav class="viewport-tools" aria-label="Navegación del plano">
         <div class="sectors">
@@ -1128,6 +1136,7 @@ const state = { data: null, parking: null, filter: 'all', selection: '', formOpe
 const pending = new Map();
 const cabinReservationCache = new Map();
 let nextRequest = 0, frame = 0, measure = null, gesture = null, snapshotRequest = null;
+let vehicleFeedbackTimer = 0;
 let guestAssets, disposeGuest, reservationRules;
 const pointsDown = new Map();
 
@@ -1450,7 +1459,7 @@ function draw() {
       g.toggleAttribute('data-parking-hosted',state.parking?.hostedBays.has(number) === true);
       g.toggleAttribute('data-vehicle-away',Boolean(car && car.datos.estacionado !== true));
       g.append(createSvg('polygon', { points:poly(p.corners), class:'hit' }));
-      if (car) drawCar(g, p, car);
+      if (car) drawCar(g, p, car, data().permisos.vehiculo);
       const label = textAt(p.label || String(number), p.labelAt || (car ? p.placement.label : p.center),
         p.labelAt || car ? 10 : 13);
       if (p.labelAt) label.classList.add('parking-name');
@@ -1481,7 +1490,7 @@ function draw() {
   }
   regions.replaceChildren(...nodes);
 }
-function drawCar(g, bay, row) {
+function drawCar(g, bay, row, draggable = false) {
   const p = bay.placement;
   const drawing = createSvg('g', {
     class:'parking-car',
@@ -1490,6 +1499,9 @@ function drawCar(g, bay, row) {
   });
   paintVehicle(drawing, row.datos.vehiculo);
   setVehicleColor(drawing, row.datos.color);
+  if (draggable) drawing.append(createSvg('rect', {
+    width:24, height:56, fill:'transparent', 'pointer-events':'all', 'data-vehicle-grip':'',
+  }));
   g.append(drawing);
 }
 function paintVehicle(node, type) {
@@ -2067,13 +2079,16 @@ function showBay(number, focus) {
       button('Editar', () => vehicleForm(number, car)),
       button('Quitar', () => confirmChange(car, 'retirar', 'p' + number, 'Quitar del puesto'))
     );
-    if (data().permisos.vehiculo) actions(button('☆ Guardar en favoritos', () => favoriteForm(null, 'p' + number, {
-      nombre:values.modelo || '',
-      tipo:values.vehiculo,
-      patente:values.patente,
-      modelo:values.modelo,
-      color:values.color,
-    })));
+    if (data().permisos.vehiculo) actions(
+      button('Mover', () => showVehicleMove(car)),
+      button('☆ Guardar en favoritos', () => favoriteForm(null, 'p' + number, {
+        nombre:values.modelo || '',
+        tipo:values.vehiculo,
+        patente:values.patente,
+        modelo:values.modelo,
+        color:values.color,
+      }))
+    );
   } else if (data().permisos.vehiculo) actions(
     button('Registrar vehículo', () => vehicleForm(number), 'primary'),
     button('Desde favoritos', () => showVehicleFavorites({number}))
@@ -2509,6 +2524,64 @@ function confirmChange(entry, action, back, title) {
   form(title, '', [el('p', entry.tipo === 'vehiculo' ? entry.datos.patente : 'Confirma el cambio del marcador.')],
     async () => { await change.run(action, {}); return back; }, back, 'Confirmar');
 }
+function parkingMoveProblem(car, number) {
+  if (!parkingSlot(number) || number === car.puesto) return 'Elige otro puesto.';
+  if (bayRecord(number)) return 'Ese puesto ya está ocupado.';
+  if (parkingSlot(number).owner && (car.reserva_id || car.vehiculo_id)) {
+    return 'El puesto Dueña requiere un vehículo sin estadía vinculada.';
+  }
+  return '';
+}
+function saveVehicleMove(change, car, number) {
+  const problem = parkingMoveProblem(car, number);
+  if (problem) throw new Error(problem);
+  // The edit RPC keeps presence and its timestamps when no arrival time is sent.
+  const {vehiculo, patente, modelo, color, nota} = car.datos;
+  return change.run('guardar', {
+    puesto:number, reserva_id:car.reserva_id || null, vehiculo_id:car.vehiculo_id || null,
+    vehiculo:vehicleTypes.includes(vehiculo) ? vehiculo : 'Otro', patente, modelo, color, nota,
+  });
+}
+function showVehicleMove(car) {
+  if (state.saving) return;
+  const slots = parkingNumbers.filter(number => !parkingMoveProblem(car, number))
+    .map(number => [String(number), parkingTitle(number)]);
+  if (!slots.length) {
+    vehicleMoveFeedback('No hay puestos disponibles para este vehículo.');
+    return;
+  }
+  const change = changes('vehiculo', car);
+  form('Mover vehículo', parkingTitle(car.puesto),
+    [selectField('puesto','Puesto de destino',[['','Selecciona un puesto'],...slots],'',true)],
+    async ({puesto}) => {
+      await saveVehicleMove(change, car, Number(puesto));
+      return 'p' + puesto;
+    }, 'p' + car.puesto, 'Mover');
+}
+function vehicleMoveFeedback(text, keep = false) {
+  const feedback = byId('vehicle-move-feedback');
+  clearTimeout(vehicleFeedbackTimer);
+  if (feedback.textContent !== text) feedback.textContent = text;
+  feedback.hidden = !text;
+  if (text && !keep) vehicleFeedbackTimer = setTimeout(() => { feedback.hidden = true; }, 3800);
+}
+async function moveVehicleOnMap(car, number) {
+  if (state.saving) return;
+  state.saving = true;
+  vehicleMoveFeedback('Moviendo a ' + parkingTitle(number) + '…', true);
+  try {
+    await saveVehicleMove(changes('vehiculo', car), car, number);
+    if (state.selection === 'p' + car.puesto) state.selection = 'p' + number;
+    await refresh(true);
+    vehicleMoveFeedback(bayRecord(number)?.id === car.id ? 'Vehículo movido a ' + parkingTitle(number) + '.'
+      : 'Traslado guardado. Actualiza el mapa para ver el cambio.');
+  } catch (error) {
+    if (error.code === '40001' || error.code === '23505') await refresh(true);
+    vehicleMoveFeedback(error.message);
+  } finally {
+    state.saving = false;
+  }
+}
 function vehicleForm(number, entry, favorite) {
   const values = entry?.datos || {
     vehiculo:favorite?.tipo, patente:favorite?.patente, modelo:favorite?.modelo, color:favorite?.color,
@@ -2775,6 +2848,7 @@ function mapPoint(e) {
 }
 function pan(id, p, ref, moved = false) { gesture = { type:'pan', id, p, x:view.x, y:view.y, ref, moved }; }
 function pinch() {
+  clearVehicleDrag();
   const [[aid,a],[bid,b]] = pointsDown;
   const x = (a.x+b.x)/2, y = (a.y+b.y)/2;
   gesture = { type:'pinch', aid, bid, scale:view.scale, span:Math.max(1,Math.hypot(a.x-b.x,a.y-b.y)),
@@ -2782,7 +2856,50 @@ function pinch() {
   viewport.dataset.dragging = 'true';
   tooltip.hidden = true;
 }
-function findRef(target) { return target.closest?.('[data-ref]')?.dataset.ref; }
+function findRef(target) { return target?.closest?.('[data-ref]')?.dataset.ref; }
+function parkingDropTarget(e) {
+  const target = document.elementFromPoint(e.clientX, e.clientY)?.closest('[data-ref]');
+  return target && Object.hasOwn(geometry.parking, target.dataset.ref) ? target : null;
+}
+function beginVehicleDrag() {
+  if (!gesture.vehicle || !data().permisos.vehiculo || state.saving || state.formOpen || state.placing) return false;
+  const {id, p, vehicle} = gesture;
+  const source = regions.querySelector('[data-ref="p' + vehicle.puesto + '"]');
+  const preview = createSvg('g', {'pointer-events':'none'});
+  drawCar(preview, parkingSlot(vehicle.puesto), vehicle);
+  byId('vehicle-drag-layer').append(preview);
+  source?.setAttribute('data-vehicle-origin','');
+  gesture = {type:'vehicle', id, p, vehicle, source, preview, target:null};
+  viewport.focus({preventScroll:true});
+  viewport.setAttribute('data-moving-vehicle','');
+  vehicleMoveFeedback('Suelta el vehículo en un puesto libre.', true);
+  return true;
+}
+function updateVehicleDrag(e, point) {
+  const dx = (point.x - gesture.p.x) / view.scale, dy = (point.y - gesture.p.y) / view.scale;
+  gesture.preview.setAttribute('transform','translate(' + dx + ' ' + dy + ')');
+  const target = parkingDropTarget(e);
+  if (gesture.target === target) return;
+  gesture.target?.removeAttribute('data-vehicle-drop');
+  gesture.target = target;
+  const number = Number(target?.dataset.ref.slice(1));
+  if (!target || number === gesture.vehicle.puesto) {
+    vehicleMoveFeedback('Suelta el vehículo en un puesto libre.', true);
+    return;
+  }
+  const problem = parkingMoveProblem(gesture.vehicle, number);
+  target.setAttribute('data-vehicle-drop', problem ? 'blocked' : 'allowed');
+  vehicleMoveFeedback(problem || 'Mover a ' + parkingTitle(number), true);
+}
+function clearVehicleDrag() {
+  clearTimeout(gesture?.hold);
+  if (gesture?.type !== 'vehicle') return;
+  gesture.preview.remove();
+  gesture.source?.removeAttribute('data-vehicle-origin');
+  gesture.target?.removeAttribute('data-vehicle-drop');
+  viewport.removeAttribute('data-moving-vehicle');
+  vehicleMoveFeedback('');
+}
 function tooltipFor(id) {
   if (id?.startsWith('c') && Object.hasOwn(geometry.cabins,id)) {
     const cabin = geometry.cabins[id];
@@ -2829,7 +2946,19 @@ viewport.addEventListener('pointerdown', e => {
   pointsDown.set(e.pointerId,p);
   viewport.setPointerCapture(e.pointerId);
   tooltip.hidden = true;
-  if (pointsDown.size===1) pan(e.pointerId,p,findRef(e.target));
+  if (pointsDown.size===1) {
+    const ref = findRef(e.target);
+    pan(e.pointerId,p,ref);
+    if (e.target.closest('[data-vehicle-grip]') && !state.formOpen && !state.placing && !state.saving) {
+      gesture.vehicle = bayRecord(Number(ref.slice(1)));
+      if (e.pointerType === 'touch') {
+        const candidate = gesture;
+        candidate.hold = setTimeout(() => {
+          if (gesture === candidate && !candidate.moved) beginVehicleDrag();
+        }, 420);
+      }
+    }
+  }
   if (pointsDown.size===2) pinch();
 });
 viewport.addEventListener('pointermove', e => {
@@ -2846,6 +2975,10 @@ viewport.addEventListener('pointermove', e => {
     return;
   }
   pointsDown.set(e.pointerId,p);
+  if (gesture.type === 'vehicle') {
+    updateVehicleDrag(e,p);
+    return;
+  }
   if (gesture.type === 'pinch') {
     const a = pointsDown.get(gesture.aid), b = pointsDown.get(gesture.bid);
     if (!a || !b) return;
@@ -2856,6 +2989,11 @@ viewport.addEventListener('pointermove', e => {
     if (gesture.id !== e.pointerId) return;
     const dx = p.x-gesture.p.x, dy = p.y-gesture.p.y;
     if (!gesture.moved && Math.hypot(dx,dy)<5) return;
+    clearTimeout(gesture.hold);
+    if (!gesture.moved && e.pointerType !== 'touch' && gesture.vehicle && beginVehicleDrag()) {
+      updateVehicleDrag(e,p);
+      return;
+    }
     gesture.moved = true;
     viewport.dataset.dragging = 'true';
     view.x = gesture.x+dx;
@@ -2866,8 +3004,11 @@ viewport.addEventListener('pointermove', e => {
 });
 function release(e, allowClick) {
   if (!pointsDown.has(e.pointerId)) return;
+  const vehicle = gesture?.type === 'vehicle' ? gesture.vehicle : null;
+  const drop = vehicle && allowClick ? parkingDropTarget(e) : null;
   const ref = gesture?.type === 'pan' && gesture.id === e.pointerId && !gesture.moved ? gesture.ref || '' : null;
   pointsDown.delete(e.pointerId);
+  clearVehicleDrag();
   if (pointsDown.size >= 2) return pinch();
   if (pointsDown.size === 1) {
     const [[id,p]] = pointsDown;
@@ -2875,6 +3016,11 @@ function release(e, allowClick) {
   }
   gesture = null;
   viewport.dataset.dragging = 'false';
+  if (vehicle) {
+    const number = Number(drop?.dataset.ref.slice(1));
+    if (drop && number !== vehicle.puesto) void moveVehicleOnMap(vehicle, number);
+    return;
+  }
   if (ref === null) renderCamera(true);
   if (allowClick && ref !== null) pickAt(mapPoint(e),ref);
 }
@@ -2882,6 +3028,9 @@ viewport.addEventListener('pointerup', e => release(e,true));
 viewport.addEventListener('pointercancel', e => release(e,false));
 viewport.addEventListener('lostpointercapture', e => release(e,false));
 viewport.addEventListener('pointerleave', () => { tooltip.hidden = true; });
+viewport.addEventListener('contextmenu', e => {
+  if (gesture?.type === 'vehicle' || e.target.closest('[data-vehicle-grip]')) e.preventDefault();
+});
 viewport.addEventListener('wheel', e => {
   if (!e.ctrlKey || !measure) return;
   e.preventDefault();
@@ -2893,7 +3042,14 @@ viewport.addEventListener('keydown', e => {
   if (e.target.closest('button')) return;
   const ref = findRef(e.target);
   if (ref && ['Enter',' '].includes(e.key)) { e.preventDefault(); showDetail(ref); return; }
-  if (e.key === 'Escape') { if (state.placing) cancelPlacement(); else closeDetail(); return; }
+  if (e.key === 'Escape') {
+    if (gesture?.type === 'vehicle') {
+      clearVehicleDrag();
+      gesture = null;
+    } else if (state.placing) cancelPlacement();
+    else closeDetail();
+    return;
+  }
   if (!measure) return;
   if (['ArrowLeft','ArrowRight','ArrowUp','ArrowDown'].includes(e.key)) {
     e.preventDefault();
