@@ -26,7 +26,7 @@ const server = http.createServer((req, res) => {
 });
 (async () => {
     await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
-    const browser = await chromium.launch({executablePath: 'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe', headless: true});
+    const browser = await chromium.launch({executablePath: process.env.CHROMIUM_PATH || 'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe', headless: true});
     try {
         for (const width of [1000, 390]) {
             const page = await browser.newPage({viewport: {width, height: 900}}), errors = [], external = [];
@@ -45,7 +45,7 @@ const server = http.createServer((req, res) => {
                 const h = entorno(); window.__h = h; window.haikuSupabase = h.db;
                 const stay = h.tablas.reserva_estadias[0]; stay.fecha_ingreso = '2026-10-14'; stay.fecha_salida = '2026-10-15';
                 const raw = resultadoAgustinRuntime(window.HAIKU_LIBRO_SEMANTICA, hojaAgustinFocalizado());
-                if (raw.pagos[0].titular !== 'El viajero ha pagado' || raw.reservas[0].pagos.length ||
+                if (raw.pagos[0].titular !== null || raw.reservas[0].pagos.length ||
                     raw.reservas[0].pagos_sin_asociacion[0] !== raw.pagos[0]) throw Error('El fixture perdió la asociación real del aviso sin nombre.');
                 window.__raw = raw; window.__original = JSON.stringify(raw);
                 window.HAIKU_LIBRO_RESERVA_V1 = {...window.HAIKU_LIBRO_RESERVA_V1, listo: async () => {}, listarHojas: () => ['Oct26'],
@@ -65,6 +65,7 @@ const server = http.createServer((req, res) => {
             assert.match(await revisar.locator(':scope > summary').innerText(), /Pagos para revisar/);
             await revisar.locator(':scope > summary').click();
             const tarjeta = revisar.locator('article').filter({hasText: 'Agustin Rampa Spinelli'});
+            await tarjeta.locator('.haku-pago-revisar > summary').click();
             const diagnostico = await page.evaluate(() => {
                 const item = window.__plan.items.find(i => i.pagoLibro), x = window.__comparacion.pagosDetalle.find(x => x.pago === item.pagoLibro);
                 return {categoria: item.categoria, medio: item.payload.argumentos.p_medio_pago, motivos: item.motivos,
@@ -86,15 +87,16 @@ const server = http.createServer((req, res) => {
             assert.equal(diagnostico.tipo_estadia_libro, null); assert.equal(diagnostico.tipo_estadia_destino, 'alojamiento');
             assert.equal(diagnostico.aprobable, false); assert.equal(diagnostico.seleccionado, false);
             assert.equal(diagnostico.evidencia, 'airbnb_prepaid_card');
-            assert.equal(diagnostico.titular_pago, 'El viajero ha pagado');
+            assert.equal(diagnostico.titular_pago, null);
             assert.equal(diagnostico.texto_original, require('./fixtures/libro-airbnb-agustin-runtime.cjs').PAGO_AGUSTIN_RUNTIME.texto_original);
             assert.deepEqual(diagnostico.origen, {hoja: 'Oct26', celda: 'BC41:BF41'});
             assert.equal(diagnostico.asociadoAutomaticamente, false);
             assert.equal(diagnostico.pendienteAsociacion, true);
             assert.equal(diagnostico.resolucionManualDisponible, true);
-            assert.match(await tarjeta.evaluate(el => el.outerHTML), /Aprobación manual/);
-            assert.match(await tarjeta.innerText(), /CAB 4[\s\S]*165\.598[\s\S]*14\/10\/26[\s\S]*Airbnb Prepaid Card/);
-            await tarjeta.getByRole('button', {name: 'Aprobación manual', exact: true}).click();
+            const abrirRevision = tarjeta.getByRole('button', {name: 'Aprobación manual', exact: true});
+            await abrirRevision.waitFor({state: 'visible'});
+            assert.match(await tarjeta.innerText(), /CAB 4[\s\S]*165\.598[\s\S]*14\/10\/26[\s\S]*Prepago Airbnb/);
+            await abrirRevision.click();
             const panel = tarjeta.locator('.haiku-incorporacion-manual-pago-panel:not([hidden])');
             assert.match(await panel.innerText(), /Completar confirmación Airbnb/);
             assert.equal(await panel.getByLabel('Fecha real del pago *', {exact: true}).inputValue(), '');
@@ -111,7 +113,7 @@ const server = http.createServer((req, res) => {
                 await tarjeta.screenshot({path: path.join(process.env.HAKU_AIRBNB_SCREENSHOT_DIR, `agustin-focalizado-${width}.png`)});
             }
             await panel.getByLabel('Fecha real del pago *', {exact: true}).fill('2026-10-12');
-            await panel.getByLabel('He recibido la confirmación de pago de Airbnb', {exact: true}).check();
+            await panel.getByRole('checkbox', {name: 'El comprobante de Airbnb confirma el abono de $165.598 CLP', exact: true}).check();
             await panel.getByRole('button', {name: 'Completar confirmación Airbnb', exact: true}).click();
             await page.waitForFunction(() => window.__plan.items.find(i => i.pagoLibro)?.categoria === 'pagos');
             assert.deepEqual(await page.evaluate(() => {

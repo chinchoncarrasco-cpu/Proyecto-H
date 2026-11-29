@@ -172,7 +172,9 @@ const server = http.createServer((request,response) => {
             await page.locator('.haiku-incorporacion-seccion--dudosos > summary').click();
             await page.locator('.haiku-incorporacion-seccion--dudosos').evaluate(e=>e.querySelectorAll('.haku-pago-revisar').forEach(p=>p.open=true));
             assert.equal(await page.getByRole('button',{name:'Aprobación manual',exact:true}).count(),0);
-            assert.equal(await page.getByRole('button',{name:'Aprobar este pago',exact:true}).count(),1,'flujo normal con fecha');
+            const aprobarPago = page.getByRole('button',{name:'Aprobar este pago',exact:true});
+            await aprobarPago.waitFor({state:'visible'});
+            assert.equal(await aprobarPago.count(),1,'flujo normal con fecha (' + medio + ')');
             await noWrites();
         }
         assert.deepEqual(errors,[]);assert.deepEqual(external,[]);assert.deepEqual(missing,[]);

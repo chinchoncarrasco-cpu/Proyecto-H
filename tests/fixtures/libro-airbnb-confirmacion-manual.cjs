@@ -17,7 +17,7 @@ const ACCION = {tipo:'confirmacion_airbnb',fecha:'2026-10-12',confirmacionRecibi
 function entorno({reservaId=id(1),estadiaId=id(2),pagoExtra={},reservaExtra={}}={}) {
     const root = globalThis, Q = root.HAIKU_LIBRO_CONSULTAS;
     let generacion=1,version='a'.repeat(64),usuario=id(90);
-    const permisos = new Set(['pagos.registrar','reservas.editar','pagos.verificar']);
+    const permisos = new Set(['pagos.registrar','reservas.editar','pagos.verificar','pagos.ver']);
     root.HAIKU_LIBRO_RESERVA_V1={estado:()=>({generacion,version,cargado:true,nombre:'Libro.xlsx'})};
     root.haikuTienePermiso = permiso => permisos.has(permiso);
     const p={titular:'Agustin Rampa Spinelli',cabana:4,monto:165598,moneda:'CLP',medio_pago:'airbnb_prepaid_card',
@@ -31,7 +31,8 @@ function entorno({reservaId=id(1),estadiaId=id(2),pagoExtra={},reservaExtra={}}=
     const estancia={id:estadiaId,reserva_id:reservaId,fecha_ingreso:r.fecha_checkin,fecha_salida:r.fecha_checkout,
         tipo_estadia:r.tipo_estadia,estado_estadia:'confirmada',adultos:2,ninos:0,mascotas:0,cabanas:{numero:4},
         reservas:{id:reservaId,titular_nombre:r.titular,titular_numero_documento:r.rut_documento,estado_reserva:'confirmada'}};
-    const tablas={reserva_estadias:[estancia],pagos:[],servicios:[],vista_estado_cargos:[],pago_aplicaciones:[]};
+    const tablas={reserva_estadias:[estancia],pagos:[],servicios:[],vista_estado_cargos:[],pago_aplicaciones:[],
+        vista_saldos_alojamiento_reserva:[{reserva_id:reservaId,total_alojamiento:p.monto,pagado_alojamiento:0,saldo_alojamiento:p.monto}]};
     const llamadas=[],opciones={},operaciones=new Map();
     const db={auth:{getSession:async()=>({data:{session:{user:{id:usuario}}}})},from(tabla){
         let filtros=[];
