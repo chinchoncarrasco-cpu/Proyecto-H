@@ -1,11 +1,44 @@
-#seccion-mapa .haiku-mapa-viewport {
+#seccion-mapa [hidden] {
+    display: none !important;
+}
+#seccion-mapa .haiku-mapas-selector {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    margin-bottom: 7px;
+}
+#seccion-mapa .haiku-mapas-selector button {
+    padding: 5px 12px;
+    min-height: 34px;
+    border: 1px solid var(--cereza-linea, #d4c7cc);
+    border-radius: 7px;
+    background: var(--cereza-cabecera, transparent);
+    color: var(--cereza-texto, inherit);
+    font: inherit;
+    font-size: 13px;
+    font-weight: 650;
+    cursor: pointer;
+}
+#seccion-mapa .haiku-mapas-selector button:hover {
+    border-color: var(--cereza-primario, #873957);
+}
+#seccion-mapa .haiku-mapas-selector button[aria-pressed="true"] {
+    border-color: var(--cereza-primario, #873957);
+    background: var(--cereza-primario, #873957);
+    color: var(--cereza-sobre-primario, #fff);
+}
+#seccion-mapa .haiku-mapas-selector button:focus-visible {
+    outline: 2px solid var(--cereza-primario, #873957);
+    outline-offset: 2px;
+}
+#seccion-mapa .haiku-mapa-viewport, #haiku-mapas-cajon {
     width: 100%;
     min-width: 0;
 }
 #seccion-mapa iframe {
     display: block;
     width: 100%;
-    height: max(420px, calc(100dvh - 140px));
+    height: max(420px, calc(100dvh - 181px));
     border: 1px solid var(--haiku-border, #d4c7cc);
     border-radius: 11px;
     background: var(--haiku-surface, transparent);
@@ -19,7 +52,7 @@
 }
 @media (max-width: 740px) {
     #seccion-mapa iframe {
-        height: max(425px, calc(100dvh - 179px));
+        height: max(425px, calc(100dvh - 220px));
         border-radius: 8px;
     }
 }
