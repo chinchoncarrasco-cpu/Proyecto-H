@@ -930,7 +930,7 @@ function addPlaceContact(host,place) {
   } else {
     phone.textContent='Por confirmar';
   }
-  contact.append(create('dt','','Horario'),hours,create('dt','','Teléfono'),phone);
+  contact.append(create('dt','','Teléfono'),phone,create('dt','','Horario'),hours);
   host.append(contact);
 }
 

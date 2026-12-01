@@ -4,13 +4,14 @@
 const cajonGuide = {
   "profiles": {
     "la-obra-arrebol": {
+      "description": "Pizzas de masa madre y empanadas.",
       "tags": "pizzeria pizza masa madre cafe cafeteria empanadas",
       "phone": "+56 9 4223 4130",
       "hours": [
         "Mar 18:00–22:00",
         "Mié–jue 13:00–22:00",
         "Vie 13:00–23:00",
-        "Fin de semana: consultar con el local"
+        "Sáb–dom: consultar"
       ],
       "contactSource": "https://www.waze.com/es/live-map/directions/arrebol-camino-al-volcan-164-san-jose-de-maipo?to=place.w.189728184.1897347377.15202895",
       "photo": {

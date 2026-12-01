@@ -89,7 +89,9 @@ async function run(browser, {width, height, dark, phone}) {
         assert(await preview.evaluate(card => {
             const bounds = card.getBoundingClientRect();
             const actions = card.querySelector(".detail-actions").getBoundingClientRect();
-            return actions.bottom < bounds.bottom && actions.right < bounds.right;
+            const info = card.querySelector(".place-preview-body").getBoundingClientRect();
+            const phone = card.querySelector('a[href^="tel:"]').getBoundingClientRect();
+            return actions.bottom < bounds.bottom && actions.right < bounds.right && phone.bottom <= info.bottom;
         }));
         await preview.getByRole("button",{name:"Copiar para WhatsApp"}).click();
         await map.getByRole("status").filter({hasText:"Copiado para WhatsApp"}).waitFor({state:"visible"});
