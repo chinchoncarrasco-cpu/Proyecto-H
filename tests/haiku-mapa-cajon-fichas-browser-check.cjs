@@ -15,6 +15,8 @@ const types = {
     ".woff2": "font/woff2", ".png": "image/png", ".jpg": "image/jpeg",
 };
 const location = {latitude:-33.6974,longitude:-70.3348,accuracy:25};
+const withinView = ([x, y, width, height], [px, py]) =>
+    px >= x && px <= x + width && py >= y && py <= y + height;
 
 async function run(browser, {width, height, dark, phone}) {
     const context = await browser.newContext({
@@ -77,6 +79,55 @@ async function run(browser, {width, height, dark, phone}) {
         const dialog = map.locator("#map-action-dialog");
         await map.locator(dark?'html[data-theme="dark"]':'html[data-theme="light"]').waitFor();
         assert(!String(await iframe.getAttribute("sandbox")).includes("allow-same-origin"));
+
+        const scope = map.locator("#scope-title");
+        const getView = () => canvas.locator("#geography").evaluate(svg => new Promise(resolve => {
+            requestAnimationFrame(() => {
+                const {x, y, width, height} = svg.viewBox.baseVal;
+                resolve([x, y, width, height]);
+            });
+        }));
+        await map.locator("#geography[viewBox]").waitFor();
+        assert.equal(await locality.inputValue(), "el-melocoton");
+        assert.equal(await scope.innerText(), "El Melocotón");
+        const initial = await getView();
+        assert(Math.abs(initial[0] + initial[2] / 2 - 528.3675) < 0.02);
+        assert(Math.abs(initial[1] + initial[3] / 2 - 685.786) < 0.02);
+        assert(initial[3] < 15);
+        assert(withinView(initial, [528.16, 682.76]), "Estación ferroviaria en el encuadre inicial");
+        assert(withinView(initial, [528.39, 683.81]), "Haiku en el encuadre inicial");
+        await canvas.locator("#plus").click();
+        assert((await getView())[3] < initial[3]);
+        await canvas.locator("#fit").click();
+        assert.deepEqual(await getView(), initial);
+        assert.equal(await results.getByRole("button",{name:/Santuario Cascada de las Ánimas/}).count(), 0);
+
+        await map.locator("#sectors").getByRole("button",{name:"San Alfonso",exact:true}).click();
+        assert.equal(await locality.inputValue(), "san-alfonso");
+        assert.equal(await scope.innerText(), "San Alfonso");
+        const alfonso = await getView();
+        assert(!withinView(alfonso, [528.16, 682.76]));
+        await results.getByRole("button",{name:/Santuario Cascada de las Ánimas/}).click();
+        const destination = await details.getByRole("link",{name:"Abrir en Google Maps"}).getAttribute("href");
+        assert.equal(new URL(destination).searchParams.get("query"), "-33.731262,-70.315112");
+        await results.getByRole("button",{name:/Centro de Ecoturismo Cascada de las Ánimas/}).click();
+        const arrival = await details.getByRole("link",{name:"Abrir en Google Maps"}).getAttribute("href");
+        assert.equal(new URL(arrival).searchParams.get("query"), "-33.731262,-70.315112");
+        await locality.selectOption("el-melocoton");
+        assert.deepEqual(await getView(), initial);
+        await search.fill("Museo Ferrocarril a El Volcán");
+        await results.getByRole("button",{name:/Estación El Melocotón/}).waitFor();
+        assert.equal(await results.getByRole("button",{name:/^Museo Ferrocarril/}).count(), 0);
+        await search.clear();
+
+        if (dark === phone) {
+            const mapTowns = await map.locator("#atlas-data").evaluate(script => JSON.parse(script.textContent).towns);
+            for (const town of mapTowns) {
+                await locality.selectOption(town.id);
+                assert.equal(await scope.innerText(), town.name);
+                assert(withinView(await getView(), town.xy), "Encuadre fuera de " + town.name);
+            }
+        }
 
         await locality.selectOption("la-obra");
         const pin = canvas.locator(".place-pin[data-place='la-obra-arrebol']");
@@ -170,7 +221,7 @@ async function run(browser, {width, height, dark, phone}) {
         await details.getByRole("link",{name:/CC BY-SA 4.0/}).waitFor({state:"visible"});
 
         await search.fill("");
-        await locality.selectOption("inicio");
+        await locality.selectOption("");
         await map.locator("#filters button[data-cat='sendero']").click();
         assert.equal(await map.locator("#results-title").innerText(),"Senderos del Cajón");
         await results.getByRole("button",{name:/Mirador Natural de Cóndores.*Cerrado/}).click();
@@ -195,7 +246,7 @@ async function run(browser, {width, height, dark, phone}) {
             await sources.waitFor({state:"hidden"});
         }
         assert.deepEqual(errors,[]);
-        console.log(width + " px",dark?"oscuro":"claro","fichas, portapapeles, ubicación, búsqueda y 17 senderos OK");
+        console.log(width + " px",dark?"oscuro":"claro","inicio, localidades, fichas, búsqueda y 17 senderos OK");
     } finally {
         await context.close();
     }
