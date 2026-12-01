@@ -93,7 +93,7 @@
         cajonFrame.setAttribute("sandbox", "allow-scripts allow-popups allow-popups-to-escape-sandbox");
         cajonFrame.referrerPolicy = "no-referrer";
         cajonFrame.addEventListener("load", postCajonTheme);
-        cajonFrame.src = "assets/mapa/cajon-del-maipo.html?v=2&embed=haku#theme=" + theme();
+        cajonFrame.src = "assets/mapa/cajon-del-maipo.html?v=3&embed=haku#theme=" + theme();
         cajonUser = identity();
         cajonPanel.append(cajonFrame);
     }
@@ -102,6 +102,44 @@
         cajonFrame?.remove();
         cajonFrame = null;
         cajonUser = null;
+    }
+
+    function cajonIsOpen(source) {
+        return source === cajonFrame && activeMap === "cajon" && sectionIsOpen()
+            && allowed() && !isPrivate() && cajonUser === identity();
+    }
+
+    async function cajonDeviceAction(source, message) {
+        if (!Number.isSafeInteger(message.id) || message.id < 1) return;
+        const reply = (ok, coords) => {
+            if (cajonIsOpen(source))source.contentWindow.postMessage({
+                channel:cajonChannel,type:"device-result",id:message.id,ok,coords,
+            },"*");
+        };
+        if (navigator.userActivation?.isActive === false) {
+            reply(false);
+            return;
+        }
+        if (message.type === "copy") {
+            const text = message.text;
+            if (typeof text !== "string" || text.length > 1800 || !text.trim()) {
+                reply(false);
+                return;
+            }
+            try {
+                await navigator.clipboard.writeText(text);
+                reply(true);
+            } catch {
+                reply(false);
+            }
+        } else if (!navigator.geolocation) {
+            reply(false);
+        } else {
+            navigator.geolocation.getCurrentPosition(
+                ({coords}) => reply(true,[coords.longitude,coords.latitude]),
+                () => reply(false),{timeout:10000,maximumAge:30000}
+            );
+        }
     }
 
     function showMap(name) {
@@ -215,9 +253,9 @@
     window.addEventListener("message", async event => {
         const msg = event.data, source = frame;
         if (cajonFrame && event.source === cajonFrame.contentWindow && event.origin === "null") {
-            if (msg?.channel === cajonChannel && msg.type === "focus-lost" && activeMap === "cajon"
-                && sectionIsOpen() && allowed() && !isPrivate() && cajonUser === identity()) {
-                window.HAIKU_PRIVACIDAD?.verificarFocoMapa?.();
+            if (msg?.channel === cajonChannel && cajonIsOpen(cajonFrame)) {
+                if (msg.type === "focus-lost") window.HAIKU_PRIVACIDAD?.verificarFocoMapa?.();
+                else if (msg.type === "copy" || msg.type === "location") void cajonDeviceAction(cajonFrame,msg);
             }
             return;
         }
