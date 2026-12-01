@@ -5,7 +5,7 @@ const {createFixtureClient,contextFixtureData}=require('./fixtures/cabin-context
 const root=path.resolve(__dirname,'..'),source=p=>fs.readFileSync(path.join(root,p),'utf8');
 const section=parseHTML(source('index.html')).document.querySelector('#seccion-cabanas').outerHTML;
 const modules=['cabin-context-v1.js','cabin-context-ui-v1.js','checkout-workflow-v2.js','checkout-core-v1.js','checkout-ui-v2.js','cabanas-espacios-v1.js'];
-const html=`<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/css/sites-cabanas-v1.css"><link rel="stylesheet" href="/css/checkout-recorrido-v2.css"><style>body{margin:0;background:#f4f7f5}html[data-haiku-tema=oscuro] body{background:#0f1915}.co-dialog{font-family:Inter,Arial,sans-serif}#seccion-cabanas{box-sizing:border-box}#cabinsOperation,#cabinsSummary,#cabinsFilters,#cabinsDetail{display:none!important}</style></head><body>${section}${modules.map(name=>`<script src="/js/${name}"></script>`).join('')}</body></html>`;
+const html=`<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/css/haiku-paleta-v1.css"><link rel="stylesheet" href="/css/sites-cabanas-v1.css"><link rel="stylesheet" href="/css/checkout-recorrido-v2.css"><style>body{margin:0;background:#f4f7f5}html[data-haiku-tema=oscuro] body{background:#0f1915}.co-dialog{font-family:Inter,Arial,sans-serif}#seccion-cabanas{box-sizing:border-box}#cabinsOperation,#cabinsSummary,#cabinsFilters,#cabinsDetail{display:none!important}</style></head><body>${section}${modules.map(name=>`<script src="/js/${name}"></script>`).join('')}</body></html>`;
 (async()=>{const browser=await chromium.launch({headless:true,executablePath:process.env.HAIKU_BROWSER_PATH||undefined});
  try{for(const width of [1440,390])for(const theme of ['claro','oscuro']){
   const page=await browser.newPage({viewport:{width,height:1000}}),errors=[];page.on('pageerror',e=>errors.push(e.message));
@@ -73,8 +73,13 @@ const html=`<!doctype html><html lang="es"><head><meta charset="utf-8"><meta nam
   if(width>1100){assert.ok(layout.width>1000);assert.ok(layout.sidebar.x>=layout.route.right+19,'Panel lateral a la derecha del recorrido');assert.ok(layout.sidebar.right-layout.route.x>layout.width-2,'Las dos columnas aprovechan el ancho');}
   else{assert.ok(layout.sidebar.y>=layout.route.bottom,'Paneles debajo en móvil');assert.ok(Math.abs(layout.route.width-layout.width)<2);}
   // Natural-width checks; inventory and notes fold independently.
-  const checkBox=await detail.locator('[data-co-point=bano_secador]').evaluate(n=>({w:n.getBoundingClientRect().width,h:n.closest('label').getBoundingClientRect().height,label:n.closest('label').getBoundingClientRect().width}));
-  assert.equal(checkBox.w,16);assert.equal(checkBox.h,width>1100?30:26);assert.ok(checkBox.label<100);
+  const dryer=detail.locator('[data-co-point=bano_secador]');
+  const checkBox=await dryer.evaluate(n=>({w:n.getBoundingClientRect().width,h:n.closest('label').getBoundingClientRect().height,label:n.closest('label').getBoundingClientRect().width,border:getComputedStyle(n).borderTopColor}));
+  assert.equal(checkBox.w,14);assert.equal(checkBox.h,width>1100?30:26);assert.ok(checkBox.label<100);
+  assert.equal(checkBox.border,theme==='oscuro'?'rgb(240, 173, 191)':'rgb(120, 38, 63)');
+  await dryer.press('Space');assert.equal(await dryer.isChecked(),true);
+  assert.ok(await dryer.evaluate(n=>parseFloat(getComputedStyle(n,'::before').borderBottomWidth)>0),'El tick se dibuja al marcar');
+  await dryer.press('Space');assert.equal(await dryer.isChecked(),false);
   assert.equal(await detail.locator('.co-inventory[open]').count(),0);
   await detail.locator('.co-inventory>summary').click();
   const wineCheck=detail.locator('[data-co-inventory-check=copas_vino]'),countWrites=()=>page.evaluate(()=>window.__calls.filter(c=>c.p?.p_campo==='conteo').length),writesBeforeCount=await countWrites();
@@ -94,6 +99,11 @@ const html=`<!doctype html><html lang="es"><head><meta charset="utf-8"><meta nam
   await detail.locator('[data-co-count=copas_flauta]').click();modal=page.locator('dialog.co-dialog');await modal.locator('[data-found="2"]').click();await modal.getByRole('button',{name:'Listo',exact:true}).click();await modal.waitFor({state:'detached'});
   for(const input of await detail.locator('[data-co-point]').all())await input.check();
   for(const input of await detail.locator('[data-co-inventory-check]').all()){if(await input.isChecked())continue;await input.click();modal=page.locator('dialog.co-dialog');await modal.locator('[data-found="3"]').click();await modal.getByRole('button',{name:'Listo',exact:true}).click();await modal.waitFor({state:'detached'});}
+  await detail.locator('[data-co-progress]').filter({hasText:'4/4 sectores revisados'}).waitFor();
+  assert.equal(await detail.locator('[data-co-sector-status]').filter({hasText:/^✓ Revisado/}).count(),4);
+  await dryer.uncheck();
+  await detail.locator('[data-co-sector=bano] [data-co-sector-status]').filter({hasText:'5/6'}).waitFor();
+  await dryer.check();
   await detail.locator('[data-co-progress]').filter({hasText:'4/4 sectores revisados'}).waitFor();
   assert.equal(await detail.locator('[data-co-count=copas_flauta]').textContent(),'2/3','Marcar revisado no borra una diferencia registrada');
   await detail.locator('[data-co-copy]').click();assert.match(await page.evaluate(()=>window.__clipboard),/Cocina: Falta 1 copa flauta[.]\n  Nota manual conservada[.]/);

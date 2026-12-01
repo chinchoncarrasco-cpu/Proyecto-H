@@ -199,7 +199,7 @@
       detail.querySelector('[data-co-loan-count]').textContent=loans.length?'Préstamos · '+s.returned+'/'+s.total:'Sin préstamos detectados';
       for(const sector of detail.querySelectorAll('[data-co-sector]')){
         const id=sector.dataset.coSector,progress=V.sectorProgress(r,id),status=sector.querySelector('[data-co-sector-status]');
-        status.textContent=progress.legacy?'Revisado anteriormente':progress.complete?'Revisado'+(progress.missing?' · '+progress.missing+(progress.missing===1?' faltante':' faltantes'):''):progress.checked+'/'+progress.total;
+        status.textContent=progress.legacy?'✓ Revisado anteriormente':progress.complete?'✓ Revisado'+(progress.missing?' · '+progress.missing+(progress.missing===1?' faltante':' faltantes'):''):progress.checked+'/'+progress.total;
         status.classList.toggle('co-amber',progress.missing>0);sector.classList.toggle('is-reviewed',progress.complete);
         if(!sector.dataset.initialized){sector.open=!progress.complete;sector.dataset.initialized='true';}
         for(const input of sector.querySelectorAll('[data-co-point]')){input.checked=r.chequeados.includes(input.dataset.coPoint);input.disabled=!editable||r.revision_estado==='revisada';}
