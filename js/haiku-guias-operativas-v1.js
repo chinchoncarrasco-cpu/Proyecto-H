@@ -69,16 +69,24 @@
             ['RUT',rutManager,virtual?'':rutBooking]
         ],'',[[1,virtual?'cuadrar-acp':'cuadrar-acb'],['RUT','rut'],['Tipo de documento',virtual?'acp':'acb']]),verificarManager
     ];}
+    const abrirPagoBove=paso('Abrir el pago del BOVE',['Genera el BOVE. En Detalles de pago, selecciona Cancelar Varios.',
+        'Haz doble clic en el E-Bove y cierra esa ventana. En la ventana que queda, pulsa Ingresar.'],
+        [],'',[[0,'cancelar-varios'],[1,'ingresar-bove']]);
     function checkin(tipo){return [
-        paso('Abrir el pago del BOVE',['Genera el BOVE. En Detalles de pago, selecciona Cancelar Varios.',
-            'Haz doble clic en el E-Bove y cierra esa ventana. En la ventana que queda, pulsa Ingresar.'],
-            [],'',[[0,'cancelar-varios'],[1,'ingresar-bove']]),
+        abrirPagoBove,
         paso('Registrar el saldo con '+tipo,['Completa el documento con los datos del cobro.','Cuadra D=H y pulsa OK.'],[
             ['Tipo de documento',tipo==='débito'?'RECO':'TCR'],['N.º de documento',numeroTarjeta],['Haiku','1'],
             ['Glosa','Detalle de la reserva: CAB + noches + fecha de check-in']
         ],ejemploNumero,[[1,tipo==='débito'?'cuadrar-reco':'cuadrar-tcr'],
             ['Glosa',tipo==='débito'?'glosa-reco':'glosa-tcr'],['Tipo de documento',tipo==='débito'?'reco':'tcr']]),verificarManager
     ];}
+    const saldoEfectivo=[
+        abrirPagoBove,
+        paso('Registrar el saldo en efectivo',[
+            'Selecciona el tipo de documento indicado y registra el importe del segundo pago recibido en efectivo.',
+            'Comprueba que el pago cuadre y pulsa OK.'
+        ],[['Tipo de documento','EFE8']]),verificarManager
+    ];
     const boletaCaja=paso('Retirar la boleta de caja',[
         'En la barra superior de Manager, abre Menú de Ventas → Impresiones en Caja.',
         'Busca el folio y verifica en Detalle de Pago que figure pagado.',
@@ -246,10 +254,11 @@
         'manager-virtual':{grupo:'manager',nombre:'Cargo virtual',resumen:'TCR + AC+P',pasos:booking(true)},
         'manager-checkin-credito':{grupo:'manager',nombre:'Saldo al check-in · crédito',resumen:'Segundo 50% · BOVE + TCR',pasos:checkin('crédito')},
         'manager-checkin-debito':{grupo:'manager',nombre:'Saldo al check-in · débito',resumen:'Segundo 50% · BOVE + RECO',pasos:checkin('débito')},
+        'manager-checkin-efectivo':{grupo:'manager',nombre:'Saldo al check-in · efectivo',resumen:'Segundo pago · BOVE + EFE8',pasos:saldoEfectivo},
         'manager-futuro':{grupo:'manager',nombre:'Pago directo para reserva futura',resumen:'Crédito o débito · TXC + AC+P',pasos:webpay(null,true)},
-        'manager-efectivo':{grupo:'manager',nombre:'Alojamiento en efectivo',resumen:'Regla por aclarar entre manuales',pasos:[paso('Aclarar el ingreso en efectivo',[
-            'Consulta con administración cuál regla de efectivo corresponde aplicar.',
-            'La referencia EFE8 aparece en el manual, pero no se detalla un asiento para alojamiento en efectivo.'
+        'manager-efectivo':{grupo:'manager',nombre:'Otros pagos de alojamiento en efectivo',resumen:'Consultar con administración',pasos:[paso('Aclarar el ingreso en efectivo',[
+            'Para el segundo pago de una reserva, abre Saldo al check-in · efectivo en las opciones.',
+            'Para otros ingresos de alojamiento en efectivo, confirma con administración qué regla corresponde aplicar.'
         ],[],conflictoEfectivo)]},
         'reserva-completa':{grupo:'reservas',nombre:'Procesar una reserva completa',resumen:'Del correo inicial a la confirmación',pasos:[]},
         'reserva-libro':{grupo:'reservas',nombre:'Registrar datos en el Libro',resumen:'Huésped, estadía, solicitudes y color',pasos:[correoInicial,libro]},
@@ -299,63 +308,63 @@
         'm3-70':[759,556],
         'm3-71':[759,558],
     };
-    function recorte(id,titulo,ancho,alto,foto){
+    function recorte(id,titulo,ancho,alto,foto,x,y){
         const [anchoFoto,altoFoto]=tamanosFotosManager[foto];
         return {clave:'recortes/'+id,titulo,alt:titulo,ancho,alto,
-            completa:{clave:'fotos/'+foto,alt:'Captura completa · '+titulo,ancho:anchoFoto,alto:altoFoto}};
+            completa:{clave:'fotos/'+foto,alt:'Captura completa · '+titulo,ancho:anchoFoto,alto:altoFoto,area:[x,y,ancho,alto]}};
     }
     const recortesManager={
-        'ingresar':recorte('ingresar','Botón Ingresar',69,24,'m1-30'),
-        'glosa-transferencia':recorte('glosa-transferencia','Glosa de transferencia',480,26,'m1-30'),
-        'glosa-webpay':recorte('glosa-webpay','Glosa de WebPay',480,26,'m1-38'),
-        'glosa-cabecera':recorte('glosa-cabecera','Campo Glosa del comprobante · ejemplo WebPay',480,26,'m1-38'),
-        'glosa-documento':recorte('glosa-documento','Glosa del documento TXC',472,27,'m1-39'),
-        'tipo-i':recorte('tipo-i','Comprobante tipo I',243,27,'m1-30'),
-        'tipo-t':recorte('tipo-t','Comprobante tipo T',243,27,'m1-38'),
-        'filtro-i':recorte('filtro-i','Filtro de comprobantes tipo I',228,32,'m1-27'),
-        'are':recorte('are','Tipo de documento ARE',232,26,'m1-31'),
-        'abb':recorte('abb','Tipo de documento ABB$',232,26,'m1-32'),
-        'txc':recorte('txc','Tipo de documento TXC',232,26,'m1-39'),
-        'tcr':recorte('tcr','Tipo de documento TCR',232,26,'m1-42'),
-        'reco':recorte('reco','Tipo de documento RECO',232,26,'m1-35'),
-        'acb':recorte('acb','Tipo de documento AC+B',232,26,'m1-41'),
-        'acp':recorte('acp','Tipo de documento AC+P',232,26,'m1-45'),
-        'cancelar-varios':recorte('cancelar-varios','Cancelar varios en el BOVE',216,30,'m1-15'),
-        'detalle-pago':recorte('detalle-pago','Botón Detalle de Pago',264,31,'m3-02'),
-        'rut':recorte('rut','Campo RUT del cliente',196,28,'m1-17'),
-        'ruta-comprobantes':recorte('ruta-comprobantes','Finanzas → Comprobantes',390,28,'m1-03'),
-        'ruta-caja':recorte('ruta-caja','Menú de Ventas → Impresiones en Caja',161,30,'m3-01'),
-        'ingresar-t':recorte('ingresar-t','Botón Ingresar en comprobante T',69,24,'m1-38'),
-        'ingresar-bove':recorte('ingresar-bove','Botón Ingresar en Detalles de pago',68,26,'m1-15'),
-        'lista-comprobantes':recorte('lista-comprobantes','Lista de comprobantes de la fecha',264,29,'m1-29'),
-        'otro-are':recorte('otro-are','Botón Otro en el abono ARE',65,28,'m1-31'),
-        'otro-tcr':recorte('otro-tcr','Botón Otro en el cobro TCR',65,28,'m1-42'),
-        'cuadrar-abb':recorte('cuadrar-abb','Botón Cuadrar en ABB$',89,27,'m1-32'),
-        'cuadrar-acp':recorte('cuadrar-acp','Botón Cuadrar en AC+P',89,27,'m1-45'),
-        'cuadrar-acb':recorte('cuadrar-acb','Botón Cuadrar en AC+B',89,27,'m1-41'),
-        'cuadrar-reco':recorte('cuadrar-reco','Botón Cuadrar en RECO',89,27,'m1-35'),
-        'cuadrar-tcr':recorte('cuadrar-tcr','Botón Cuadrar en TCR',89,27,'m1-42'),
-        'glosa-are':recorte('glosa-are','Glosa del abono ARE',472,27,'m1-31'),
-        'glosa-tcr':recorte('glosa-tcr','Glosa del cobro TCR',472,27,'m1-42'),
-        'glosa-reco':recorte('glosa-reco','Glosa del saldo RECO',472,27,'m1-35'),
-        'boleta-ruta':recorte('boleta-ruta','Manager → Ventas → Boleta de Venta',203,21,'m3-60'),
-        'boleta-folio':recorte('boleta-folio','Campo BOV N.º de la boleta',174,24,'m3-61'),
-        'boleta-tipo-venta':recorte('boleta-tipo-venta','Tipo Venta · VENTA CABAÑA',196,25,'m3-61'),
-        'boleta-cliente':recorte('boleta-cliente','Campo Cliente para ingresar el RUT',173,24,'m3-62'),
-        'boleta-cliente-nuevo':recorte('boleta-cliente-nuevo','Ventana Cliente nuevo',199,28,'m3-62'),
-        'boleta-forma-pago':recorte('boleta-forma-pago','Campo Forma de Pago de la boleta',276,25,'m3-63'),
-        'boleta-glosa-pago':recorte('boleta-glosa-pago','Campo Glosa Pago de la boleta',275,25,'m3-63'),
-        'boleta-codigo':recorte('boleta-codigo','Código en Detalle de Boleta de Venta',220,25,'m3-64'),
-        'boleta-imprimir':recorte('boleta-imprimir','Imprimir en Detalle de Boleta de Venta',73,23,'m3-64'),
-        'boleta-detalles-pago':recorte('boleta-detalles-pago','Detalles de pago en Boleta de Venta',104,25,'m3-65'),
-        'boleta-cancelar-varios':recorte('boleta-cancelar-varios','Cancelar varios en Detalle de pagos',112,26,'m3-65'),
-        'boleta-seleccion':recorte('boleta-seleccion','Documento E-BOV en la lista de Cancelar varios',102,36,'m3-66'),
-        'airbnb-total-cloudbeds':recorte('airbnb-total-cloudbeds','Total general en la ficha de Cloudbeds',128,37,'m3-67'),
-        'airbnb-ruta-abonos':recorte('airbnb-ruta-abonos','Santander · Saldos y movimientos',194,28,'m3-68'),
-        'airbnb-comprobante-p':recorte('airbnb-comprobante-p','Comprobante de medios de pago tipo P',242,25,'m3-69'),
-        'airbnb-cuadre':recorte('airbnb-cuadre','Totales Debe y Haber del comprobante P',231,28,'m3-69'),
-        'airbnb-are':recorte('airbnb-are','Tipo documento ARE del abono de Airbnb',410,25,'m3-70'),
-        'airbnb-anp':recorte('airbnb-anp','Tipo documento ANP de la diferencia de Airbnb',417,25,'m3-71'),
+        'ingresar':recorte('ingresar','Botón Ingresar',69,24,'m1-30',25,29),
+        'glosa-transferencia':recorte('glosa-transferencia','Glosa de transferencia',480,26,'m1-30',7,104),
+        'glosa-webpay':recorte('glosa-webpay','Glosa de WebPay',480,26,'m1-38',7,104),
+        'glosa-cabecera':recorte('glosa-cabecera','Campo Glosa del comprobante · ejemplo WebPay',480,26,'m1-38',7,104),
+        'glosa-documento':recorte('glosa-documento','Glosa del documento TXC',472,27,'m1-39',0,320),
+        'tipo-i':recorte('tipo-i','Comprobante tipo I',243,27,'m1-30',498,58),
+        'tipo-t':recorte('tipo-t','Comprobante tipo T',243,27,'m1-38',498,59),
+        'filtro-i':recorte('filtro-i','Filtro de comprobantes tipo I',228,32,'m1-27',29,92),
+        'are':recorte('are','Tipo de documento ARE',232,26,'m1-31',0,56),
+        'abb':recorte('abb','Tipo de documento ABB$',232,26,'m1-32',0,56),
+        'txc':recorte('txc','Tipo de documento TXC',232,26,'m1-39',0,56),
+        'tcr':recorte('tcr','Tipo de documento TCR',232,26,'m1-42',0,56),
+        'reco':recorte('reco','Tipo de documento RECO',232,26,'m1-35',0,56),
+        'acb':recorte('acb','Tipo de documento AC+B',232,26,'m1-41',0,56),
+        'acp':recorte('acp','Tipo de documento AC+P',232,26,'m1-45',0,56),
+        'cancelar-varios':recorte('cancelar-varios','Cancelar varios en el BOVE',216,30,'m1-15',12,29),
+        'detalle-pago':recorte('detalle-pago','Botón Detalle de Pago',264,31,'m3-02',12,28),
+        'rut':recorte('rut','Campo RUT del cliente',196,28,'m1-17',10,62),
+        'ruta-comprobantes':recorte('ruta-comprobantes','Finanzas → Comprobantes',390,28,'m1-03',106,321),
+        'ruta-caja':recorte('ruta-caja','Menú de Ventas → Impresiones en Caja',161,30,'m3-01',178,287),
+        'ingresar-t':recorte('ingresar-t','Botón Ingresar en comprobante T',69,24,'m1-38',25,29),
+        'ingresar-bove':recorte('ingresar-bove','Botón Ingresar en Detalles de pago',68,26,'m1-15',16,30),
+        'lista-comprobantes':recorte('lista-comprobantes','Lista de comprobantes de la fecha',264,29,'m1-29',0,0),
+        'otro-are':recorte('otro-are','Botón Otro en el abono ARE',65,28,'m1-31',440,25),
+        'otro-tcr':recorte('otro-tcr','Botón Otro en el cobro TCR',65,28,'m1-42',440,25),
+        'cuadrar-abb':recorte('cuadrar-abb','Botón Cuadrar en ABB$',89,27,'m1-32',159,515),
+        'cuadrar-acp':recorte('cuadrar-acp','Botón Cuadrar en AC+P',89,27,'m1-45',159,516),
+        'cuadrar-acb':recorte('cuadrar-acb','Botón Cuadrar en AC+B',89,27,'m1-41',159,515),
+        'cuadrar-reco':recorte('cuadrar-reco','Botón Cuadrar en RECO',89,27,'m1-35',159,516),
+        'cuadrar-tcr':recorte('cuadrar-tcr','Botón Cuadrar en TCR',89,27,'m1-42',159,516),
+        'glosa-are':recorte('glosa-are','Glosa del abono ARE',472,27,'m1-31',0,318),
+        'glosa-tcr':recorte('glosa-tcr','Glosa del cobro TCR',472,27,'m1-42',0,318),
+        'glosa-reco':recorte('glosa-reco','Glosa del saldo RECO',472,27,'m1-35',0,318),
+        'boleta-ruta':recorte('boleta-ruta','Manager → Ventas → Boleta de Venta',203,21,'m3-60',400,420),
+        'boleta-folio':recorte('boleta-folio','Campo BOV N.º de la boleta',174,24,'m3-61',25,76),
+        'boleta-tipo-venta':recorte('boleta-tipo-venta','Tipo Venta · VENTA CABAÑA',196,25,'m3-61',398,75),
+        'boleta-cliente':recorte('boleta-cliente','Campo Cliente para ingresar el RUT',173,24,'m3-62',24,99),
+        'boleta-cliente-nuevo':recorte('boleta-cliente-nuevo','Ventana Cliente nuevo',199,28,'m3-62',229,207),
+        'boleta-forma-pago':recorte('boleta-forma-pago','Campo Forma de Pago de la boleta',276,25,'m3-63',130,485),
+        'boleta-glosa-pago':recorte('boleta-glosa-pago','Campo Glosa Pago de la boleta',275,25,'m3-63',131,509),
+        'boleta-codigo':recorte('boleta-codigo','Código en Detalle de Boleta de Venta',220,25,'m3-64',19,68),
+        'boleta-imprimir':recorte('boleta-imprimir','Imprimir en Detalle de Boleta de Venta',73,23,'m3-64',331,29),
+        'boleta-detalles-pago':recorte('boleta-detalles-pago','Detalles de pago en Boleta de Venta',104,25,'m3-65',31,542),
+        'boleta-cancelar-varios':recorte('boleta-cancelar-varios','Cancelar varios en Detalle de pagos',112,26,'m3-65',94,93),
+        'boleta-seleccion':recorte('boleta-seleccion','Documento E-BOV en la lista de Cancelar varios',102,36,'m3-66',149,115),
+        'airbnb-total-cloudbeds':recorte('airbnb-total-cloudbeds','Total general en la ficha de Cloudbeds',128,37,'m3-67',9,151),
+        'airbnb-ruta-abonos':recorte('airbnb-ruta-abonos','Santander · Saldos y movimientos',194,28,'m3-68',384,132),
+        'airbnb-comprobante-p':recorte('airbnb-comprobante-p','Comprobante de medios de pago tipo P',242,25,'m3-69',492,60),
+        'airbnb-cuadre':recorte('airbnb-cuadre','Totales Debe y Haber del comprobante P',231,28,'m3-69',504,460),
+        'airbnb-are':recorte('airbnb-are','Tipo documento ARE del abono de Airbnb',410,25,'m3-70',1,56),
+        'airbnb-anp':recorte('airbnb-anp','Tipo documento ANP de la diferencia de Airbnb',417,25,'m3-71',0,57),
     };
     const fotosTerminal=[
         captura('terminal-tarjetas.jpg','1 · Tarjetas','Terminal Transbank: opción VISA-MC-AMEX-DINERS.',480,540),
@@ -382,8 +391,9 @@
         'manager-virtual':['Cargo virtual','TCR + AC+P'],
         'manager-checkin-credito':['Check-in crédito','BOVE + TCR'],
         'manager-checkin-debito':['Check-in débito','BOVE + RECO'],
+        'manager-checkin-efectivo':['Check-in efectivo','BOVE + EFE8'],
         'manager-futuro':['Reserva futura','Pago directo'],
-        'manager-efectivo':['Efectivo','Regla por aclarar'],
+        'manager-efectivo':['Otros pagos en efectivo','Consultar con administración'],
         'reserva-libro':['Datos del Libro','Huésped y estadía'],
         'reserva-correo':['Pre-reserva','Correo y adjuntos'],
         'reserva-webpay':['WebPay','Comprobar y anotar'],
@@ -440,6 +450,11 @@
         img.alt=ref.alt;img.width=ref.ancho;img.height=ref.alto;img.decoding='async';img.hidden=true;
         aviso.className='haku-guia__estado-captura';aviso.textContent='Captura de recepción';
         const entrada={img,aviso,ref,url:null,peticion:null};
+        img.addEventListener('load',()=>{
+            if(!entrada.url||img.getAttribute('src')!==entrada.url)return;
+            img.hidden=false;
+            aviso.hidden=true;
+        });
         img.addEventListener('error',()=>{
             if(!entrada.url)return;
             ocultarCaptura(entrada);
@@ -447,6 +462,7 @@
         });
         destino.append(img,aviso);
         capturasPrivadas.set(img,entrada);
+        return img;
     }
     async function cargarCapturasPrivadas(contenedor=root.document){
         const cuenta=cuentaCapturas();
@@ -475,8 +491,6 @@
                 const bytes=Uint8Array.from(root.atob(fila.contenido),caracter=>caracter.charCodeAt(0));
                 entrada.url=root.URL.createObjectURL(new Blob([bytes],{type:fila.tipo}));
                 entrada.img.src=entrada.url;
-                entrada.img.hidden=false;
-                entrada.aviso.hidden=true;
             }
         }catch{
             for(const entrada of entradas){
@@ -491,6 +505,34 @@
     function ocultarCapturasManager(){
         for(const entrada of capturasPrivadas.values())ocultarCaptura(entrada);
         root.document?.querySelector('dialog.haku-guia-imagen--manager[open]')?.close();
+    }
+    function centrarRecorte(vista){
+        const marca=vista.querySelector('.haku-guia-imagen__marca:not([hidden])');
+        if(!marca)return;
+        const caja=vista.getBoundingClientRect(),recorte=marca.getBoundingClientRect();
+        vista.scrollLeft+=recorte.left+recorte.width/2-caja.left-vista.clientWidth/2;
+        vista.scrollTop+=recorte.top+recorte.height/2-caja.top-vista.clientHeight/2;
+    }
+    function montarCapturaCompleta(vista,foto){
+        const d=root.document,marco=d.createElement('div'),marca=d.createElement('span');
+        marco.className='haku-guia-imagen__marco';
+        marco.style.setProperty('--guia-ancho-foto',foto.ancho+'px');
+        marco.style.setProperty('--guia-proporcion-foto',String(foto.ancho/foto.alto));
+        vista.append(marco);
+        const img=montarCapturaPrivada(marco,foto);
+        const [x,y,ancho,alto]=foto.area;
+        marca.className='haku-guia-imagen__marca';
+        marca.setAttribute('aria-hidden','true');
+        marca.hidden=true;
+        marca.style.left=x/foto.ancho*100+'%';
+        marca.style.top=y/foto.alto*100+'%';
+        marca.style.width=ancho/foto.ancho*100+'%';
+        marca.style.height=alto/foto.alto*100+'%';
+        marco.append(marca);
+        img.addEventListener('load',()=>{
+            marca.hidden=img.hidden||img.naturalWidth!==foto.ancho||img.naturalHeight!==foto.alto;
+            if(!marca.hidden&&vista.classList.contains('haku-guia-imagen__vista--real'))centrarRecorte(vista);
+        });
     }
     function ampliarImagen(imagenes,indice,origen){
         const d=root.document,dialog=d.createElement('dialog');dialog.className='haku-guia-imagen';
@@ -507,9 +549,11 @@
                 const real=vista.classList.toggle('haku-guia-imagen__vista--real');
                 tamano.setAttribute('aria-pressed',String(real));
                 tamano.textContent=real?'Ajustar':'Tamaño real';
+                if(real)centrarRecorte(vista);
+                else vista.scrollTo(0,0);
             });
             vista.tabIndex=0;
-            vista.setAttribute('aria-label','Captura completa');
+            vista.setAttribute('aria-label','Captura completa con el recorte marcado');
             head.append(tamano);
         }
         head.append(cerrar);
@@ -519,7 +563,7 @@
         const mostrar=()=>{
             const ref=imagenes[indice];titulo.textContent=ref.titulo;vista.replaceChildren();
             if(esManager){
-                montarCapturaPrivada(vista,ref.completa);
+                montarCapturaCompleta(vista,ref.completa);
                 void cargarCapturasPrivadas(vista);
             }else{
                 const img=d.createElement('img');cargarImagen(img,ref);vista.append(img);
@@ -674,6 +718,13 @@
         else{renderizar(card,{grupo,id:card.dataset.hakuGuiaId,indice:card.dataset.hakuGuiaPaso,medio:card.dataset.hakuGuiaMedio},true);}
         root.HAIKU_ASISTENTE_HISTORIAL_V1?.guardar?.();return card;
     }
+    function abrirCapturaManager(id){
+        if(!Object.hasOwn(recortesManager,id)||!cuentaCapturas()||panelHaku()?.hidden)return false;
+        const card=mostrar('manager');
+        if(!card)return false;
+        ampliarImagen([recortesManager[id]],0,card.querySelector('.haku-guia__titulo'));
+        return true;
+    }
     function restaurar(contenedor){
         for(const card of contenedor?.querySelectorAll('.haku-guia-operativa')||[]){
             if(!Object.hasOwn(grupos,card.dataset.hakuGuiaGrupo)){card.remove();continue;}
@@ -697,6 +748,6 @@
     });
     const mensajesGuia=root.document?.getElementById('haiku-asistente-mensajes');
     if(mensajesGuia&&root.MutationObserver)new root.MutationObserver(()=>retirarCapturas()).observe(mensajesGuia,{childList:true});
-    const api=Object.freeze({guias,grupos,pasosDe,imagenesDe,estadoValido,mostrar,restaurar});
+    const api=Object.freeze({guias,grupos,pasosDe,imagenesDe,estadoValido,mostrar,restaurar,abrirCapturaManager});
     root.HAIKU_GUIAS_OPERATIVAS_V1=api;if(typeof module!=='undefined')module.exports=api;
 })(typeof window!=='undefined'?window:globalThis);

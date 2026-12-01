@@ -171,19 +171,31 @@ html .haku-guia-imagen.haku-guia-imagen--manager[open]::backdrop { background: r
     max-height: calc(100dvh - 118px);
     overflow: auto;
     margin-top: 8px;
-    padding-top: 0;
+    padding: 5px;
 }
-.haku-guia-imagen--manager .haku-guia-imagen__vista img {
-    width: auto;
+.haku-guia-imagen__marco {
+    position: relative;
+    width: min(100%, var(--guia-ancho-foto), calc((100dvh - 128px) * var(--guia-proporcion-foto)));
+    margin-inline: auto;
+}
+.haku-guia-imagen--manager .haku-guia-imagen__marco img {
+    width: 100%;
     height: auto;
-    max-width: 100%;
-    max-height: calc(100dvh - 118px);
-    margin: 0 auto;
-}
-.haku-guia-imagen--manager .haku-guia-imagen__vista--real img {
-    max-width: none;
     max-height: none;
-    margin: 0;
+}
+.haku-guia-imagen__vista--real .haku-guia-imagen__marco {
+    width: var(--guia-ancho-foto);
+    margin-inline: 0;
+}
+.haku-guia-imagen__marca {
+    position: absolute;
+    pointer-events: none;
+    outline: 2px solid #ffcb49;
+    box-shadow: 0 0 0 4px #69243b, 0 0 0 5px #fff;
+    border-radius: 2px;
+}
+.haku-guia-imagen__marco img[hidden] ~ .haku-guia-imagen__marca {
+    display: none;
 }
 @media (max-width: 360px) {
     .haku-guia-operativa .haku-guia__recorte-texto { display: none; }
