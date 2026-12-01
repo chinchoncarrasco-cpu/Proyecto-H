@@ -141,9 +141,11 @@ for(const rangoVisible of [true,false]) test(`un fallo de cancelación ${rangoVi
     };
     const guardado=await Q.confirmarIncorporacion(result,decisiones,aprobados,plan,cliente);
     assert.equal(guardado.resultado.reservas_creadas,5);
-    assert.equal(guardado.cambiosDetectados.length,1);
-    assert.equal(guardado.cambiosDetectados[0].estado,'Por verificar');
-    assert.match(guardado.cambiosDetectados[0].descripcion,/La evidencia cambió/);
+    assert.equal(guardado.cambiosDetectados.length,rangoVisible?0:1);
+    if(!rangoVisible){
+        assert.equal(guardado.cambiosDetectados[0].estado,'Por verificar');
+        assert.match(guardado.cambiosDetectados[0].descripcion,/La evidencia cambió/);
+    }
 });
 
 for (const [nombre, ocupacion, cantidad] of [
