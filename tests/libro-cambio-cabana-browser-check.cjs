@@ -11,9 +11,17 @@ const cruces=F.caso('cruces', (r, db, data) => {
  db.reserva_estadias=[F.estadia(r,{fecha_ingreso:'2026-10-04',fecha_salida:'2026-10-07',estado_estadia:'pendiente',
   reservas:{titular_nombre:'Persona ya registrada',estado_reserva:'pendiente'}})];
 });
+const reagendada=F.caso('reagendada',(r,db,data)=>{
+ const origen=F.origen('D17'),texto_original='Persona Ficticia // Cancelación inicial';
+ r.cancelaciones_contradictorias=[{...origen,texto_original}];
+ data.cancelaciones.push({origen,texto_original,titular:r.titular,noches:2,fecha_checkin:r.fecha_checkin,bloque:'CANCELACIONES'});
+ Object.assign(r,{correo:'contacto@example.test',telefono:'+56 9 00000001'});
+ Object.assign(db.reserva_estadias[0].reservas,{titular_nombre:'Ficticiouno Andrea Apellidouno Segundo',
+  correo_contacto:r.correo,telefono_contacto:r.telefono});
+});
 const scripts=['haiku-libro-semantica-v1','haiku-fullday-tarifa-v1','haiku-libro-pagos-canon-v1',
  'haiku-libro-lenguaje-natural-v1','haiku-libro-pagos-destinos-v1','haiku-libro-consultas-v1',
- 'haiku-libro-cancelaciones-v1','haiku-libro-bloqueos-v1'];
+ 'haiku-libro-cancelaciones-v1','haiku-libro-bloqueos-v1','haiku-libro-reconciliacion-ux-v1'];
 const css=['styles','haiku-paleta-v1','sites-asistente-v1','supabase-asistente-v1',
  'supabase-haku-reconciliacion-v1','haiku-libro-decision-cards-v1','haiku-tema-oscuro-v1'];
 const evidence=process.env.HAIKU_DIALOGOS_OUTPUT||path.join(require('node:os').tmpdir(),'haku-cambio-cabana');
@@ -45,7 +53,7 @@ const server=http.createServer((req,res)=>{
     globalThis.copy=structuredClone;globalThis.HAIKU_LIBRO_RESERVA_V1=(0,eval)('('+libro+')')(data);
     globalThis.clienteFixture=(0,eval)('('+cliente+')');document.documentElement.dataset.haikuTema=tema;
    },{data:f.data,libro:F.libroBase.toString(),cliente:F.cliente.toString(),tema});
-   for(const s of scripts)await page.addScriptTag({url:origin+'/js/'+s+'.js'});
+   for(const s of scripts.slice(0,-1))await page.addScriptTag({url:origin+'/js/'+s+'.js'});
    const proof=await page.evaluate(async({db,consulta})=>{
     const cliente=clienteFixture(db),Q=HAIKU_LIBRO_CONSULTAS,original=JSON.stringify(cliente.db);
     const r=await Q.consultar(consulta,HAIKU_LIBRO_RESERVA_V1,cliente);
@@ -92,8 +100,51 @@ const server=http.createServer((req,res)=>{
    assert.equal(await pendientes.locator('input[type=checkbox]:disabled').count(),2);
    assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
    await page.screenshot({path:path.join(evidence,`libro-cruces-${width}-${tema}.png`)});
+   await page.addScriptTag({url:origin+'/js/haiku-libro-reconciliacion-ux-v1.js'});
+   await page.evaluate(async({data,db,libro,consulta})=>{
+    const Q=HAIKU_LIBRO_CONSULTAS,cliente=clienteFixture(db),decisiones=new Map();
+    window.HAIKU_LIBRO_RESERVA_V1=(0,eval)('('+libro+')')(data);
+    window.haikuSupabase=cliente;
+    let guardada=null,guardados=0;
+    cliente.rpc=async(n,args)=>{
+     if(n==='haiku_libro_leer_resoluciones_v1')return {data:guardada&&args.p_identidades.some(x=>x.huella===guardada.identidad.huella)?[guardada]:[]};
+     if(n==='haiku_libro_confirmar_reagenda_v1'){
+      guardada={campo:'reagenda',identidad:args.p_identidad,valor_confirmado:{vigente:true}};
+      guardados++;return {data:guardada};
+     }
+     throw Error('RPC no permitida: '+n);
+    };
+    const resultado=await Q.consultar(consulta),comparacion=resultado.comparacion;
+    window.prepararReagendada=()=>{
+     const plan=Q.crearPlanIncorporacion(data.reservas,comparacion,decisiones);
+     return {categoria:plan.items[0].categoria,envios:Q.serializarIncorporacion(plan).length,guardados};
+    };
+    window.revalidarReagendada=async(cambiar=false)=>{
+     if(cambiar){
+      data.reservas[0].cancelaciones_contradictorias[0].texto_original+=' // Nuevos antecedentes';
+      data.cancelaciones[0].texto_original=data.reservas[0].cancelaciones_contradictorias[0].texto_original;
+     }
+     const r=await Q.consultar(consulta);
+     const cancelaciones=await Q.consultar('comparar cancelaciones de octubre 2026 con Proyecto H');
+     return {categoria:r.comparacion[0].categoria,avisos:r.cancelaciones_revision.length,
+      avisosSoloCancelaciones:cancelaciones.cancelaciones_revision.length,guardados};
+    };
+    Q.renderizarComparacion(document.getElementById('out'),resultado,{preguntasAbiertas:true,decisiones});
+   },{...reagendada,libro:F.libroBase.toString(),consulta:F.consulta});
+   await page.locator('.haku-pregunta-caso > summary').click();
+   await page.locator('.haku-pregunta-caso select').selectOption({label:'Mantener reserva activa'});
+   assert.match(await page.locator('.haiku-reconciliacion-ayuda-efecto').innerText(),/anotación histórica en Cancelaciones/);
+   assert.deepEqual(await page.evaluate(()=>prepararReagendada()),{categoria:'asociadas',envios:0,guardados:0});
+   await page.getByRole('button',{name:'Guardar como vigente',exact:true}).click();
+   await page.getByText('Decisión guardada. La reserva vigente quedó revisada.',{exact:true}).waitFor();
+   assert.equal(await page.locator('.haku-pregunta-caso').count(),0);
+   assert.deepEqual(await page.evaluate(()=>revalidarReagendada()),
+    {categoria:'reagenda_confirmada',avisos:0,avisosSoloCancelaciones:0,guardados:1});
+   assert.deepEqual(await page.evaluate(()=>revalidarReagendada(true)),
+    {categoria:'cancelacion_contradictoria',avisos:1,avisosSoloCancelaciones:1,guardados:1});
+   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
    assert.deepEqual(errors,[]);assert.deepEqual(externas,[]);
-   console.log(`PASS ${width}px ${tema}: traslado, cruces y cancelación contradictoria visibles, 0 escrituras y 0 red externa`);
+   console.log(`PASS ${width}px ${tema}: traslado, cruces y reagenda persistente, 0 escrituras de reservas y 0 red externa`);
    await context.close();
   }
  }finally{if(browser)await browser.close();await new Promise(ok=>server.close(ok));}

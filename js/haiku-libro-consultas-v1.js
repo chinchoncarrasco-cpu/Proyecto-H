@@ -583,8 +583,18 @@
 
     function asociarConservador(reserva, candidatas) {
         const motivo = motivoCancelacionContradictoria(reserva);
-        if (motivo) return { estado:'ambigua', categoria:'cancelacion_contradictoria', confianza:'baja',
-            pregunta:motivo, candidatos:[], candidatosDetalle:[] };
+        if (motivo) {
+            const activas = candidatas.filter(s => {
+                if (!s.id || !s.reserva_id || !candidatoElegible(s) || !['pendiente','confirmada','hospedada','checked_out'].includes(s.estado_reserva) ||
+                    !mismasFechas(reserva,s) || Number(reserva.cabana) !== Number(s.cabana)) return false;
+                const persona = identidad(reserva,s);
+                const correo = S.normalizar(reserva.correo), telefono = telefonoCanon(reserva.telefono);
+                return persona.confirmable || (!persona.conflicto && S.varianteTitular(reserva.titular,s.titular) === 'abreviado' &&
+                    correo && correo === S.normalizar(s.correo) && telefono.length >= 9 && telefono === telefonoCanon(s.telefono));
+            });
+            return { estado:'ambigua', categoria:'cancelacion_contradictoria', confianza:'baja', pregunta:motivo,
+                candidatos:[], candidatosDetalle:[], reservaActiva:activas.length === 1 ? activas[0] : null };
+        }
         const scores = candidatas.filter(candidatoElegible).map(s => puntuarCandidato(reserva, s));
         const seguros = scores.filter(x => x.segura);
         if (seguros.length === 1) return { estado: "asociada", sistema: seguros[0].s, categoria: "coincide", confianza: "alta" };
@@ -621,6 +631,54 @@
         };
     }
 
+    async function identidadReagenda(fila) {
+        const r = fila.libro, activa = fila.reservaActiva;
+        const cancelaciones = r.cancelaciones_contradictorias || [];
+        if (!activa || r.advertencias?.length || !cancelaciones.length ||
+            !cancelaciones.every(c => c.hoja && c.celda && c.texto_original) || !globalThis.crypto?.subtle) return null;
+        const persona = x => [S.normalizar(x.titular), documentoCanon(x.rut_documento,x.tipo_documento),
+            S.normalizar(x.correo), telefonoCanon(x.telefono)];
+        const evidencia = [persona(r), persona(activa), r.fecha_ingreso_libro ?? null,
+            cancelaciones.map(c => JSON.stringify([source(c), S.normalizar(c.texto_original)])).sort()];
+        const bytes = await globalThis.crypto.subtle.digest('SHA-256', new TextEncoder().encode(JSON.stringify(evidencia)));
+        const huella = Array.from(new Uint8Array(bytes), b => b.toString(16).padStart(2,'0')).join('');
+        return {tipo:'reagenda', estadia_id:activa.id, reserva_id:activa.reserva_id, cabana:Number(activa.cabana),
+            ingreso:activa.fecha_checkin, salida:activa.fecha_checkout, huella};
+    }
+
+    async function leerReagendas(filas, cliente) {
+        const candidatas = filas.filter(f => f.reservaActiva);
+        const destinos = new Map();
+        for (const f of candidatas) destinos.set(f.reservaActiva.id, (destinos.get(f.reservaActiva.id) || 0) + 1);
+        const unicas = candidatas.filter(f => destinos.get(f.reservaActiva.id) === 1);
+        const identidades = await Promise.all(unicas.map(identidadReagenda));
+        const porIdentidad = new Map();
+        unicas.forEach((fila,i) => {
+            if (identidades[i]) {
+                fila.identidadReagenda = identidades[i];
+                porIdentidad.set(firmaFuente(identidades[i]),fila);
+            }
+        });
+        const claves = identidades.filter(Boolean);
+        for (let i = 0; i < claves.length; i += 50) {
+            const lote = claves.slice(i,i+50);
+            try {
+                const {data,error} = cliente.leerReagendas
+                    ? await cliente.leerReagendas(lote)
+                    : await cliente.rpc('haiku_libro_leer_resoluciones_v1',{p_identidades:lote});
+                if (error || !Array.isArray(data)) continue;
+                for (const resolucion of data.filter(esReagendaGuardada)) {
+                    const fila = porIdentidad.get(firmaFuente(resolucion.identidad));
+                    if (fila) fila.reagendaConfirmada = true;
+                }
+            } catch (_) { /* La evidencia sigue por revisar si no hay lectura persistente. */ }
+        }
+    }
+
+    function esReagendaGuardada(r) {
+        return r?.campo === 'reagenda' && r.valor_confirmado?.vigente === true;
+    }
+
     function candidatoElegible(s) {
         const estado = S.normalizar(`${s.estado_reserva || ""} ${s.estado_operativo || ""}`);
         const titular = S.normalizar(s.titular).replace(/_/g, " ");
@@ -647,7 +705,15 @@
         const comparaciones = [];
         const opciones = [{ valor: "", categoria: "pendientes", texto: "Dejar pendiente", efecto: "no se incorpora" }];
         const conflicto = g.items.map(i => motivoCancelacionContradictoria(i.libro) || motivoContinuidadMensual(i)).find(Boolean);
-        if (conflicto) return {comparaciones, opciones, razon:conflicto, avisos};
+        if (conflicto) {
+            const c = g.items[0].reservaActiva;
+            if (c && g.items.length === 1 && !avisos.length) {
+                opciones.push({valor:`mantener-activa:${c.id}`, categoria:'mantener_activa', texto:'Mantener reserva activa',
+                    efecto:'conserva la reserva en Proyecto H y la anotación histórica en Cancelaciones',
+                    destino:`${c.titular} · CAB ${c.cabana} · ${c.fecha_checkin} → ${c.fecha_checkout}`});
+            }
+            return {comparaciones, opciones, razon:conflicto, avisos};
+        }
         for (const c of candidatos) {
             const relevantes = pendientes.filter(i => i.candidatosDetalle?.some(x => x.id === c.id) ||
                 (!i.candidatosDetalle?.length && g.categoria === "estadia_faltante" && identidad(i.libro, c).compatible));
@@ -2463,6 +2529,7 @@
         }
 
         const resultados = asociarEstadiasComparacion(validas, system);
+        await leerReagendas(resultados, cliente);
         // Diagnóstico de lectura: una cancelada/No-show no es una asociación
         // operativa ni un destino para writes, pero tampoco debe parecer ausente.
         for (const item of resultados.filter(x => x.estado === 'sin_coincidencia')) {
@@ -2633,6 +2700,10 @@
 
         const snapshotEfectivoAplicado = await reconciliarEfectivosAplicados(resultados, pagos, servicios, cliente);
 
+        for (const fila of resultados.filter(f => f.reagendaConfirmada)) {
+            Object.assign(fila,{estado:'asociada', sistema:fila.reservaActiva, categoria:'reagenda_confirmada',
+                confianza:'alta', pregunta:null});
+        }
         const grupos = agruparComparacion(resultados);
         const movimientos = resultados.flatMap(r => r.pagosComparacion);
         for (const x of movimientos.filter(x => ['nuevo_seguro','revisar'].includes(x.estado) && pagoTieneIdentificadorFuerte(x.pago))) {
@@ -4997,7 +5068,13 @@
             const conflictos = g.items.map(i => motivoCancelacionContradictoria(i.libro) || motivoContinuidadMensual(i)).filter(Boolean);
             if (conflictos.length) {
                 g.items.forEach(i => reservasDejadasPendientes.add(claveReserva(i.libro)));
-                add('pendientes', 'reserva:' + g.clave, descripcionGrupo(g), null, [...new Set(conflictos)]);
+                const conservar = g.items.length === 1 && (g.items[0].reagendaConfirmada ||
+                    d?.valor && preguntaPresentacion(g).opciones.some(o => o.valor === d.valor && o.categoria === 'mantener_activa'));
+                const id = 'reserva:' + g.clave, titulo = descripcionGrupo(g);
+                if (conservar) {
+                    const estadia = g.items[0].reservaActiva;
+                    add('asociadas', id, titulo + ' · Se mantiene la reserva activa.', {reserva_id:estadia.reserva_id});
+                } else add('pendientes', id, titulo, null, [...new Set(conflictos)]);
                 continue;
             }
             if (d && !d.valor) {
@@ -5993,6 +6070,24 @@
             return estadoFuente(result);
         }};
     }
+
+    async function confirmarReagendaConsulta(result, fila, cliente = root.haikuSupabase) {
+        const contexto = await verificarFuenteConsulta(result);
+        const esperada = fila.identidadReagenda;
+        if (!esperada || contexto.conflictos.some(c => c.anterior.id === fila.libro.id))
+            throw Error('La evidencia del Libro cambió. Vuelve a comparar esta reserva.');
+        const comparacion = await compararSistema([fila.libro],cliente,{incluirFinanzas:false,incluirServicios:false,focal:true});
+        const [actual] = comparacion;
+        if (firmaFuente(actual?.identidadReagenda) !== firmaFuente(esperada) ||
+            usuariosComparacion.get(comparacion) !== usuariosComparacion.get(result.comparacion))
+            throw Error('La reserva vigente o tu sesión cambió. Vuelve a comparar.');
+        if (actual.reagendaConfirmada) return;
+        if (root.HAIKU_LIBRO_RESERVA_V1?.estado?.().generacion !== contexto.verificada)
+            throw Error('El Libro cambió. Vuelve a comparar esta reserva.');
+        const {data,error} = await cliente.rpc('haiku_libro_confirmar_reagenda_v1',{p_identidad:esperada});
+        if (error || !esReagendaGuardada(data) || firmaFuente(data.identidad) !== firmaFuente(esperada))
+            throw Error('No se pudo guardar la decisión. Vuelve a comparar y reintenta.');
+    }
     const reservasVigentes = (result,contexto) => result.reservas.filter(r=>!contexto.conflictos.some(c=>c.anterior===r));
     function adjuntarConflictosFuente(plan,result,contexto,decisiones,aprobados,cliente) {
         for (const c of contexto.conflictos) plan.items.push({id:'fuente:'+c.anterior.id,categoria:'pendientes',
@@ -6280,6 +6375,7 @@
             i.reprogramacion || ['fecha_ingreso','fecha_salida','cabana_numero','tipo_estadia']
                 .some(campo => campo in (i.payload.estadia?.despues || {}));
         const anulaciones = new Set(cancelaciones.map(c => c.reserva_id));
+        const estadias = comparacion.snapshot?.estadias_todas || comparacion.snapshot?.estadias || [];
         const listos = new Set();
         const unicas = [...new Map(candidatas.map(c => [c.id, c])).values()];
         for (let i = 0; i < unicas.length; i += 4) {
@@ -6314,7 +6410,12 @@
                     item.seleccionado = true;
                     if (cancelacion) listos.add(caso);
                 } catch (error) {
-                    if (cancelacion) item.ocupacionCancelacion = error.ocupacionCancelacion;
+                    if (cancelacion) {
+                        item.ocupacionCancelacion = error.ocupacionCancelacion;
+                        const comprobadas = estadias.filter(e => e.reserva_id === reservaId);
+                        if (comprobadas.length) item.ocupacionesCancelacion = comprobadas.filter(candidatoElegible)
+                            .map(e => ({cabana:e.cabana, ingreso:e.fecha_checkin, salida:e.fecha_checkout, tipo:e.tipo_estadia}));
+                    }
                     item.categoria = 'pendientes';
                     item.motivos = [error.message];
                 }
@@ -6580,9 +6681,9 @@
         const p = item.payload;
         if (!p || !['nuevas','estadias'].includes(item.categoria) && !['reserva_nueva','estadia'].includes(p.tipo)) return false;
         // Sin rango confirmado no se acredita que el alta sea independiente.
-        const ocupacion = cancelacion.ocupacionCancelacion;
-        if (!Number.isInteger(Number(ocupacion?.cabana)) || Number(ocupacion.cabana) < 1) return true;
-        return (p.estadias || [p.estadia || p]).some(e => mismaCabanaYFechasSuperpuestas(rangoEstadiaAlta(e), ocupacion));
+        const ocupaciones = cancelacion.ocupacionCancelacion ? [cancelacion.ocupacionCancelacion] : cancelacion.ocupacionesCancelacion || [null];
+        return ocupaciones.some(ocupacion => (p.estadias || [p.estadia || p]).some(e =>
+            mismaCabanaYFechasSuperpuestas(rangoEstadiaAlta(e), ocupacion)));
     }
 
     function dejarIncorporacionPendiente(item, motivos) {
@@ -6770,8 +6871,9 @@
         const altas = plan.items.filter(i => ['nuevas','estadias'].includes(i.categoria) && !i.etapaSiguiente && !i.motivos.length);
         if (!altas.length) return;
         // Una cancelación preparada se comprueba y guarda antes del alta en el flujo existente.
-        const cancelacionesPreparadas = new Set(plan.items.filter(i => i.tipoCambio === 'cancelar_reserva' &&
-            i.propuestaCambio && !i.motivos.length).map(i => i.id));
+        const cancelaciones = plan.items.filter(i => i.tipoCambio === 'cancelar_reserva');
+        const cancelacionesPreparadas = new Set(cancelaciones.filter(i => i.propuestaCambio && !i.motivos.length).map(i => i.id));
+        const cancelacionesPendientes = cancelaciones.filter(i => !cancelacionesPreparadas.has(i.id));
         const ocupaciones = (snapshot?.estadias_todas || snapshot?.estadias || []).filter(e =>
             e.cabana && e.fecha_checkin && e.fecha_checkout && e.estado_operativo &&
             !['cancelada','no_show'].includes(e.estado_operativo) &&
@@ -6782,9 +6884,12 @@
             const cruces = ocupaciones.filter(e => alta.payload.estadias.some(s =>
                 mismaCabanaYFechasSuperpuestas(rangoEstadiaAlta(s), {cabana:e.cabana,
                     ingreso:e.fecha_checkin, salida:e.fecha_checkout, tipo:e.tipo_estadia})));
-            if (!cruces.length) continue;
-            dejarIncorporacionPendiente(alta, cruces.map(e => `CAB ${e.cabana} ocupada en Proyecto H por ${e.titular || 'una estadía existente'}` +
-                ` · ${fechaBreve(e.fecha_checkin)} → ${fechaBreve(e.fecha_checkout)} (${e.estado_operativo}). Revisa la reserva antes de incorporar.`));
+            const motivos = cruces.map(e => `CAB ${e.cabana} ocupada en Proyecto H por ${e.titular || 'una estadía existente'}` +
+                ` · ${fechaBreve(e.fecha_checkin)} → ${fechaBreve(e.fecha_checkout)} (${e.estado_operativo}). Revisa la reserva antes de incorporar.`);
+            if (!motivos.length && cancelacionesPendientes.some(c => altaDependeDeCancelacion(alta,c)))
+                motivos.push('Primero verifica la cabaña y las fechas de la cancelación pendiente. Después vuelve a preparar.');
+            if (!motivos.length) continue;
+            dejarIncorporacionPendiente(alta, motivos);
             bloqueados.add(alta.id);
         }
         apartarDependientes(plan, bloqueados, 'La reserva de este elemento tiene un cruce de ocupación pendiente.');
@@ -7224,6 +7329,16 @@
             titularidad:{filas, comparacion}};
     }
 
+    function retirarAvisosReagendas(resultado, comparacion) {
+        const avisos = resultado.cancelaciones_con_reserva_activa;
+        if (!avisos?.length) return;
+        const origenes = filas => new Set(filas.flatMap(f => (f.libro.cancelaciones_contradictorias || []).map(source)));
+        const pendientes = origenes(comparacion.filter(f => !f.reagendaConfirmada));
+        const confirmadas = origenes(comparacion.filter(f => f.reagendaConfirmada));
+        const retirar = new Set(avisos.filter(a => confirmadas.has(source(a.origen)) && !pendientes.has(source(a.origen))).map(a => a.aviso));
+        resultado.cancelaciones_revision = resultado.cancelaciones_revision.filter(aviso => !retirar.has(aviso));
+    }
+
     async function consultar(texto, libro = root.HAIKU_LIBRO_RESERVA_V1, cliente = root.haikuSupabase) {
         const origenLibro=libro;
         const titulares = intencionTitulares(texto);
@@ -7328,6 +7443,13 @@
             }
         }
         if (q.solo_cancelaciones && q.comparar) {
+            const origenes = new Set((resultado.cancelaciones_con_reserva_activa || []).map(a => source(a.origen)));
+            const activas = hojasCancelaciones.flatMap(h => (h.reservas || []).filter(r =>
+                r.cancelaciones_contradictorias?.some(c => origenes.has(source(c)))));
+            if (activas.length) try {
+                const revision = await compararSistema(activas,cliente,{incluirFinanzas:false,incluirServicios:false,focal:true});
+                retirarAvisosReagendas(resultado,revision);
+            } catch (_) { /* Se conservan los avisos sin comprobación vigente. */ }
             const incompletas = hojasCancelaciones.filter(data => data.cobertura?.geometria !== true).map(data => data.hoja);
             if (incompletas.length) {
                 resultado.cancelaciones_aviso = [resultado.cancelaciones_aviso,
@@ -7381,6 +7503,7 @@
 
         if (q.comparar) {
             resultado.comparacion = await compararSistema(resultado.reservas, cliente, q);
+            retirarAvisosReagendas(resultado,resultado.comparacion);
             await acreditarNotasAbiertas(resultado.comparacion,libro);
             if(!q.solo_pagos&&!q.por_fecha_pago){
                 const periodo=periodoContinuidadComparacion(q);
@@ -7423,7 +7546,7 @@
 
     function descripcionGrupoPregunta(g) {
         const r = g.principal;
-        const cabanasProyecto = [...new Set(g.items.flatMap(i => [i.sistema, ...(i.candidatosDetalle || [])])
+        const cabanasProyecto = [...new Set(g.items.flatMap(i => [i.sistema, i.reservaActiva, ...(i.candidatosDetalle || [])])
             .filter(Boolean).map(x => Number(x.cabana)).filter(Boolean))].sort((a, b) => a - b);
         const cabanasTexto = xs => `CAB ${xs.join(" + ")}`;
         const cambios = g.items.filter(i => i.estado !== "asociada" && i.candidatosDetalle?.length === 1)
@@ -8864,6 +8987,11 @@
             estado.setAttribute("role", "status");
             out.append(estado);
         }
+        if (ui.reagendaGuardada) {
+            const estado = elemento('p','haku-comparacion-sites-estado','Decisión guardada. La reserva vigente quedó revisada.');
+            estado.setAttribute('role','status');
+            out.append(estado);
+        }
 
         const avisoPagos = elemento("div", "haku-comparacion-sites-aviso-pagos");
         avisoPagos.append(
@@ -8999,11 +9127,44 @@
                 // La opción visible es una decisión válida incluso sin cambiar el
                 // selector. Se conserva también durante la revalidación del plan.
                 decisiones.set(g.clave, modelo.opciones[select.selectedIndex]);
+                const fila = g.items[0];
+                const guardar = g.items.length === 1 && fila.identidadReagenda &&
+                    modelo.opciones.some(o => o.categoria === 'mantener_activa') && root.haikuTienePermiso?.('reservas.crear') === true
+                    ? elemento('button','libro-reserva-boton secundario','Guardar como vigente') : null;
+                const eligioMantenerActiva = () => modelo.opciones[select.selectedIndex]?.categoria === 'mantener_activa';
                 select.addEventListener("change", () => {
                     decisiones.set(g.clave, modelo.opciones[select.selectedIndex]);
+                    if (guardar) {
+                        guardar.hidden = !eligioMantenerActiva();
+                        if (!guardar.hidden) { vista.replaceChildren(); return; }
+                    }
                     vista.replaceChildren(avisoDecisionActualizada());
                 });
-                label.append(select); preguntas.append(label);
+                label.append(select);
+                if (guardar) {
+                    guardar.type = 'button'; guardar.hidden = !eligioMantenerActiva();
+                    guardar.addEventListener('click',async () => {
+                        if (guardar.disabled || !eligioMantenerActiva()) return;
+                        guardar.disabled = select.disabled = true;
+                        guardar.textContent = 'Guardando…';
+                        let guardada = false;
+                        try {
+                            await confirmarReagendaConsulta(result,fila);
+                            guardada = true;
+                            const actualizado = result[ENTRADA_ESTRUCTURADA] ? await revalidarEntradaEstructurada(result) : await consultar(result.q.texto);
+                            if (out.contains(guardar)) renderizarComparacion(out,actualizado,{...ui,decisiones,aprobados,
+                                preguntasAbiertas:true,reagendaGuardada:true});
+                        } catch (error) {
+                            const aviso = elemento('p','',guardada ? 'Decisión guardada. Revalida para actualizar la vista.' : error.message);
+                            aviso.setAttribute('role','status'); vista.replaceChildren(aviso);
+                        } finally {
+                            guardar.disabled = select.disabled = false;
+                            guardar.textContent = 'Guardar como vigente';
+                        }
+                    });
+                    label.append(guardar);
+                }
+                preguntas.append(label);
             });
             out.append(preguntas);
             root.HAIKU_LIBRO_RECONCILIACION_UX_V1?.aplicar?.(preguntas);

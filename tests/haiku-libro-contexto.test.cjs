@@ -309,6 +309,35 @@ test('la consulta mensual y los avisos guardados comprueban ambos tramos de la m
  const guardada=await api.revalidarCambiosDetectados(vigentes,db([{...partidas[0],fecha_salida:b.fecha_checkout}]),{generacion:4});
  assert.equal(guardada.items.length,0);assert.equal(guardada.resueltos.length,1);
 });
+
+test('la lectura une diciembre y enero con una errata de duración o con la misma ficha completa',async()=>{
+ const hoja=(nombre,fechas,cantidad,texto)=>{
+  const inicio=nombre==='Dic26'?6:2;
+  const celdas=fechas.map((fechaISO,i)=>({r:1,c:2+4*i,valor:fechaISO.slice(-2)+' '+nombre.slice(0,3),fechaISO}));
+  celdas.push({r:2,c:0,valor:'cabaña 1'},{r:2,c:inicio,valor:texto},{r:24,c:2,valor:'Pagos de arriendos de hoy'});
+  return S.normalizarHoja({celdas,combinaciones:[{s:{r:2,c:inicio},e:{r:2,c:inicio+2+4*(cantidad-1)}}]},nombre);
+ };
+ const registro='Persona Ejemplo // 2 ADL // 14-11-2026 // contacto@example.test';
+ const diciembre=['2026-12-30','2026-12-31'];
+ const enero=['2027-01-01','2027-01-02','2027-01-03'];
+ for(const [duracion,salida,noches] of [[' // 3 ncohes','2027-01-03',3],['','2027-01-02',2]]){
+  const d=hoja('Dic26',diciembre,1,registro+duracion),e=hoja('Ene27',enero,noches-1,registro+duracion);
+  assert.equal(d.reservas[0].noches_texto,duracion?3:null);
+  const [unica,...resto]=S.consolidarEstadiasMensuales([...d.reservas,...e.reservas]);
+  assert.equal(resto.length,0);
+  assert.deepEqual([unica.fecha_checkin,unica.fecha_checkout,unica.noches],['2026-12-31',salida,noches]);
+  assert.deepEqual(unica.tramos_mensuales.map(t=>t.hoja),['Dic26','Ene27']);
+  assert.deepEqual(unica.advertencias,[]);
+ }
+ for(const [a,b] of [
+  [registro,registro.replace('14-11','15-11')],
+  [registro+' // 2 noches // 3 noches',registro+' // 2 noches // 3 noches'],
+  [registro+' // 1 noche',registro+' // 1 noche']
+ ]){
+  const tramos=[...hoja('Dic26',diciembre,1,a).reservas,...hoja('Ene27',enero,1,b).reservas];
+  assert.equal(S.consolidarEstadiasMensuales(tramos).length,2);
+ }
+});
 test('cerrar un caso agrupado retira sus dos avisos y conserva el pendiente no resuelto',async()=>{
  const libroActual=lector([r()]);
  const ctx={HAIKU_LIBRO_CONTEXTO_V1:{...C,actualizarDesdeLibro:rows=>C.actualizarDesdeLibro(rows,libroActual)},HAIKU_LIBRO_RESERVA_V1:libroActual,structuredClone,Date};

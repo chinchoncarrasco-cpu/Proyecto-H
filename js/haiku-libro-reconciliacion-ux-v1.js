@@ -118,6 +118,7 @@
 
     function tipoOpcion(valor) {
         if (!valor) return "pendiente";
+        if (/^mantener-activa:/.test(valor)) return "activa";
         if (/^asociar:|^actualizar:/.test(valor)) return "misma";
         if (/^estadia:/.test(valor)) return "estadia";
         if (/^(independiente|nueva)$/.test(valor)) return "independiente";
@@ -151,6 +152,7 @@
 
     function bulletsOpcion(meta) {
         const tipo = tipoOpcion(meta?.valor);
+        if (tipo === "activa") return [];
         if (tipo === "pendiente") return [
             "No se guardará ningún cambio para esta reserva.",
             "Podrás volver a revisarla más adelante."

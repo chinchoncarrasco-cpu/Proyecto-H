@@ -98,7 +98,7 @@
   const coincide=root.HAIKU_LIBRO_SEMANTICA?.reservaYCancelacionCoinciden||
    ((r,c)=>normal(r.titular)===normal(c.titular)&&r.fecha_checkin===c.fecha_checkin);
   if((hoja.reservas||[]).some(r=>coincide(r,e)))
-   throw Error('El titular también aparece con una reserva activa para esa fecha en el Libro. Revisa ambas entradas.');
+   throw Object.assign(Error('El titular también aparece con una reserva activa para esa fecha en el Libro. Revisa ambas entradas.'),{activaEnLibro:true});
  }
  function avisoRevision(evidencia,motivo){
   const lugar=[evidencia.origen?.hoja,evidencia.origen?.celda,fechaVisual(evidencia.fecha_checkin,true)].filter(Boolean).join(' · ');
@@ -112,7 +112,11 @@
    if(q.nombre&&!normal(evidencia.titular).includes(q.nombre)||q.cabana&&evidencia.cabana&&Number(evidencia.cabana)!==Number(q.cabana)||
     q.desde&&fecha&&(fecha<q.desde||fecha>q.hasta))continue;
    try{comprobarEvidencia(evidencia,hoja);validas.push(evidencia);}
-   catch(error){out.cancelaciones_revision.push(avisoRevision(evidencia,error.message));}
+   catch(error){
+    const aviso=avisoRevision(evidencia,error.message);
+    out.cancelaciones_revision.push(aviso);
+    if(error.activaEnLibro)(out.cancelaciones_con_reserva_activa ||= []).push({origen:evidencia.origen,aviso});
+   }
   }
   return {out,validas};
  }
