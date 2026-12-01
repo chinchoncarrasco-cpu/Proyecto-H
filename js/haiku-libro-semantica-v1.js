@@ -442,7 +442,7 @@
         for (const bloque of String(texto || '').split(/\s*\/{2,}\s*|\r?\n/)) {
             const fragmentos = String(bloque).split(/\s*\/\s*/).map(x => x.trim()).filter(Boolean);
             for (let i = 0; i < fragmentos.length; i++) {
-                const match = normalizar(fragmentos[i]).match(/^(\d+)\s*noches?$/);
+                const match = normalizar(fragmentos[i]).match(/^(\d+)\s*(?:noches?|ncohes?)$/);
                 if (match && !/^cab(?:ana)?\s*\d+$/i.test(normalizar(fragmentos[i - 1]))) cantidades.push(Number(match[1]));
             }
         }
@@ -1771,7 +1771,8 @@
         res.anotaciones.push(...cells.filter(c => c.r > lastCab && c.r < financialRow && c.valor?.trim()).map(c => ({ texto_original: c.valor, origen: origen(c) })));
         for (const reserva of res.reservas) {
             const cancelaciones = res.cancelaciones.filter(c => reservaYCancelacionCoinciden(reserva, c));
-            if (cancelaciones.length) reserva.cancelaciones_contradictorias = cancelaciones.map(c => c.origen);
+            if (cancelaciones.length) reserva.cancelaciones_contradictorias = cancelaciones.map(c => ({...c.origen,
+                texto_original:c.texto_original}));
         }
         return res;
     }
@@ -2171,10 +2172,15 @@
             const correo=normalizar(r.correo),tel=telefono(r);
             const mismoRegistro=t=>doc&&doc===documento(t)||repetido&&repetido===normalizar(t.texto_original)||
                 correo&&correo===normalizar(t.correo)&&tel.length>=9&&tel===telefono(t);
+            // Una ficha copiada íntegra a la hoja siguiente conserva su fecha de registro y contacto.
+            const fichaRepetida = Boolean(repetido && r.fecha_ingreso_libro && (doc || correo || tel.length >= 9)) &&
+                !declaracionesNochesReserva(r.texto_original).length &&
+                cadena.every(({reserva:t,declaradas}) => declaradas == null && t.geometria_inequivoca === true &&
+                    t.fecha_ingreso_libro === r.fecha_ingreso_libro && normalizar(t.texto_original) === repetido);
             const sinConflictos=['adultos','ninos','mascotas','estado_confirmacion'].every(campo=>
                 new Set(cadena.map(t=>t.reserva[campo]).filter(v=>v!=null&&v!=='no_determinado')).size<=1);
             const documentos=new Set(cadena.map(t=>documento(t.reserva)).filter(Boolean));
-            if(!sinConflictos||documentos.size>1||!cadena.every(({reserva:t,declaradas})=>declaradas===noches&&
+            if(!sinConflictos||documentos.size>1||!cadena.every(({reserva:t,declaradas})=>(declaradas===noches||fichaRepetida)&&
                 !t.advertencias?.length&&!t.advertencias_validacion?.length&&!t.cancelaciones_contradictorias?.length&&
                 !t.noches_extension_ambigua&&!/cancelad|no[\s_-]*show/.test(normalizar(t.estado_operativo))&&mismoRegistro(t)))continue;
             const juntar=campo=>[...new Map(cadena.flatMap(t=>t.reserva[campo]||[]).map(v=>[JSON.stringify(v),v])).values()];

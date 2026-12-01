@@ -43,6 +43,30 @@ test('SQL real en memoria: ocupación manual sólo para reservas nuevas y contra
   assert.deepEqual(await meta(),before);assert.equal(await updater(),bodyBefore);
   await db.exec(read(migration));assert.deepEqual(await meta(),before);assert.equal(await updater(),bodyBefore);
   await db.exec("set request.jwt.claim.sub='00000000-0000-0000-0000-000000000001';insert into cabanas(id,numero,precio_base) values(gen_random_uuid(),1,160000)");
+  const directorio=path.join(root,'supabase/migrations');
+  await db.exec(read('supabase/migrations/'+fs.readdirSync(directorio).find(n=>n.endsWith('_libro_reagenda_vigente.sql'))));
+  await caso('la vigencia de una reagenda queda guardada por usuario y por evidencia exacta',async()=>{
+   const reserva=randomUUID(),estadia=randomUUID();
+   await db.query("insert into reservas(id,titular_nombre,estado_reserva) values($1,'Persona Ficticia','confirmada')",[reserva]);
+   await db.query(`insert into reserva_estadias(id,reserva_id,cabana_id,fecha_ingreso,fecha_salida,estado_estadia)
+    select $1,$2,id,'2026-10-02','2026-10-03','confirmada' from cabanas where numero=1`,[estadia,reserva]);
+   const evidenciaReagenda={tipo:'reagenda',reserva_id:reserva,estadia_id:estadia,cabana:1,
+    ingreso:'2026-10-02',salida:'2026-10-03',huella:'b'.repeat(64)};
+   const confirmar=id=>aislado(async()=>(await db.query('select public.haiku_libro_confirmar_reagenda_v1($1::jsonb) r',[id])).rows[0].r);
+   const guardada=await confirmar(evidenciaReagenda);
+   assert.equal(guardada.campo,'reagenda');assert.deepEqual(guardada.valor_confirmado,{vigente:true});
+   assert.equal((await confirmar(evidenciaReagenda)).id,guardada.id);
+   assert.equal((await leer([evidenciaReagenda]))[0].id,guardada.id);
+   assert.deepEqual(await leer([{...evidenciaReagenda,huella:'c'.repeat(64)}]),[]);
+   await assert.rejects(confirmar({...evidenciaReagenda,cabana:2}),conflicto);
+   assert.equal((await db.query('select estado_estadia from reserva_estadias where id=$1',[estadia])).rows[0].estado_estadia,'confirmada');
+   await db.exec("set local request.jwt.claim.sub='00000000-0000-0000-0000-000000000002'");
+   assert.deepEqual(await leer([evidenciaReagenda]),[]);
+   await db.exec("set local haku.test_permit='off'");
+   await assert.rejects(confirmar(evidenciaReagenda),e=>e.code==='42501');
+   await db.exec("set local haku.test_permit='on'; update reserva_estadias set estado_estadia='cancelada'");
+   await assert.rejects(confirmar(evidenciaReagenda),conflicto);
+  });
   await caso('actor/fecha, original/confirmado, edición append-only y retries sin generación persistida',async()=>{
    const id=identidad(evidencia()),op=randomUUID(),d=await guardar(id,valor(),null,op);
    assert.equal(d.valor_original.adultos,null);assert.deepEqual(d.valor_confirmado,valor());assert.equal(d.generacion,undefined);

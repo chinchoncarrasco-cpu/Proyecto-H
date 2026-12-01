@@ -90,6 +90,35 @@ test('cancelación rechazada sin cabaña verificada: no presume que las altas so
     assert.equal(r.cambiosDetectados.filter(i => i.estado === 'Por verificar').length, 3);
 });
 
+test('un fallo al preparar una cancelación conserva el rango visible y no bloquea altas independientes', async () => {
+    const {data,db}=F.caso('cancelacion-sin-propuesta',(r,db,hoja)=>{
+        const anterior=F.reserva({titular:'Persona Anterior Ficticia',cabana:9});
+        db.reserva_estadias=[F.estadia(anterior)];
+        hoja.reservas.push(F.reserva({id:'otra-alta',titular:'Segunda Persona Ficticia',cabana:2}));
+    });
+    const context=F.web(data), Q=context.HAIKU_LIBRO_CONSULTAS, cliente=F.cliente(db);
+    context.haikuTienePermiso=()=>true;
+    context.HAIKU_LIBRO_CANCELACIONES_V1={prepararParaLote:async()=>{throw Error('La evidencia cambió.');}};
+    const q={desde:'2026-10-01',hasta:'2026-10-31',incluirFinanzas:false};
+    const comparacion=await Q.compararSistema(data.reservas,cliente,q);
+    const result={reservas:data.reservas,q,generacion:1,comparacion,cancelaciones_confirmadas:[
+        {reserva_id:'reserva-ficticia-1',actual:{titular:'Persona Anterior Ficticia',cabana:9}}
+    ]};
+    const decisiones=new Map(), aprobados=new Set();
+    const plan=await Q.prepararIncorporacion(result,decisiones,aprobados,cliente);
+    assert.equal(plan.items.filter(i=>i.categoria==='nuevas'&&i.seleccionado).length,2);
+    const cancelacion=plan.items.find(i=>i.tipoCambio==='cancelar_reserva');
+    assert.equal(cancelacion.categoria,'pendientes');
+    cliente.rpc=async(nombre,args)=>{
+        assert.equal(nombre,'haiku_incorporar_libro_v1');
+        assert.deepEqual(Array.from(args.p_items,i=>i.estadias[0].cabana_numero),[1,2]);
+        return {data:{ok:true,reservas_creadas:2,resultados:[]}};
+    };
+    const guardado=await Q.confirmarIncorporacion(result,decisiones,aprobados,plan,cliente);
+    assert.equal(guardado.resultado.reservas_creadas,2);
+    assert.equal(guardado.cambiosDetectados.length,0);
+});
+
 for (const [nombre, ocupacion, cantidad] of [
     ['alojamiento contiguo', {cabana: 1, ingreso: '2026-10-01', salida: '2026-10-03', tipo: 'alojamiento'}, 2],
     ['Full Day en el checkout', {cabana: 1, ingreso: '2026-10-05', salida: '2026-10-05', tipo: 'fullday'}, 1],

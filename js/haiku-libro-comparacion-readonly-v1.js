@@ -48,7 +48,12 @@
                 return { data: { session: { user: { id: r.data.session.user.id } } }, error: null };
             } catch (_) { throw registrar(fallo("SESION_PERMISOS", "No se pudo verificar la sesión de Proyecto H.")); }
         } });
-        const api = Object.freeze({ auth, rpc: prohibir, from: tabla => {
+        const api = Object.freeze({ auth, rpc: prohibir,
+            leerReagendas: async ids => {
+                if (!Array.isArray(ids) || ids.length > 50 || ids.some(id => id?.tipo !== 'reagenda')) return prohibir();
+                return cliente.rpc('haiku_libro_leer_resoluciones_v1',{p_identidades:ids});
+            },
+            from: tabla => {
             if (!tablas.has(tabla)) throw registrar(fallo("OPERACION_NO_READONLY", "Tabla fuera del contrato de comparación."));
             let query, seleccionada = false;
             const vista = { insert: prohibir, update: prohibir, upsert: prohibir, delete: prohibir, rpc: prohibir };

@@ -73,6 +73,30 @@ test('reserva activa y cancelación con el mismo RUT quedan en revisión aunque 
  assert.ok(plan.items.some(i=>i.reservaPendiente&&i.aprobable===false));
  assert.deepEqual(cliente.mutaciones,[]);
 });
+test('una reserva activa reagendada se puede conservar sin incorporar datos, pagos ni cancelaciones',async()=>{
+ const F=require('./fixtures/libro-comparacion-readonly.cjs');
+ const {data,db}=F.caso('reagendada',(r,db)=>{
+  Object.assign(r,{correo:'contacto@example.test',telefono:'+56 9 00000001',pagos:[F.pago()],
+   cancelaciones_contradictorias:[F.origen('D17')]});
+  Object.assign(db.reserva_estadias[0].reservas,{titular_nombre:'Ficticiouno Andrea Apellidouno Segundo',
+   correo_contacto:r.correo,telefono_contacto:r.telefono});
+ });
+ const w=F.web(data),Q=w.HAIKU_LIBRO_CONSULTAS,cliente=F.cliente(db), libro=w.HAIKU_LIBRO_RESERVA_V1;
+ const consultar=()=>Q.consultar(F.consulta,libro,cliente);
+ const resultado=await consultar(), [grupo]=resultado.comparacion.grupos;
+ assert.equal(resultado.comparacion[0].reservaActiva.id,'estadia-ficticia-1');
+ const decisiones=new Map([[grupo.clave,{valor:'mantener-activa:estadia-ficticia-1'}]]);
+ const plan=await Q.prepararIncorporacion(resultado,decisiones,new Set(),cliente);
+ assert.equal(plan.items[0].categoria,'asociadas');
+ assert.match(plan.items[0].texto,/Se mantiene la reserva activa/);
+ assert.equal(Q.serializarIncorporacion(plan).length,0);
+ cliente.db.reserva_estadias[0].reservas.telefono_contacto='+56 9 00000002';
+ const actualizado=await consultar();
+ const invalido=await Q.prepararIncorporacion(actualizado,decisiones,new Set(),cliente);
+ assert.equal(invalido.items[0].categoria,'pendientes');
+ assert.equal(Q.serializarIncorporacion(invalido).length,0);
+ assert.deepEqual(cliente.mutaciones,[]);
+});
 function environment(){
  let g=1,allow=true,writerCalls=0,confirmAccepted=true;const caso=compare([e()]).cancelaciones_confirmadas[0];
  const row={id:'r1',titular_nombre:r().titular,correo_contacto:r().correo,estado_reserva:'confirmada',estadias:[{id:'s1',fecha_ingreso:r().fecha_checkin,fecha_salida:r().fecha_checkout,estado_estadia:'confirmada',cabanas:{numero:1}}]};
