@@ -173,13 +173,18 @@ async function run(browser, {width, height, dark, phone}) {
         await locality.selectOption("inicio");
         await map.locator("#filters button[data-cat='sendero']").click();
         assert.equal(await map.locator("#results-title").innerText(),"Senderos del Cajón");
-        await results.getByRole("button",{name:/Mirador Natural de Cóndores/}).waitFor({state:"visible"});
+        await results.getByRole("button",{name:/Mirador Natural de Cóndores.*Cerrado/}).click();
+        await details.getByRole("link",{name:"Consultar estado oficial"}).waitFor();
+        assert.equal(await details.getByRole("button",{name:"Cómo llegar"}).count(),0);
         await map.locator("#layers").click();
         await map.locator("#trail-layer").check();
         assert.equal(await map.locator("#layer-routes li").count(),17);
-        await map.locator("#layer-routes").getByRole("button",{name:/Laguna de Morales/}).click();
+        await map.locator("#layer-routes").getByRole("button",{name:/Laguna de Morales.*Cerrado/}).click();
         await details.getByRole("heading",{name:/Laguna de Morales/}).waitFor({state:"visible"});
         assert.match(await details.locator(".trail-detail-distance").innerText(),/km/);
+        await details.getByText("CONAF habilita el sendero solo hasta Panimávida",{exact:false}).waitFor();
+        assert.equal(await details.getByRole("button",{name:"Cómo llegar"}).count(),0);
+        assert.equal(await details.getByRole("button",{name:"Copiar para WhatsApp"}).count(),0);
         await map.locator(".trail-geography [data-trail='laguna-morales'].selected").waitFor();
         assert(await map.locator("html").evaluate(root => root.scrollWidth === window.innerWidth));
         if (!dark && !phone) {

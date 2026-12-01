@@ -113,6 +113,7 @@ dialog{background:var(--page);color:var(--ink);border:1px solid var(--line);bord
  .map:not([data-trails=true]) .trail-geography{display:none}
  .trail-halo{stroke:var(--trail-halo);stroke-width:5;opacity:.92}
  .trail-line{stroke:var(--trail-stroke);stroke-width:2.5;opacity:.98}
+ .trail-geography [data-closed] .trail-line{stroke:var(--sub);stroke-dasharray:5 4}
  .trail-geography .selected .trail-halo{stroke-width:7}
  .trail-geography .selected .trail-line{stroke-width:4}
  .trail-hit{stroke:transparent;stroke-width:18;pointer-events:stroke;cursor:pointer}
@@ -141,6 +142,7 @@ dialog{background:var(--page);color:var(--ink);border:1px solid var(--line);bord
  .place-contact dd span{display:block}
  .place-contact a{font-weight:650}
  .place-preview .detail-actions{flex:none;display:grid;grid-template-columns:minmax(0,3fr) minmax(0,2fr);align-items:stretch;gap:5px;margin-top:8px}
+ .place-preview .detail-actions .link:only-child{grid-column:1/-1;width:max-content;max-width:100%}
  .detail-actions .map-action{display:inline-flex;align-items:center;gap:5px;min-height:34px;padding:5px 8px}
  .place-preview .map-action{justify-content:center;line-height:1.15;white-space:normal;padding:5px 6px}
  .map-action svg{flex:none;width:15px;height:15px}
@@ -308,6 +310,7 @@ const layersButton = el('layers'), layerPanel = el('layer-panel');
 const trailToggle = el('trail-layer'), trailList = el('layer-routes');
 const distanceFormat = new Intl.NumberFormat('es-CL',{maximumFractionDigits:1});
 const trailDistance = trail => distanceFormat.format(trail.km)+' km';
+const trailStatus = trail => trail?.closed?' · Cerrado':'';
 const trails = [...JSON.parse(el('trail-data').textContent),...(guide.trails??[])].map(trail => {
   const points = trail.track.map(point => project(...point));
   const [xs,ys] = [0,1].map(axis => points.map(point => point[axis]));
@@ -440,17 +443,18 @@ for(const [layer,d] of Object.entries(territorio.outline))geography.append(svg('
 const trailGeography = svg('g',{class:'trail-geography'});
 for(const trail of trails) {
   const group = svg('g',{'data-trail':trail.id});
+  if(trail.closed)group.setAttribute('data-closed','');
   const d = path(trail.points,false);
   const hit = svg('path',{class:'feature trail-hit',d});
   hit.append(svg('title',{}));
-  hit.firstChild.textContent = trail.name+' · '+trailDistance(trail);
+  hit.firstChild.textContent = trail.name+' · '+trailDistance(trail)+trailStatus(trail);
   hit.addEventListener('click',() => selectTrail(trail));
   group.append(svg('path',{class:'feature trail-halo',d}),svg('path',{class:'feature trail-line',d}),hit);
   trailGeography.append(group);
   const item = create('li');
   const choose = button('','',() => selectTrail(trail));
   choose.dataset.trail = trail.id;
-  choose.append(create('span','',trail.name),create('span','route-distance',trailDistance(trail)));
+  choose.append(create('span','',trail.name+trailStatus(trail)),create('span','route-distance',trailDistance(trail)));
   item.append(choose);
   trailList.append(item);
 }
@@ -692,7 +696,7 @@ function draw(now) {
       if(!on(...location(trail)))continue;
       const marker = button(trailDistance(trail),'trail-distance-pin',() => selectTrail(trail));
       marker.title = trail.name;
-      marker.setAttribute('aria-label',trail.name+' · '+trailDistance(trail));
+      marker.setAttribute('aria-label',trail.name+' · '+trailDistance(trail)+trailStatus(trail));
       [-15,17,-34].some(offset => addText(marker,trail,false,0,offset,62));
     }
     if(activeTrail) {
@@ -850,7 +854,7 @@ function renderList() {
     n.setAttribute('aria-pressed',String(p===states.selected));
     n.style.setProperty('--category',accent(p.cat));
     const sym=create('span','place-icon');sym.innerHTML=glyph(iconFor(p));
-    const name=create('span');name.append(create('b','',p.name),create('small','',p.kind+' · '+p.town));
+    const name=create('span');name.append(create('b','',p.name),create('small','',p.kind+' · '+p.town+trailStatus(trailsByPlace.get(p.id))));
     const end=create('span','chevron','›');end.setAttribute('aria-hidden','true');
     n.append(sym,name,end);li.append(n);nodes.append(li);
   }
@@ -947,10 +951,16 @@ function addPhotoCredit(host,place) {
 
 function placeActions(place,destination) {
   const actions=create('div','detail-actions');
-  const share=button('','map-action',()=>copyPlace(place,destination));
+  const trail=trailsByPlace.get(place.id);
+  if(trail?.closed) {
+    actions.append(external('Consultar estado oficial',trail.source,false));
+    return actions;
+  }
+  const target=destination??trail?.track[0];
+  const share=button('','map-action',()=>copyPlace(place,target));
   share.innerHTML=glyph('copy');
   share.append('Copiar para WhatsApp');
-  const route=button('','map-action',()=>showDirections(place,destination));
+  const route=button('','map-action',()=>showDirections(place,target));
   route.innerHTML=glyph('directions');
   route.append('Cómo llegar');
   actions.append(share,route);
@@ -969,6 +979,7 @@ function showPreview(place,pinned=false) {
     const body=create('div','place-preview-body');
     const description=profile(place).description||place.description||place.addr;
     if(description)body.append(create('p','detail-desc',description));
+    if(trailsByPlace.get(place.id)?.closed)body.append(create('p','detail-note','Cerrado temporalmente'));
     addPlaceContact(body,place);
     addPhotoCredit(body,place);
     preview.replaceChildren(headline,body,placeActions(place));
@@ -1061,10 +1072,12 @@ function whatsappMessage(place,destination) {
   const data=profile(place);
   const title=place.name.replace(/[*_~`\r\n]/g,'');
   const description=(data.description||place.description||'').replace(/\s+/g,' ').trim();
+  const access=trailsByPlace.get(place.id)?.access;
   return [
     '*'+title+'*',
     [place.kind,place.town].filter(Boolean).join(' · '),
     description,
+    access,
     [place.addr&&'📍 Dirección: '+place.addr,
       data.hours?.length&&'🕒 Horario: '+data.hours.join(' · '),
       data.phone&&'📞 Teléfono: '+data.phone].filter(Boolean).join('\n'),
@@ -1197,17 +1210,19 @@ function renderTrailDetail(host,trail) {
   });
   const actions = create('div','detail-actions');
   const [lon,lat] = trail.track[0];
-  actions.append(external('Ver inicio en Google Maps','https://www.google.com/maps/search/?api=1&query='+encodeURIComponent(lat+','+lon),true),
-    external('Fuente · '+trail.sourceName,trail.source,false));
+  if(!trail.closed)actions.append(external('Ver inicio en Google Maps',mapsLink('search',{query:coordinateText([lon,lat])}),true));
+  actions.append(external('Fuente · '+trail.sourceName,trail.source,false));
   if(trail.trackSource&&trail.trackSource!==trail.source)actions.append(external('Cartografía del trazado',trail.trackSource,false));
   const walking={
-    name:trail.name,kind:trail.activity,town:townsById.get(trail.townId).name,
+    id:trail.placeId,name:trail.name,kind:trail.activity,town:townsById.get(trail.townId).name,
     description:trailDistance(trail)+' del tramo dibujado. '+trail.note,
   };
   host.replaceChildren(title,create('p','trail-detail-distance',trailDistance(trail)+' del tramo dibujado'),
     create('p','detail-desc',trail.note));
+  if(trail.closed)host.append(create('p','detail-note','Cerrado temporalmente'));
   if(trail.access)host.append(create('p','detail-note',trail.access));
-  host.append(placeActions(walking,trail.track[0]),actions);
+  if(!trail.closed)host.append(placeActions(walking,trail.track[0]));
+  host.append(actions);
 }
 
 function renderDetail() {
@@ -1225,12 +1240,13 @@ function renderDetail() {
   const actions=placeActions(p);
   const trail = trailsByPlace.get(p.id);
   if(trail)actions.append(button('Ver trazado · '+trailDistance(trail),'route-action',() => selectTrail(trail)));
-  actions.append(external('Abrir en Google Maps',mapsLink('search',{query:placeTarget(p)}),false),external('Fuente de la ficha',p.source,false));
+  if(!trail?.closed)actions.append(external('Abrir en Google Maps',mapsLink('search',{query:placeTarget(p,trail?.track[0])}),false),external('Fuente de la ficha',p.source,false));
   if(p.site&&p.site!==p.source)actions.append(external('Sitio del lugar',p.site,false));
   host.replaceChildren(headline,meta);
   const info=profile(p);
   const description=info.description||p.description;
   if(description)host.append(create('p','detail-desc',description));
+  if(trail?.closed)host.append(create('p','detail-note','Cerrado temporalmente. '+trail.access));
   addPlaceContact(host,p);
   const steps=resultSteps(p);
   if(steps)host.append(steps);
