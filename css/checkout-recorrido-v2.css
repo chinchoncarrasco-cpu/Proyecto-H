@@ -178,9 +178,20 @@ html[data-haiku-tema="oscuro"] :is(#seccion-cabanas #cabinsCheckout,.co-dialog,.
 #cabinsCheckout .co-reponer { display:inline;font-size:10px;line-height:16px;margin:0; }
 #cabinsCheckout .co-checks { display:flex;align-items:center;flex-wrap:wrap;column-gap:12px;row-gap:0; }
 #cabinsCheckout .co-check { display:inline-flex;align-items:center;gap:5px;flex:0 0 auto;width:auto;min-width:0;min-height:26px;margin:0;padding:0;border:0;border-radius:0;background:transparent;color:var(--cb-text);font:400 13px/18px var(--sites-shell-font,Inter,sans-serif);cursor:pointer; }
-#cabinsCheckout .co-check input { appearance:auto;flex:none;width:16px;height:16px;min-width:0;min-height:0;padding:0;margin:0;accent-color:var(--cereza-primario);cursor:pointer; }
+#cabinsCheckout .co-check input {
+  appearance:none;box-sizing:border-box;display:grid;place-content:center;flex:none;width:14px;height:14px;min-width:0;min-height:0;
+  padding:0;margin:0;border:1px solid var(--cb-accent);border-radius:1px;background:transparent;cursor:inherit;
+}
+#cabinsCheckout .co-check input:checked::before {
+  content:"";width:4px;height:7px;border:solid var(--cb-accent);border-width:0 1.5px 1.5px 0;transform:translateY(-1px) rotate(45deg);
+}
+@media(forced-colors:active){
+  #cabinsCheckout .co-check input { appearance:auto; }
+  #cabinsCheckout .co-check input:checked::before { content:none; }
+}
 #cabinsCheckout .co-check span { white-space:nowrap; }
 #cabinsCheckout .co-check:has(input:disabled) { cursor:default; }
+#cabinsCheckout .co-sector.is-reviewed [data-co-sector-status]:not(.co-amber) { color:var(--cb-accent); }
 #cabinsCheckout .co-folds { display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));align-items:start;gap:4px 8px; }
 #cabinsCheckout .co-folds:has(details[open]) { grid-template-columns:minmax(0,1fr); }
 #cabinsCheckout .co-area-detail,#cabinsCheckout .co-inventory { display:block;min-width:0;margin:0;border:1px solid var(--cb-border);border-radius:4px; }
