@@ -26,6 +26,8 @@
     let guardandoReserva = false;
     let ultimaPreview = null;
     let cargaGuias = null, guiaSolicitada = null, estadoGuias = null;
+    const recorteEnUrl = new URLSearchParams(location.search).get('captura-manager');
+    let capturaPendiente = /^[a-z-]{1,40}$/.test(recorteEnUrl || '') ? recorteEnUrl : null;
     const urlGuias = new URL('haiku-guias-operativas-v1.js', document.currentScript?.src || new URL('js/supabase-asistente-v1.js', location.href));
     const versionGuias = new URL(document.currentScript?.src || location.href).searchParams.get('v');
     if (versionGuias) urlGuias.searchParams.set('v', versionGuias);
@@ -346,6 +348,25 @@
             guiaSolicitada = null;
             if (estadoGuias) estadoGuias.textContent = 'No pude abrir la guía. Pulsa la acción rápida para reintentar.';
             estadoGuias = null;
+        });
+    }
+
+    function abrirCapturaCompartida() {
+        const bloqueado = () => document.documentElement.classList.contains('haiku-privacidad-bloqueada');
+        if (!capturaPendiente || !estaAutenticado() || bloqueado()) return;
+        const id = capturaPendiente;
+        capturaPendiente = null;
+        abrirPanel();
+        void cargarGuias().then(api => {
+            if (!estaAutenticado() || bloqueado()) {
+                capturaPendiente = id;
+                return;
+            }
+            if (!panel.hidden && !api.abrirCapturaManager(id)) {
+                agregarMensaje('asistente', 'Esta captura está disponible para los perfiles de Haku con acceso a huéspedes y pagos.');
+            }
+        }).catch(() => {
+            if (!panel.hidden) agregarMensaje('asistente', 'No se pudo abrir la captura. Recarga la página para reintentar.');
         });
     }
 
@@ -1897,6 +1918,10 @@
 
     window.addEventListener("haiku:auth-ready", () => {
         mostrarSiCorresponde();
+        abrirCapturaCompartida();
+    });
+    window.addEventListener('haiku:privacidad-cambio', evento => {
+        if (!evento.detail?.bloqueada) abrirCapturaCompartida();
     });
 
     if (cliente?.auth?.onAuthStateChange) {
@@ -1935,6 +1960,7 @@
 
     actualizarEnviar();
     mostrarSiCorresponde();
+    abrirCapturaCompartida();
 
     console.info("HAIKU · Asistente flotante V11 preparado.");
 })();

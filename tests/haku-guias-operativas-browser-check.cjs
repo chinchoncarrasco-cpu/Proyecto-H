@@ -1,5 +1,8 @@
 const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),http=require('node:http');
 const {chromium}=require('playwright');
+const guias=require('../js/haiku-guias-operativas-v1.js');
+const fotos=Object.fromEntries(Object.values(guias.guias).filter(g=>g.grupo==='manager')
+    .flatMap(g=>g.pasos.flatMap(p=>guias.imagenesDe(p))).map(r=>[r.completa.clave,[r.completa.ancho,r.completa.alto]]));
 const root=path.resolve(__dirname,'..'),capturasDir=path.join(process.env.RUNNER_TEMP||require('node:os').tmpdir(),'haku-guias-capturas');let falloInicial=true,cargasGuia=0;
 fs.mkdirSync(capturasDir,{recursive:true});
 const server=http.createServer((req,res)=>{
@@ -36,11 +39,28 @@ const server=http.createServer((req,res)=>{
             return route.continue();
         });
         const leerPng=archivo=>fs.readFileSync(path.join(root,'assets/guias',archivo)).toString('base64');
-        await page.addInitScript(({miniatura,foto})=>{
-            window.haikuSesion={auth:{id:'usuario-prueba'},usuario:{id:'usuario-prueba'}};
-            window.haikuTienePermiso=()=>true;
+        await page.addInitScript(({miniatura,fotos})=>{
+            const parametrosPrueba=new URLSearchParams(location.search);
+            const sesion={auth:{id:'usuario-prueba'},usuario:{id:'usuario-prueba'}};
+            window.haikuSesion=parametrosPrueba.has('sin-sesion')?null:sesion;
+            window.haikuTienePermiso=permiso=>!parametrosPrueba.has('sin-permiso')||permiso!=='pagos.ver';
+            window.__activarSesion=()=>{
+                window.haikuSesion=sesion;
+                window.dispatchEvent(new CustomEvent('haiku:auth-ready'));
+            };
             window.__calls=[];window.__writes=[];window.__pending=[];
             window.__capturas=[];
+            const imagenes={};
+            function fotoSintetica(clave){
+                if(!imagenes[clave]){
+                    const canvas=document.createElement('canvas');
+                    [canvas.width,canvas.height]=fotos[clave];
+                    const ctx=canvas.getContext('2d');
+                    ctx.fillStyle='#dee8f1';ctx.fillRect(0,0,canvas.width,canvas.height);
+                    imagenes[clave]=canvas.toDataURL('image/png').split(',')[1];
+                }
+                return imagenes[clave];
+            }
             window.haikuSupabase={auth:{onAuthStateChange(){}},
                 functions:{invoke(name,args){__calls.push({name,args});return new Promise(resolve=>__pending.push(resolve));}},
                 from(tabla){
@@ -49,12 +69,12 @@ const server=http.createServer((req,res)=>{
                         if(campo!=='clave')throw Error('Se requiere una clave de captura');
                         __capturas.push(claves);
                         if(window.__demorarFoto&&claves[0].startsWith('fotos/'))await new Promise(resolve=>{window.__soltarFoto=resolve;});
-                        return {data:claves.map(clave=>({clave,tipo:'image/png',contenido:clave.startsWith('fotos/')?foto:miniatura}))};
+                        return {data:claves.map(clave=>({clave,tipo:'image/png',contenido:clave.startsWith('fotos/')?fotoSintetica(clave):miniatura}))};
                     }};}};
                 },
                 rpc(...args){__writes.push(args);throw Error('No debe registrar datos');}};
             window.alert=()=>{};window.confirm=()=>true;
-        },{miniatura:leerPng('manager/glosa-documento.png'),foto:leerPng('santander-movimientos.png')});
+        },{miniatura:leerPng('manager/glosa-documento.png'),fotos});
         await page.goto(`http://127.0.0.1:${server.address().port}/`);
         await page.locator('#haiku-asistente-boton').click();
         const input=page.locator('#haiku-asistente-texto'),rapidas=page.locator('#haiku-asistente-rapidas');
@@ -66,7 +86,7 @@ const server=http.createServer((req,res)=>{
         assert.equal(await input.inputValue(),'Mi consulta de reserva pendiente');
         await accion('ingresos-manager');
         const manager=page.locator('.haku-guia-operativa[data-haku-guia-grupo="manager"]');
-        await manager.waitFor();assert.equal(await manager.locator('.haku-guia__opcion').count(),12);
+        await manager.waitFor();assert.equal(await manager.locator('.haku-guia__opcion').count(),13);
         await manager.screenshot({path:path.join(capturasDir,'manager-menu.png')});
         assert.equal(cargasGuia,2,'reintento del módulo sin otra consulta');
         assert.equal(await page.evaluate(()=>HAIKU_ASISTENTE.adjuntos().length),1);
@@ -88,9 +108,30 @@ const server=http.createServer((req,res)=>{
             await manager.getByRole('button',{name:'← Opciones',exact:true}).click();
         }
         const dialogo=page.getByRole('dialog',{name:'Captura del manual'});
-        for(const [nombre,paso,contenido,captura,clave] of [
+        const marca=dialogo.locator('.haku-guia-imagen__marca');
+        async function verificarMarca(clave,area){
+            await marca.waitFor({state:'visible'});
+            const [ancho,alto]=fotos[clave];
+            const geometria=await marca.evaluate(el=>{
+                const img=el.parentElement.querySelector('img');
+                const f=img.getBoundingClientRect(),m=el.getBoundingClientRect();
+                return [img.naturalWidth,img.naturalHeight,f.width,f.height,m.left-f.left,m.top-f.top,m.width,m.height];
+            });
+            assert.deepEqual(geometria.slice(0,2),[ancho,alto],clave);
+            const esperada=area.map((valor,i)=>valor*(i%2?geometria[3]/alto:geometria[2]/ancho));
+            assert.ok(esperada.every((v,i)=>Math.abs(v-geometria[i+4])<1),clave+' · marco alineado');
+        }
+        await manager.getByRole('button',{name:'Saldo al check-in · efectivo',exact:true}).click();
+        assert.match(await manager.innerText(),/Detalles de pago.*Cancelar Varios.*Ingresar/s);
+        await manager.getByRole('button',{name:'Siguiente',exact:true}).click();
+        const tipoEfectivo=manager.locator('.haku-guia__campo').filter({has:page.locator('dt',{hasText:/^Tipo de documento$/})});
+        assert.equal((await tipoEfectivo.locator('dd').innerText()).trim(),'EFE8');
+        await manager.getByRole('button',{name:'← Opciones',exact:true}).click();
+        for(const [nombre,paso,contenido,captura,clave,area] of [
             ['Ingresar boleta de alojamiento',0,/Manager → Ventas → Boleta de Venta/,'Manager → Ventas → Boleta de Venta','fotos/m3-60'],
+            ['Ingresar boleta de alojamiento',0,/VENTA CABAÑA/,'Tipo Venta · VENTA CABAÑA','fotos/m3-61',[398,75,196,25]],
             ['Ingresar boleta de alojamiento',1,/chileno · 66666666-6.*extranjero · 55555555-5/s,'Campo Cliente para ingresar el RUT','fotos/m3-62'],
+            ['Ingresar boleta de alojamiento',3,/Código.*C3\.2/s,'Código en Detalle de Boleta de Venta','fotos/m3-64',[19,68,220,25]],
             ['Cuadrar pago Airbnb',3,/Documento N.º.*DDMMAA.*correlativo según el orden de ingreso.*607266/s,'Tipo documento ARE del abono de Airbnb','fotos/m3-70'],
             ['Cuadrar pago Airbnb',4,/060726 en DDMMAA.*60726/s,'Tipo documento ANP de la diferencia de Airbnb','fotos/m3-71'],
             ['Cuadrar pago Airbnb',5,/E-BOV · Haber.*\$165\.600.*ARE · Debe.*\$139\.160.*ANP · Debe.*\$26\.440/s,'Totales Debe y Haber del comprobante P','fotos/m3-69']
@@ -118,6 +159,7 @@ const server=http.createServer((req,res)=>{
                         await recorte.click();
                         await dialogo.locator('img[src^="blob:"]').evaluate(img=>img.decode());
                         assert.deepEqual(await page.evaluate(()=>__capturas.at(-1)),[clave]);
+                        if(area)await verificarMarca(clave,area);
                         assert.ok(await dialogo.evaluate(e=>e.scrollWidth<=e.clientWidth+1));
                         await page.keyboard.press('Escape');
                         await dialogo.waitFor({state:'detached'});
@@ -163,10 +205,12 @@ const server=http.createServer((req,res)=>{
                     const ampliada=dialogo.locator('img[src^="blob:"]');
                     await ampliada.evaluate(el=>el.decode());
                     assert.deepEqual(await page.evaluate(()=>__capturas.at(-1)),[clave]);
-                    assert.equal(await ampliada.evaluate(el=>el.naturalWidth),662);
+                    const area=clave==='fotos/m1-31'?[0,318,472,27]:[10,62,196,28];
+                    await verificarMarca(clave,area);
                     assert.equal(await dialogo.evaluate(el=>el.scrollWidth<=el.clientWidth+1),true);
                     await dialogo.getByRole('button',{name:'Tamaño real',exact:true}).click();
                     assert.equal(await ampliada.evaluate(el=>el.clientWidth===el.naturalWidth),true);
+                    await verificarMarca(clave,area);
                     await page.keyboard.press('Escape');
                     await dialogo.waitFor({state:'detached'});
                     assert.equal(await control.evaluate(el=>el===document.activeElement),true);
@@ -195,6 +239,7 @@ const server=http.createServer((req,res)=>{
         await cuadrar.click();
         await page.waitForFunction(()=>typeof window.__soltarFoto==='function');
         assert.deepEqual(await page.evaluate(()=>__capturas.at(-1)),['fotos/m1-41']);
+        assert.equal(await marca.isVisible(),false,'el marco espera a que cargue la captura completa');
         await page.evaluate(()=>{
             document.documentElement.classList.add('haiku-privacidad-bloqueada');
             dispatchEvent(new CustomEvent('haiku:privacidad-cambio',{detail:{bloqueada:true}}));
@@ -332,6 +377,20 @@ const server=http.createServer((req,res)=>{
         await reservas.getByRole('button',{name:'Siguiente',exact:true}).click();
         assert.match(await reservas.innerText(),/Completar Check-out/);
         assert.equal(await page.evaluate(()=>__writes.length),0);assert.equal(await page.evaluate(()=>__calls.length),0);
+        // La misma entrada que usa el enlace compartido espera la sesión y aplica los permisos de Haku.
+        const urlCaptura=new URL('/?captura-manager=boleta-codigo',page.url());
+        await page.goto(urlCaptura.href+'&sin-sesion=1');
+        assert.equal(await dialogo.count(),0);
+        assert.deepEqual(await page.evaluate(()=>__capturas),[]);
+        await page.evaluate(()=>__activarSesion());
+        await verificarMarca('fotos/m3-64',[19,68,220,25]);
+        assert.match(await dialogo.locator('strong').innerText(),/Código en Detalle de Boleta de Venta/);
+        assert.deepEqual(await page.evaluate(()=>__capturas.at(-1)),['fotos/m3-64']);
+        await page.keyboard.press('Escape');await dialogo.waitFor({state:'detached'});
+        await page.goto(urlCaptura.href+'&sin-permiso=1');
+        await page.getByText('Esta captura está disponible para los perfiles de Haku con acceso a huéspedes y pagos.').waitFor();
+        assert.equal(await dialogo.count(),0);
+        assert.deepEqual(await page.evaluate(()=>__capturas),[]);
         assert.deepEqual(externas,[]);assert.deepEqual(errors,[]);
         console.log('Guías Haku: menús, variantes, temas, móvil, teclado, reintento, consulta en curso e historial OK');
     }finally{await browser.close();await new Promise(resolve=>server.close(resolve));}

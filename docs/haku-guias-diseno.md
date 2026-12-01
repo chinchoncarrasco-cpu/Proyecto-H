@@ -23,4 +23,4 @@ Los recortes aplanados se inspeccionaron visualmente y con OCR. No se incluyen o
 
 ## Verificación
 
-Las pruebas recorren las doce guías de Manager y los seis medios de reserva. Verifican el historial, las consultas en curso, los recortes ampliables, el foco, Escape y la carga de imágenes en anchos de 320, 390 y 1100 px en ambos temas. Las capturas del navegador se guardan en el artefacto de CI `haku-guias-capturas`.
+Las pruebas recorren las trece guías de Manager y los seis medios de reserva. Verifican el historial, las consultas en curso, el marco del recorte en la captura completa, el foco, Escape y la carga de imágenes en anchos de 320, 390 y 1100 px en ambos temas. Las capturas del navegador se guardan en el artefacto de CI `haku-guias-capturas`.

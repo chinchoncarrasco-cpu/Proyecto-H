@@ -73,10 +73,16 @@ test('Airbnb distingue el total de la boleta, el abono bancario y la diferencia 
     assert.doesNotMatch(texto('manager-airbnb'),/ABB\$|Tarjeta \(sin especificar\)/);
     assert.match(texto('reserva-airbnb'),/Total general de Cloudbeds, igual al de la boleta.*Ingresos Manager → Cuadrar pago Airbnb/s);
 });
-test('efectivo conserva la contradicción y no fabrica un asiento EFE8',()=>{
+test('el segundo pago en efectivo usa EFE8 después de abrir el pago del BOVE',()=>{
+    const pasos=G.pasosDe('manager-checkin-efectivo');
+    assert.deepEqual(pasos.map(p=>p.titulo),['Abrir el pago del BOVE','Registrar el saldo en efectivo','Comprobar el registro']);
+    assert.match(pasos[0].items.join(' '),/Detalles de pago.*Cancelar Varios.*E-Bove.*Ingresar/);
+    assert.deepEqual(documentos('manager-checkin-efectivo'),['EFE8']);
+    assert.match(pasos[1].items[0],/segundo pago recibido en efectivo/);
+    assert.doesNotMatch(texto('manager-checkin-efectivo'),/autorización|Transbank|tarjeta/i);
     assert.match(texto('manager-efectivo'),/Los manuales se contradicen/);
-    assert.match(texto('manager-efectivo'),/no se ingresa en Manager/);
-    assert.match(texto('manager-efectivo'),/EFE8/);assert.deepEqual(documentos('manager-efectivo'),[]);
+    assert.match(texto('manager-efectivo'),/Para otros ingresos de alojamiento en efectivo/);
+    assert.deepEqual(documentos('manager-efectivo'),[]);
 });
 test('los seis medios llevan al cierre de reserva y conservan sus diferencias',()=>{
     for(const medio of ['webpay','transferencia','booking','airbnb','pos','efectivo']){
@@ -122,6 +128,10 @@ test('los recortes reales tienen una foto completa privada y las demás guías c
             assert.match(ref.clave,/^recortes\/[a-z-]+$/);
             assert.match(ref.completa.clave,/^fotos\/m[13]-\d{2}$/);
             assert.ok(ref.completa.ancho>ref.ancho&&ref.completa.alto>ref.alto);
+            const [x,y,ancho,alto]=ref.completa.area;
+            assert.deepEqual([ancho,alto],[ref.ancho,ref.alto],ref.clave);
+            assert.ok(ref.completa.area.every(Number.isInteger)&&x>=0&&y>=0&&
+                x+ancho<=ref.completa.ancho&&y+alto<=ref.completa.alto,ref.clave);
             recortes.add(ref.clave);fotos.add(ref.completa.clave);
             continue;
         }
@@ -142,7 +152,7 @@ test('los recortes reales tienen una foto completa privada y las demás guías c
     }
 });
 test('los recortes de Manager corresponden a los campos o indicaciones de cada paso',()=>{
-    const pasosSinCaptura=new Set(['Obtener la cartola Transbank','Aclarar el ingreso en efectivo']);
+    const pasosSinCaptura=new Set(['Obtener la cartola Transbank','Aclarar el ingreso en efectivo','Registrar el saldo en efectivo']);
     for(const [id,guia] of Object.entries(G.guias).filter(([,g])=>g.grupo==='manager')){
         for(const paso of guia.pasos){
             const recortes=paso.recortes||[];
@@ -162,7 +172,8 @@ test('los recortes de Manager corresponden a los campos o indicaciones de cada p
             });
             if(!pasosSinCaptura.has(paso.titulo))assert.ok(recortes.length,paso.titulo);
             const documento=campos.get('Tipo de documento');
-            if(documento){
+            if(documento==='EFE8')assert.ok(!porAncla.has('Tipo de documento'));
+            else if(documento){
                 const id=documento.toLowerCase().replace('$','').replace('+','');
                 assert.equal(porAncla.get('Tipo de documento'),id,paso.titulo);
             }
