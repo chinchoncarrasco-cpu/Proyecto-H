@@ -123,8 +123,9 @@ dialog{background:var(--page);color:var(--ink);border:1px solid var(--line);bord
  .map[data-locality-detail=true][data-base=mapa] .region-building{opacity:.61;stroke-width:.5}
  .map[data-locality-detail=true][data-base=mapa] :is(.region-street,.detail-street){opacity:.86;stroke-width:1.05}
  .place-map-label{padding:3px 5px;border:1px solid var(--line);border-radius:5px;background:var(--page);color:var(--ink);font-size:11px;font-weight:650;text-shadow:none}
- .place-preview{position:absolute;z-index:5;width:min(304px,calc(100% - 20px));max-height:calc(100% - 55px);overflow:auto;overscroll-behavior:contain;touch-action:pan-y;cursor:auto;padding:10px;background:var(--page);border:1px solid var(--line);border-radius:10px;box-shadow:0 9px 24px #160e1860}
- .place-preview .detail-top{align-items:flex-start;gap:8px}
+ .place-preview{position:absolute;z-index:5;display:flex;flex-direction:column;width:min(304px,calc(100% - 20px));max-height:calc(100% - 24px);overflow:hidden;cursor:auto;padding:10px;background:var(--page);border:1px solid var(--line);border-radius:10px;box-shadow:0 9px 24px #160e1860}
+ .place-preview .detail-top{flex:none;align-items:flex-start;gap:8px}
+ .place-preview-body{min-height:0;overflow:auto;overscroll-behavior:contain;touch-action:pan-y}
  .place-preview .detail-top h3{font-size:15px}
  .place-preview .detail-top .icon{width:30px;height:30px;min-height:30px;margin-left:auto}
  .place-preview .detail-kind{font-size:11px;line-height:1.25}
@@ -139,9 +140,10 @@ dialog{background:var(--page);color:var(--ink);border:1px solid var(--line);bord
  .place-contact dd{margin:0;overflow-wrap:anywhere}
  .place-contact dd span{display:block}
  .place-contact a{font-weight:650}
- .place-preview .detail-actions{margin-top:8px}
+ .place-preview .detail-actions{flex:none;display:grid;grid-template-columns:minmax(0,3fr) minmax(0,2fr);align-items:stretch;gap:5px;margin-top:8px}
  .detail-actions .map-action{display:inline-flex;align-items:center;gap:5px;min-height:34px;padding:5px 8px}
- .map-action svg{width:15px;height:15px}
+ .place-preview .map-action{justify-content:center;line-height:1.15;white-space:normal;padding:5px 6px}
+ .map-action svg{flex:none;width:15px;height:15px}
  .photo-credit{margin-top:7px;font-size:11px;color:var(--sub)}
  .area-results{border-bottom:1px solid var(--line);padding:5px 9px}
  .area-results button{width:100%;background:transparent;min-height:32px;text-align:left}
@@ -964,12 +966,12 @@ function showPreview(place,pinned=false) {
     const headline=detailHeading(place.kind,place.name,'Cerrar vista rápida',closePreview);
     headline.firstChild.append(create('p','detail-sub',place.town));
     profileImage(place,headline);
-    preview.replaceChildren(headline);
+    const body=create('div','place-preview-body');
     const description=profile(place).description||place.description||place.addr;
-    if(description)preview.append(create('p','detail-desc',description));
-    addPlaceContact(preview,place);
-    preview.append(placeActions(place));
-    addPhotoCredit(preview,place);
+    if(description)body.append(create('p','detail-desc',description));
+    addPlaceContact(body,place);
+    addPhotoCredit(body,place);
+    preview.replaceChildren(headline,body,placeActions(place));
     preview.hidden=false;
   }
   previewPinned=pinned;

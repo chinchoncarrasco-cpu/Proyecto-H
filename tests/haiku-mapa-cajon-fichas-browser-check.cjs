@@ -86,6 +86,11 @@ async function run(browser, {width, height, dark, phone}) {
         await preview.getByText("pizzas de masa madre").first().waitFor();
         await preview.getByText("+56 9 4223 4130").first().waitFor();
         await preview.getByText("Mar 18:00–22:00").first().waitFor();
+        assert(await preview.evaluate(card => {
+            const bounds = card.getBoundingClientRect();
+            const actions = card.querySelector(".detail-actions").getBoundingClientRect();
+            return actions.bottom < bounds.bottom && actions.right < bounds.right;
+        }));
         await preview.getByRole("button",{name:"Copiar para WhatsApp"}).click();
         await map.getByRole("status").filter({hasText:"Copiado para WhatsApp"}).waitFor({state:"visible"});
         const copied = await page.evaluate(() => navigator.clipboard.readText());
