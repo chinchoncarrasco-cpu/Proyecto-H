@@ -83,18 +83,43 @@ test('conflicto de disponibilidad confirmado por servidor: exige volver a compar
     assert.equal(h.plan.solicitudPendiente, null);
 });
 
-test('cancelación rechazada sin cabaña verificada: no presume que las altas son independientes', async () => {
+test('cancelación rechazada sin rango: guarda las altas que pasaron la revalidación de ocupación', async () => {
     const h = await fixture({rechazarCancelacion: true, ocupacion:{cabana:null,ingreso:'2026-10-03',salida:'2026-10-05',tipo:'alojamiento'}});
     const r = await h.confirmar();
-    assert.deepEqual(h.llamadas.map(x => x.tipo), ['cancelacion']);
-    assert.equal(r.cambiosDetectados.filter(i => i.estado === 'Por verificar').length, 3);
+    assert.deepEqual(h.llamadas.map(x => x.tipo), ['cancelacion','altas']);
+    assert.equal(r.resultado.reservas_creadas,2);
+    assert.equal(r.cambiosDetectados.filter(i => i.estado === 'Por verificar').length,1);
 });
 
-test('un fallo al preparar una cancelación conserva el rango visible y no bloquea altas independientes', async () => {
-    const {data,db}=F.caso('cancelacion-sin-propuesta',(r,db,hoja)=>{
+test('si aparece un cruce después de preparar, sólo continúa el alta con cabaña disponible',async()=>{
+    const h=await fixture({rechazarCancelacion:true,ocupacion:{cabana:null,ingreso:'2026-10-03',salida:'2026-10-05',tipo:'alojamiento'}});
+    const ocupante=F.reserva({titular:'Persona Anterior Ficticia',cabana:1,fecha_checkin:'2026-10-04',fecha_checkout:'2026-10-06'});
+    h.cliente.db.reserva_estadias.push(F.estadia(ocupante));
+    const guardado=await h.confirmar();
+    const peticion=h.llamadas.find(x=>x.tipo==='altas');
+    assert.deepEqual(Array.from(peticion.args.p_items,i=>i.estadias[0].cabana_numero),[2]);
+    assert.equal(guardado.resultado.reservas_creadas,1);
+});
+
+test('si falla la lectura de ocupación, la cancelación sin rango tampoco habilita escrituras',async()=>{
+    const h=await fixture({rechazarCancelacion:true,ocupacion:{}});
+    const leer=h.cliente.from;
+    h.cliente.from=tabla=>{
+        if(tabla!=='reserva_estadias')return leer(tabla);
+        const q={select:()=>q,order:()=>q,range:async()=>({data:null,error:{message:'Lectura no disponible'}})};
+        return q;
+    };
+    await assert.rejects(h.confirmar(),/No se pudo consultar Proyecto H/);
+    assert.deepEqual(h.llamadas.map(x=>x.tipo),['cancelacion']);
+});
+
+for(const rangoVisible of [true,false]) test(`un fallo de cancelación ${rangoVisible?'con':'sin'} rango visible conserva las cinco altas independientes`, async () => {
+    const cabanas=[2,3,4,6,10];
+    const titulares=['Andrea Ficticia','Clara Ficticia','Diana Ficticia','Elena Ficticia','Fabio Ficticio'];
+    const {data,db}=F.caso('cancelacion-sin-propuesta',(_r,db,hoja)=>{
         const anterior=F.reserva({titular:'Persona Anterior Ficticia',cabana:9});
-        db.reserva_estadias=[F.estadia(anterior)];
-        hoja.reservas.push(F.reserva({id:'otra-alta',titular:'Segunda Persona Ficticia',cabana:2}));
+        db.reserva_estadias=rangoVisible?[F.estadia(anterior)]:[];
+        hoja.reservas=cabanas.map((cabana,i)=>F.reserva({id:'alta-'+cabana,titular:titulares[i],cabana}));
     });
     const context=F.web(data), Q=context.HAIKU_LIBRO_CONSULTAS, cliente=F.cliente(db);
     context.haikuTienePermiso=()=>true;
@@ -106,17 +131,19 @@ test('un fallo al preparar una cancelación conserva el rango visible y no bloqu
     ]};
     const decisiones=new Map(), aprobados=new Set();
     const plan=await Q.prepararIncorporacion(result,decisiones,aprobados,cliente);
-    assert.equal(plan.items.filter(i=>i.categoria==='nuevas'&&i.seleccionado).length,2);
+    assert.equal(plan.items.filter(i=>i.categoria==='nuevas'&&i.seleccionado).length,5);
     const cancelacion=plan.items.find(i=>i.tipoCambio==='cancelar_reserva');
     assert.equal(cancelacion.categoria,'pendientes');
     cliente.rpc=async(nombre,args)=>{
         assert.equal(nombre,'haiku_incorporar_libro_v1');
-        assert.deepEqual(Array.from(args.p_items,i=>i.estadias[0].cabana_numero),[1,2]);
-        return {data:{ok:true,reservas_creadas:2,resultados:[]}};
+        assert.deepEqual(Array.from(args.p_items,i=>i.estadias[0].cabana_numero),cabanas);
+        return {data:{ok:true,reservas_creadas:5,resultados:[]}};
     };
     const guardado=await Q.confirmarIncorporacion(result,decisiones,aprobados,plan,cliente);
-    assert.equal(guardado.resultado.reservas_creadas,2);
-    assert.equal(guardado.cambiosDetectados.length,0);
+    assert.equal(guardado.resultado.reservas_creadas,5);
+    assert.equal(guardado.cambiosDetectados.length,1);
+    assert.equal(guardado.cambiosDetectados[0].estado,'Por verificar');
+    assert.match(guardado.cambiosDetectados[0].descripcion,/La evidencia cambió/);
 });
 
 for (const [nombre, ocupacion, cantidad] of [
