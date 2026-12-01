@@ -6333,7 +6333,7 @@
                 tipo:p.estadia?.antes?.tipo_estadia ?? i.reprogramacion?.propuesta?.snapshot?.estadia?.tipo_estadia ?? s?.tipo_estadia};
         };
         for (const alta of altas) {
-            if (!disponibles && !cambios.some(i => altaDependeDeCancelacion(alta,{ocupacionCancelacion:anterior(i)}))) continue;
+            if (!disponibles && !cambios.some(i => altaCruzaOcupacion(alta,anterior(i)))) continue;
             pendientes.add(alta.id);
             if (alta.seleccionado) (plan.altasAplazadas ||= []).push(alta.id);
             alta.seleccionado = false;
@@ -6677,13 +6677,23 @@
         return a < y && x < b;
     }
 
-    function altaDependeDeCancelacion(item, cancelacion) {
+    function altaCruzaOcupacion(item, ocupacion) {
         const p = item.payload;
         if (!p || !['nuevas','estadias'].includes(item.categoria) && !['reserva_nueva','estadia'].includes(p.tipo)) return false;
-        // Sin rango confirmado no se acredita que el alta sea independiente.
-        const ocupaciones = cancelacion.ocupacionCancelacion ? [cancelacion.ocupacionCancelacion] : cancelacion.ocupacionesCancelacion || [null];
-        return ocupaciones.some(ocupacion => (p.estadias || [p.estadia || p]).some(e =>
-            mismaCabanaYFechasSuperpuestas(rangoEstadiaAlta(e), ocupacion)));
+        return (p.estadias || [p.estadia || p]).some(e => mismaCabanaYFechasSuperpuestas(rangoEstadiaAlta(e),ocupacion));
+    }
+
+    function rangosVerificadosCancelacion(cancelacion) {
+        const rangos = [cancelacion.ocupacionCancelacion, ...(cancelacion.ocupacionesCancelacion || [])];
+        const fechaValida = f => typeof f === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(f) && S.iso(...f.split('-')) === f;
+        return rangos.filter(r => Number.isInteger(Number(r?.cabana)) && Number(r.cabana) > 0 &&
+            fechaValida(r.ingreso) && fechaValida(r.salida) && r.ingreso <= r.salida);
+    }
+
+    function altaDependeDeCancelacion(item, cancelacion) {
+        // Una cancelación sin rango queda en revisión. Cada alta conserva su
+        // comprobación de ocupación vigente al preparar y al confirmar.
+        return rangosVerificadosCancelacion(cancelacion).some(r => altaCruzaOcupacion(item,r));
     }
 
     function dejarIncorporacionPendiente(item, motivos) {
@@ -6886,8 +6896,9 @@
                     ingreso:e.fecha_checkin, salida:e.fecha_checkout, tipo:e.tipo_estadia})));
             const motivos = cruces.map(e => `CAB ${e.cabana} ocupada en Proyecto H por ${e.titular || 'una estadía existente'}` +
                 ` · ${fechaBreve(e.fecha_checkin)} → ${fechaBreve(e.fecha_checkout)} (${e.estado_operativo}). Revisa la reserva antes de incorporar.`);
-            if (!motivos.length && cancelacionesPendientes.some(c => altaDependeDeCancelacion(alta,c)))
-                motivos.push('Primero verifica la cabaña y las fechas de la cancelación pendiente. Después vuelve a preparar.');
+            const cancelacion = !motivos.length && cancelacionesPendientes.find(c => altaDependeDeCancelacion(alta,c));
+            if (cancelacion)
+                motivos.push(`Esta estadía depende de la cancelación pendiente de ${cancelacion.texto}. Revisa esa cancelación antes de incorporar.`);
             if (!motivos.length) continue;
             dejarIncorporacionPendiente(alta, motivos);
             bloqueados.add(alta.id);
@@ -6901,11 +6912,13 @@
         const detalle = () => plan.items.filter(i => i.resultadoCambio).map(i => i.resultadoCambio);
         if (!cambios.length && !cancelaciones.length && !detalle().length)
             return confirmarIncorporacionBase(result, decisiones, aprobados, plan, cliente);
+        const filaCambio = (item, descripcion) => {
+            const {titular,cabana} = presentacionIncorporacion(item);
+            return {titular,cabana,descripcion,tipoCambio:item.tipoCambio};
+        };
         const guardarCambio = async item => {
             if (item.resultadoCambio && item.resultadoCambio.estado !== 'Por verificar') { item.seleccionado = false; return; }
-            const vista = presentacionIncorporacion(item);
-            const fila = {titular: vista.titular, cabana: vista.cabana, descripcion: item.etiquetaCambio,
-                tipoCambio: item.tipoCambio};
+            const fila = filaCambio(item,item.etiquetaCambio);
             try {
                 const mensaje = await item.propuestaCambio.guardar();
                 fila.estado = mensaje === 'ya_coincide' ? 'Ya coincide' : 'Incorporado';
@@ -6921,6 +6934,8 @@
             // Las anulaciones aprobadas liberan ocupación antes de las altas.
             for (const item of cambios.filter(i => i.tipoCambio === 'cancelar_reserva')) await guardarCambio(item);
             const pendientes = cancelaciones.filter(i => !['Incorporado','Ya coincide'].includes(i.resultadoCambio?.estado));
+            for (const item of pendientes) if (!item.resultadoCambio && item.motivos.length && !rangosVerificadosCancelacion(item).length)
+                item.resultadoCambio = {...filaCambio(item,item.motivos.join(' · ')),estado:'Por verificar'};
             const bloqueados = new Set(plan.items.filter(i => i.seleccionado && pendientes.some(c => altaDependeDeCancelacion(i,c))).map(i => i.id));
             // Un pago o estadía dependiente nunca se envía sin su reserva.
             for (let n = -1; n !== bloqueados.size;) {
