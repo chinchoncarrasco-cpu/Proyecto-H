@@ -655,10 +655,9 @@
         }
     });
 
-    const selectorMapa = "#seccion-mapa iframe[data-haiku-mapa-interno]";
+    const selectorMapa = "#seccion-mapa iframe:is([data-haiku-mapa-interno], [data-haiku-mapa-cajon])";
     window.addEventListener("blur", () => {
-        // El navegador puede enviar blur al transferir el foco al mapa interno.
-        // Se espera ese cambio de foco sólo cuando el mapa ya está montado.
+        // El navegador puede enviar blur al transferir el foco a un mapa montado.
         if (!document.querySelector(selectorMapa)) {
             salidaDeHaiku();
             return;

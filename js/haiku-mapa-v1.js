@@ -4,11 +4,15 @@
     const menu = document.querySelector('.menu-item[data-seccion="mapa"]');
     const empty = section?.querySelector(".haiku-mapa-aviso");
     const container = section?.querySelector(".haiku-mapa-viewport");
+    const selector = section?.querySelector(".haiku-mapas-selector");
+    const recintoPanel = section?.querySelector("#haiku-mapas-recinto");
+    const cajonPanel = section?.querySelector("#haiku-mapas-cajon");
     const client = window.haikuSupabase;
     if (!container || !menu || !client) return;
     const root = document.documentElement;
 
     const channel = "haiku:mapa:v1";
+    const cajonChannel = "haiku:mapa-cajon:v1";
     const cameraKey = "haiku:mapa:camara:v1:";
     const rpc = Object.freeze({
         snapshot: "haiku_mapa_dia_v1",
@@ -28,12 +32,14 @@
     const allowed = () => Boolean(identity() && window.haikuTienePermiso?.("cabanas.ver"));
     const isPrivate = () => root.classList.contains("haiku-privacidad-bloqueada")
         || root.classList.contains("haiku-privacidad-arranque");
-    const isOpen = () => !document.hidden && section.getClientRects().length > 0;
+    const sectionIsOpen = () => !document.hidden && section.getClientRects().length > 0;
+    const isOpen = () => activeMap === "haiku" && sectionIsOpen();
     const theme = () => root.dataset.haikuTema === "oscuro" ? "dark" : "light";
     const uuid = value => typeof value === "string" && /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(value);
     const guestMethods = new Set(["guestTags","guestSigned","guestPhoto","guestVehiclePhotos"]);
     const canReadGuest = () => window.haikuTienePermiso?.("huespedes.ver");
     let frame = null, user = null, ready = false, initialSnapshot = null;
+    let activeMap = "haiku", cajonFrame = null, cajonUser = null;
     let cameraAccount = null, camera = null;
 
     function validCamera(value) {
@@ -73,6 +79,39 @@
         user = null;
         initialSnapshot = null;
         empty.hidden = false;
+    }
+
+    function postCajonTheme() {
+        cajonFrame?.contentWindow?.postMessage({channel:cajonChannel, type:"theme", theme:theme()}, "*");
+    }
+
+    function mountCajon() {
+        if (!cajonPanel || cajonFrame) return;
+        cajonFrame = document.createElement("iframe");
+        cajonFrame.title = "Mapa turístico del Cajón del Maipo";
+        cajonFrame.setAttribute("data-haiku-mapa-cajon", "");
+        cajonFrame.setAttribute("sandbox", "allow-scripts allow-popups allow-popups-to-escape-sandbox");
+        cajonFrame.referrerPolicy = "no-referrer";
+        cajonFrame.addEventListener("load", postCajonTheme);
+        cajonFrame.src = "assets/mapa/cajon-del-maipo.html?v=1&embed=haku#theme=" + theme();
+        cajonUser = identity();
+        cajonPanel.append(cajonFrame);
+    }
+
+    function clearCajon() {
+        cajonFrame?.remove();
+        cajonFrame = null;
+        cajonUser = null;
+    }
+
+    function showMap(name) {
+        activeMap = name;
+        if (!selector || !recintoPanel || !cajonPanel) return;
+        recintoPanel.hidden = name !== "haiku";
+        cajonPanel.hidden = name !== "cajon";
+        for (const option of selector.querySelectorAll("[data-haiku-mapa-vista]")) {
+            option.setAttribute("aria-pressed", String(option.dataset.haikuMapaVista === name));
+        }
     }
 
     async function query(method, args) {
@@ -127,10 +166,17 @@
     }
 
     function sync() {
-        const permitted = allowed(), unlocked = !isPrivate(), open = isOpen();
+        const permitted = allowed(), unlocked = !isPrivate();
         menu.hidden = !permitted;
-        if (frame && (!permitted || !unlocked || identity() !== user || (!ready && !open))) clearFrame();
-        if (!permitted || !unlocked || !open || frame) return;
+        if (selector) selector.hidden = !permitted || !unlocked;
+        if (frame && (!permitted || !unlocked || identity() !== user || (!ready && !isOpen()))) clearFrame();
+        if (cajonFrame && (!permitted || !unlocked || identity() !== cajonUser)) clearCajon();
+        if (!permitted || !unlocked || !sectionIsOpen()) return;
+        if (activeMap === "cajon") {
+            mountCajon();
+            return;
+        }
+        if (frame) return;
         frame = document.createElement("iframe");
         frame.title = "Mapa interactivo del recinto";
         frame.setAttribute("data-haiku-mapa-interno", "");
@@ -168,6 +214,13 @@
 
     window.addEventListener("message", async event => {
         const msg = event.data, source = frame;
+        if (cajonFrame && event.source === cajonFrame.contentWindow && event.origin === "null") {
+            if (msg?.channel === cajonChannel && msg.type === "focus-lost" && activeMap === "cajon"
+                && sectionIsOpen() && allowed() && !isPrivate() && cajonUser === identity()) {
+                window.HAIKU_PRIVACIDAD?.verificarFocoMapa?.();
+            }
+            return;
+        }
         if (!source || event.source !== source.contentWindow || event.origin !== "null"
             || msg?.channel !== channel || user !== identity() || !allowed() || isPrivate()) return;
         if (msg.type === "focus-lost") {
@@ -216,11 +269,21 @@
     });
 
     menu.addEventListener("click", () => { sync(); refresh(); });
+    selector?.addEventListener("click", event => {
+        const name = event.target.closest("button")?.dataset.haikuMapaVista;
+        if ((name !== "haiku" && name !== "cajon") || name === activeMap || !allowed() || isPrivate()) return;
+        showMap(name);
+        sync();
+        refresh();
+    });
     window.addEventListener("haiku:auth-ready", sync);
     window.addEventListener("haiku:privacidad-cambio", sync);
     client.auth.onAuthStateChange(event => {
         if (event !== "SIGNED_OUT") return;
         clearFrame();
+        clearCajon();
+        showMap("haiku");
+        if (selector) selector.hidden = true;
         menu.hidden = true;
     });
     if (root.classList.contains("haiku-privacidad-arranque")) {
@@ -235,6 +298,7 @@
     observer.observe(section, {attributes:true,attributeFilter:["class","hidden"]});
     new MutationObserver(() => {
         if (ready) post({type:"theme", theme:theme()});
+        postCajonTheme();
     }).observe(root,{attributes:true,attributeFilter:["data-haiku-tema"]});
     document.addEventListener("visibilitychange", () => { sync(); refresh(); });
     document.addEventListener("haiku:resumen-datos-actualizados", refresh);
