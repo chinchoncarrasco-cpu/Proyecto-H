@@ -120,6 +120,29 @@ async function run(browser, {width, height, dark, phone}) {
         assert.equal(await results.getByRole("button",{name:/^Museo Ferrocarril/}).count(), 0);
         await search.clear();
 
+        const additions = [
+            ["el-melocoton", "Route G25", "Camino al Volcán 28700", "-33.706732,-70.333212"],
+            ["san-alfonso", "Refugio Animal Cascada", "Camino al Volcán 31087", "-33.731262,-70.315112"],
+            ["san-gabriel", "Cabalgatas Inti", "Camino al Volcán 41550", "-33.782190,-70.239757"],
+            ["san-jose-de-maipo", "Adicción del Maipo", "Camino al Volcán 19880", "-33.641483,-70.353335"],
+        ];
+        for (const [town, name, address, coordinates] of additions) {
+            await locality.selectOption(town);
+            await results.getByRole("button",{name:new RegExp("^" + name)}).click();
+            await details.getByText(address,{exact:false}).first().waitFor();
+            const link = await details.getByRole("link",{name:"Abrir en Google Maps"}).getAttribute("href");
+            assert.equal(new URL(link).searchParams.get("query"),coordinates);
+        }
+        await results.getByRole("button",{name:/^Paseo Artesanal Inmaculada/}).click();
+        await details.getByText(/Marcador en la localidad/).waitFor();
+        const fairLink = await details.getByRole("link",{name:"Abrir en Google Maps"}).getAttribute("href");
+        assert.match(new URL(fairLink).searchParams.get("query"),/Inmaculada 120/);
+
+        await search.fill("El Montañés");
+        await results.getByRole("button",{name:/^Paladino Restaurant/}).click();
+        await details.getByText("+56 9 9234 3879",{exact:true}).waitFor();
+        await search.clear();
+
         if (dark === phone) {
             const mapTowns = await map.locator("#atlas-data").evaluate(script => JSON.parse(script.textContent).towns);
             for (const town of mapTowns) {
@@ -131,8 +154,18 @@ async function run(browser, {width, height, dark, phone}) {
 
         await locality.selectOption("la-obra");
         const pin = canvas.locator(".place-pin[data-place='la-obra-arrebol']");
+        const markerNames = canvas.locator("#map-labels").getByText(/^Arrebol(?: Restobar)?$/);
+        await pin.waitFor({state:"visible"});
+        assert.equal(await markerNames.count(), 0);
+        await preview.waitFor({state:"hidden"});
         if (phone) await pin.tap();
-        else await pin.hover();
+        else {
+            await pin.hover();
+            await preview.getByRole("heading",{name:"Arrebol Restobar"}).waitFor({state:"visible"});
+            await search.hover();
+            await preview.waitFor({state:"hidden"});
+            await pin.hover();
+        }
         await preview.getByRole("heading",{name:"Arrebol Restobar"}).waitFor({state:"visible"});
         await preview.getByText("pizzas de masa madre").first().waitFor();
         await preview.getByText("+56 9 4223 4130").first().waitFor();
@@ -246,7 +279,7 @@ async function run(browser, {width, height, dark, phone}) {
             await sources.waitFor({state:"hidden"});
         }
         assert.deepEqual(errors,[]);
-        console.log(width + " px",dark?"oscuro":"claro","inicio, localidades, fichas, búsqueda y 17 senderos OK");
+        console.log(width + " px",dark?"oscuro":"claro","localidades, nombres al pasar el mouse, turismo y rutas OK");
     } finally {
         await context.close();
     }
