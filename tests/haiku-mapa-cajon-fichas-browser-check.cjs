@@ -12,7 +12,7 @@ const scripts = new Set([
 const types = {
     ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8",
     ".css": "text/css; charset=utf-8", ".svg": "image/svg+xml",
-    ".woff2": "font/woff2", ".png": "image/png", ".jpg": "image/jpeg",
+    ".woff2": "font/woff2", ".png": "image/png", ".jpg": "image/jpeg", ".webp": "image/webp",
 };
 const location = {latitude:-33.6974,longitude:-70.3348,accuracy:25};
 const withinView = ([x, y, width, height], [px, py]) =>
@@ -143,8 +143,13 @@ async function run(browser, {width, height, dark, phone}) {
         await locality.selectOption("el-melocoton");
         assert.deepEqual(await getView(), initial);
         await search.fill("Museo Ferrocarril a El Volcán");
-        await results.getByRole("button",{name:/Estación El Melocotón/}).waitFor();
+        await results.getByRole("button",{name:/Estación El Melocotón/}).click();
         assert.equal(await results.getByRole("button",{name:/^Museo Ferrocarril/}).count(), 0);
+        const cover = details.getByRole("link",{name:"Ver foto completa de Estación El Melocotón"});
+        const image = cover.getByRole("img",{name:"Estación ferroviaria de El Melocotón"});
+        await image.waitFor();
+        assert(await image.evaluate(img => img.naturalWidth > 0 && img.clientHeight > 50));
+        await details.getByRole("link",{name:/Carlos Teixidor Cadenas/}).waitFor();
         await search.clear();
 
         const additions = [

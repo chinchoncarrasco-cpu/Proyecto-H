@@ -97,7 +97,7 @@
         cajonFrame.setAttribute("sandbox", "allow-scripts allow-popups allow-popups-to-escape-sandbox");
         cajonFrame.referrerPolicy = "no-referrer";
         cajonFrame.addEventListener("load", postCajonTheme);
-        cajonFrame.src = "assets/mapa/cajon-del-maipo.html?v=7&embed=haku#theme=" + theme();
+        cajonFrame.src = "assets/mapa/cajon-del-maipo.html?v=8&embed=haku#theme=" + theme();
         cajonUser = identity();
         cajonPanel.append(cajonFrame);
     }
