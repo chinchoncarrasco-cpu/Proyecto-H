@@ -39,7 +39,7 @@ const html=`<!doctype html><html lang="es"><head><meta charset="utf-8"><meta nam
   await detail.getByRole('checkbox',{name:'Controles (2tv/1ac)',exact:true}).waitFor();
   const checksIn=sector=>detail.locator(`[data-co-sector="${sector}"] [data-co-required] .co-check > span`).allTextContents();
   assert.deepEqual(await checksIn('cocina'),['Bowls','Copa de vino','Copa flauta','Llave de gas','Refri','Piso']);
-  assert.deepEqual(await checksIn('bano'),['Secador','Calefactor apagado','Toallas','Piso']);
+  assert.deepEqual(await checksIn('bano'),['Secador','Calefactor','Toallas','Piso']);
   assert.deepEqual(await checksIn('living'),['Manilla','Cama / Debajo','Controles (2tv/1ac)','Cajones / Clóset','AC','TV','Ventanales / Cortinas','Piso']);
   assert.deepEqual(await checksIn('terraza'),['Atizador','Escobillón / Pala','Mesa / Sillas','Cojines','Piso']);
   const controlLabels=await page.evaluate(()=>Array.from({length:11},(_,i)=>window.obtenerEtiquetaControlesCabana(i+1,'2026-11-05')));
@@ -122,7 +122,7 @@ const html=`<!doctype html><html lang="es"><head><meta charset="utf-8"><meta nam
   await modal.locator('[data-found="2"]').click();await modal.getByRole('button',{name:'Listo',exact:true}).click();await modal.waitFor({state:'detached'});
   for(const input of await detail.locator('[data-co-point]:not([data-co-point=bano_calefactor])').all())await input.check();
   const heater=detail.locator('[data-co-point=bano_calefactor]');
-  await detail.locator('[data-co-progress]').filter({hasText:'Calefactor apagado pendiente'}).waitFor();
+  await detail.locator('[data-co-progress]').filter({hasText:'Calefactor pendiente'}).waitFor();
   await detail.locator('[data-co-finish]').click();
   assert.equal(await heater.evaluate(input=>document.activeElement===input),true,'Continuar lleva al check obligatorio pendiente');
   assert.equal(await detail.locator('.co-inventory[open]').count(),0);
