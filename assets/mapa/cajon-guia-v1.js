@@ -326,6 +326,180 @@ const cajonGuide = {
     "node3440239529": {
       "description": "Panadería de San Gabriel junto a Camino al Volcán.",
       "tags": "panadería amasandería pan compras abarrotes"
+    },
+    "el-rincon-de-susana": {
+      "description": "Cocina chilena casera con cazuela, pantrucas y preparaciones al horno de barro.",
+      "tags": "comida chilena cocina chilena almuerzo cazuela pantrucas empanadas pastel de choclo horno de barro",
+      "phone": "+56 2 2871 2237",
+      "contactSource": "https://es.restaurantguru.com/El-rincon-de-Susana-Puente-Alto"
+    },
+    "alto-del-canelo": {
+      "description": "Parrilla y vinos artesanales en El Canelo. Consulta disponibilidad para almorzar o reservar.",
+      "tags": "comida chilena parrilla carnes asado vinos artesanales eventos",
+      "phone": "+56 9 8902 5734",
+      "hours": [
+        "Consultar disponibilidad"
+      ],
+      "contactSource": "https://altodelcanelo.cl/contacto.html"
+    },
+    "trattoria-bramasole": {
+      "description": "Trattoria en El Canelo con pastas, pizzas y platos de la casa.",
+      "tags": "trattoria comida italiana pasta pizza gnocchi"
+    },
+    "antiguo-sueno": {
+      "description": "Restaurante y cafetería en El Manzano con sándwiches, pizzas y platos de la casa.",
+      "tags": "comida chilena cocina chilena cafetería sándwiches almuerzo pizza",
+      "phone": "+56 9 8790 0077"
+    },
+    "las-riendas-del-manzano": {
+      "description": "Restaurante de comida chilena en el sector comercial de El Manzano.",
+      "tags": "comida chilena cocina chilena platos caseros almuerzo"
+    },
+    "la-costilleria-bbq": {
+      "description": "Local de parrilla y preparaciones a la barbacoa en El Manzano.",
+      "tags": "parrilla barbecue bbq costillas carne",
+      "phone": "+56 9 9870 2744",
+      "contactSource": "https://wanderlog.com/es/list/geoCategory/377913"
+    },
+    "restaurante-casa-maipo": {
+      "description": "Restaurante de Casa Maipo Lodge en El Manzano. Consulta la modalidad de atención y las reservas.",
+      "tags": "magma casa maipo restaurante lodge hotel almuerzo reserva",
+      "phone": "+56 9 5194 5139",
+      "contactSource": "https://casamaipo.cl/contacto/"
+    },
+    "thor-restobar": {
+      "description": "Restobar de El Manzano con una carta de cocina fusión.",
+      "tags": "thor restobar bar restaurante cocina fusion"
+    },
+    "cilantro-tapas-bar": {
+      "description": "Tapas españolas y cocina de influencias internacionales en una casona de Guayacán.",
+      "tags": "tapas bar comida española internacional cocina restaurante",
+      "phone": "+56 9 6647 0762",
+      "contactSource": "https://wanderlog.com/es/list/geoCategory/377913"
+    },
+    "terraqueo-restoran": {
+      "description": "Restaurante de cocina internacional en el acceso a San José de Maipo.",
+      "tags": "terraqueo restaurant cocina fusión internacional",
+      "phone": "+56 9 7863 0875",
+      "contactSource": "https://wanderlog.com/es/list/geoCategory/377913"
+    },
+    "restaurant-entre-montanas": {
+      "description": "Restaurante de cocina chilena en el acceso al pueblo de San José de Maipo.",
+      "tags": "comida chilena cocina chilena almuerzo comida típica"
+    },
+    "carcasson-restobar": {
+      "description": "Restobar de San José de Maipo con terraza.",
+      "tags": "carcasson carcasson bar restobar terraza cocina"
+    },
+    "restaurant-inesita": {
+      "description": "Restaurante familiar y residencial en calle Comercio, San José de Maipo.",
+      "tags": "comida chilena cocina chilena residencial restaurante almuerzo",
+      "phone": "+56 2 2861 1012"
+    },
+    "deli-empanadas": {
+      "description": "Local de empanadas en el centro de San José de Maipo.",
+      "tags": "empanadas comida rápida comida chilena para llevar",
+      "phone": "+56 9 9170 3084"
+    },
+    "luka-food-and-coffee": {
+      "description": "Restaurante informal y cafetería cerca de la plaza de San José de Maipo.",
+      "tags": "luka café cafetería almuerzo sanguches sandwiches comida",
+      "phone": "+56 9 8686 5465"
+    },
+    "pizzeria-la-corona": {
+      "description": "Pizzería de San José de Maipo con pizzas y pastas.",
+      "tags": "pizzería italiana pizza pasta bar",
+      "phone": "+56 9 3279 3011"
+    },
+    "casona-vizcamaipo": {
+      "description": "Restaurante de comida casera y platos chilenos cerca de la plaza de San José de Maipo.",
+      "tags": "comida chilena cocina chilena casera almuerzo casona vizca maipo restaurante",
+      "phone": "+56 9 3707 6027"
+    },
+    "kiuvo-restorant": {
+      "description": "Restaurante familiar cerca del centro de San José de Maipo.",
+      "tags": "kiuvo restaurant almuerzo familiar"
+    },
+    "origenes-restobar": {
+      "description": "Restobar de calle Comercio, en San José de Maipo.",
+      "tags": "origenes restobar restaurante bar cena"
+    },
+    "restaurante-hosteria-millahue": {
+      "description": "Restaurante de la hostería. Consulta por sus programas de comida y la modalidad de visita.",
+      "tags": "millahue restaurante hostería almuerzo día de campo reserva",
+      "phone": "+56 2 2861 2020",
+      "contactSource": "https://hosteriamillahue.com/contacto/"
+    },
+    "chey-melocoton": {
+      "description": "Sucursal de El Melocotón de Sanguchería CHEY, con sándwiches y hamburguesas.",
+      "tags": "chey sanguchería sandwich hamburguesería comida rápida para llevar",
+      "phone": "+56 9 7652 5118"
+    },
+    "casa-rustica-peru-fusion": {
+      "description": "Restaurante de cocina peruana fusión en el tramo de La Queña, El Melocotón.",
+      "tags": "casa rustica peru fusion comida peruana cocina peruana restaurante la queña"
+    },
+    "restaurante-bacco": {
+      "description": "Restaurante familiar de El Melocotón en el sector de Caleta del Maipo.",
+      "tags": "bacco almuerzo familiar comida"
+    },
+    "caleta-del-maipo": {
+      "description": "Restaurante de pescados y mariscos en El Melocotón.",
+      "tags": "pescado mariscos caleta empanadas frutos del mar",
+      "phone": "+56 9 9882 0417"
+    },
+    "espacio-cordillerano": {
+      "description": "Restaurante y centro recreativo en Camino al Volcán, cerca del acceso a San Alfonso. Consulta por los programas de almuerzo.",
+      "tags": "tenedor libre restaurante almuerzo piscina temperada programas familiar"
+    },
+    "restaurante-casa-primal": {
+      "description": "Bar y restaurante de Casa Primal Lodge. Consulta las condiciones de visita y reserva.",
+      "tags": "casa primal lodge hotel restaurante bar cocina reserva",
+      "phone": "+56 9 9076 7470",
+      "contactSource": "https://casaprimal.cl/pre-check-in/"
+    },
+    "terruno-san-alfonso": {
+      "description": "Restaurante de San Alfonso con costillar, preparaciones a lo pobre y opciones de verduras.",
+      "tags": "terruño mi terruño comida chilena cocina chilena costillar parrilla almuerzo"
+    },
+    "la-aduana-san-alfonso": {
+      "description": "Restaurante familiar en el núcleo de San Alfonso.",
+      "tags": "la aduana restaurante almuerzo familiar"
+    },
+    "entre-pisco-y-pebre": {
+      "description": "Restaurante de comida chilena junto al acceso de Cascada de las Ánimas.",
+      "tags": "comida chilena cocina chilena pebre pisco empanadas almuerzo",
+      "phone": "+56 9 9030 6425",
+      "contactSource": "https://www.800.cl/?id=1097&id_Ficha=12814"
+    },
+    "emporio-del-yeso": {
+      "description": "Parada de café y comida al paso en el camino al Embalse El Yeso, sector Los Chacayes.",
+      "tags": "emporio cafe cafetería empanadas comida al paso camino al embalse el yeso"
+    },
+    "restaurante-chicos-malos": {
+      "description": "Restaurante de montaña con cocina chilena en Baños Morales.",
+      "tags": "chicos malos comida chilena cocina chilena almuerzo refugio montaña",
+      "phone": "+56 9 9323 6424"
+    },
+    "restaurante-hosteria-banos-morales": {
+      "description": "Desayunos, almuerzos y cenas de cocina chilena en la hostería de Baños Morales.",
+      "tags": "comida chilena cocina chilena hosteria desayunos almuerzo cena",
+      "phone": "+56 9 9741 1912"
+    },
+    "restaurante-refugio-aleman": {
+      "description": "Restaurante del refugio de montaña, abierto al público general. Consulta por horarios y reserva.",
+      "tags": "refugio alemán aleman club andino restaurante montaña lo valdes comida",
+      "phone": "+56 9 7899 1478"
+    },
+    "el-olivillo-restaurante": {
+      "description": "Restaurante del lodge con cocina chilena y latinoamericana. Consulta disponibilidad con el hotel.",
+      "tags": "el olivillo el morado lodge comida chilena cocina chilena comida latinoamericana restaurante bar",
+      "phone": "+56 9 9206 2830"
+    },
+    "node6808413217": {
+      "description": "La Taberna Restaurant Bar funciona en Cabañas La Bella Durmiente, en San Alfonso.",
+      "tags": "la taberna restaurant bar restobar temática medieval san alfonso",
+      "contactSource": "https://www.cajondelmaipo.com/lugar/la-taberna/"
     }
   },
   "places": [
@@ -544,6 +718,446 @@ const cajonGuide = {
       "addr": "Comercio 19809",
       "source": "https://cl.todosnegocios.com/el-emporio-del-caj%C3%B3n_1m-9-9176-8406",
       "featured": true
+    },
+    {
+      "id": "el-rincon-de-susana",
+      "name": "El Rincón de Susana",
+      "cat": "comer",
+      "kind": "Restaurante chileno",
+      "townId": "las-vertientes",
+      "ll": [
+        -70.468889,
+        -33.5864003
+      ],
+      "addr": "Camino al Volcán 3104",
+      "source": "https://escapadascajondelmaipo.com/trip/restaurante-el-rincon-de-susana-las-vertientes-cajon-del-maipo/"
+    },
+    {
+      "id": "alto-del-canelo",
+      "name": "Alto del Canelo",
+      "cat": "comer",
+      "kind": "Restaurante y centro de eventos",
+      "townId": "el-canelo",
+      "ll": [
+        -70.4548017,
+        -33.5765253
+      ],
+      "addr": "Camino al Volcán, paradero 16½",
+      "source": "https://altodelcanelo.cl/restaurante.html"
+    },
+    {
+      "id": "trattoria-bramasole",
+      "name": "Trattoria Bramasole",
+      "cat": "comer",
+      "kind": "Restaurante italiano",
+      "townId": "el-canelo",
+      "ll": [
+        -70.455047,
+        -33.576587
+      ],
+      "addr": "Camino al Volcán",
+      "source": "https://www.bramasole.cl/"
+    },
+    {
+      "id": "antiguo-sueno",
+      "name": "Antiguo Sueño Restorán",
+      "cat": "comer",
+      "kind": "Restaurante y café",
+      "townId": "el-manzano",
+      "ll": [
+        -70.396816,
+        -33.5837673
+      ],
+      "addr": "Camino al Volcán 10860",
+      "source": "https://antiguo-sueno.vercel.app/",
+      "geoSource": "https://wanderlog.com/es/place/details/1339477/antiguo-sueño-restorán"
+    },
+    {
+      "id": "las-riendas-del-manzano",
+      "name": "Las Riendas del Manzano",
+      "cat": "comer",
+      "kind": "Restaurante chileno",
+      "townId": "el-manzano",
+      "ll": [
+        -70.3926334,
+        -33.5861885
+      ],
+      "addr": "Camino al Volcán 11321, local 12",
+      "source": "https://restaurantess.cl/las-riendas-del-manzano-el-manzano/"
+    },
+    {
+      "id": "la-costilleria-bbq",
+      "name": "La Costillería BBQ",
+      "cat": "comer",
+      "kind": "Parrilla",
+      "townId": "el-manzano",
+      "ll": [
+        -70.391727,
+        -33.586701
+      ],
+      "addr": "Camino al Volcán 11321, local 11",
+      "source": "https://www.tripadvisor.cl/Restaurant_Review-g303680-d26227131-Reviews-La_Costilleria_BBQ-San_Jose_de_Maipo_Santiago_Metropolitan_Region.html"
+    },
+    {
+      "id": "restaurante-casa-maipo",
+      "name": "Magma Restaurante · Casa Maipo",
+      "cat": "comer",
+      "kind": "Restaurante de hotel",
+      "townId": "el-manzano",
+      "ll": [
+        -70.4142347,
+        -33.5785578
+      ],
+      "addr": "Camino al Volcán 9660, interior",
+      "source": "https://casamaipo.cl/carta-magma-restaurante/",
+      "geoSource": "https://casamaipo.cl/contacto/"
+    },
+    {
+      "id": "thor-restobar",
+      "name": "Thor Restobar",
+      "cat": "comer",
+      "kind": "Restobar",
+      "townId": "el-manzano",
+      "source": "https://www.sanjosedemaipo.cl/comuna/localidades/el-manzano/"
+    },
+    {
+      "id": "cilantro-tapas-bar",
+      "name": "Cilantro Restaurante Tapas Bar",
+      "cat": "comer",
+      "kind": "Restaurante de tapas",
+      "townId": "guayacan",
+      "ll": [
+        -70.351536,
+        -33.6061
+      ],
+      "addr": "Camino al Volcán 15687",
+      "source": "https://www.cilantrorestaurant.cl/menu.html"
+    },
+    {
+      "id": "terraqueo-restoran",
+      "name": "Terráqueo Restorán",
+      "cat": "comer",
+      "kind": "Restaurante internacional",
+      "townId": "san-jose-de-maipo",
+      "ll": [
+        -70.3507656,
+        -33.6229827
+      ],
+      "addr": "Camino al Volcán 17647",
+      "source": "https://www.tripadvisor.cl/Restaurant_Review-g303680-d28659916-Reviews-Terraqueo_Restaurant-San_Jose_de_Maipo_Santiago_Metropolitan_Region.html"
+    },
+    {
+      "id": "restaurant-entre-montanas",
+      "name": "Restaurant Entre Montañas",
+      "cat": "comer",
+      "kind": "Restaurante chileno",
+      "townId": "san-jose-de-maipo",
+      "ll": [
+        -70.3509822,
+        -33.628009
+      ],
+      "addr": "Comercio 18357",
+      "source": "https://wanderlog.com/es/list/geoCategory/377913"
+    },
+    {
+      "id": "carcasson-restobar",
+      "name": "Espacio Carcasson",
+      "cat": "comer",
+      "kind": "Restobar",
+      "townId": "san-jose-de-maipo",
+      "ll": [
+        -70.351887,
+        -33.633999
+      ],
+      "addr": "Comercio 19041, acceso por Camino al Volcán",
+      "source": "https://www.tripadvisor.cl/Restaurant_Review-g303680-d12201722-Reviews-Carcasson-San_Jose_de_Maipo_Santiago_Metropolitan_Region.html",
+      "geoSource": "https://wanderlog.com/es/place/details/16700581"
+    },
+    {
+      "id": "restaurant-inesita",
+      "name": "Restaurant Inesita",
+      "cat": "comer",
+      "kind": "Restaurante y residencial",
+      "townId": "san-jose-de-maipo",
+      "ll": [
+        -70.351997,
+        -33.636588
+      ],
+      "addr": "Comercio 19321",
+      "source": "https://www.tripadvisor.cl/Restaurant_Review-g303680-d23934668-Reviews-Restaurant_Inesita-San_Jose_de_Maipo_Santiago_Metropolitan_Region.html"
+    },
+    {
+      "id": "deli-empanadas",
+      "name": "Deli Empanadas",
+      "cat": "comer",
+      "kind": "Empanadas",
+      "townId": "san-jose-de-maipo",
+      "ll": [
+        -70.352131,
+        -33.639423
+      ],
+      "addr": "Comercio 19614",
+      "source": "https://www.tripadvisor.cl/Restaurant_Review-g303680-d23736942-Reviews-Deli_Empanadas-San_Jose_de_Maipo_Santiago_Metropolitan_Region.html"
+    },
+    {
+      "id": "luka-food-and-coffee",
+      "name": "Luka Food & Coffee",
+      "cat": "comer",
+      "kind": "Restaurante y café",
+      "townId": "san-jose-de-maipo",
+      "ll": [
+        -70.352214,
+        -33.640347
+      ],
+      "addr": "Comercio 19744",
+      "source": "https://www.instagram.com/luka.resto/",
+      "geoSource": "https://wanderlog.com/es/list/geoCategory/377913"
+    },
+    {
+      "id": "pizzeria-la-corona",
+      "name": "Pizzería La Corona",
+      "cat": "comer",
+      "kind": "Pizzería y bar",
+      "townId": "san-jose-de-maipo",
+      "ll": [
+        -70.354068,
+        -33.640657
+      ],
+      "addr": "Uno Sur 151",
+      "source": "https://pizzeria-la-corona.ola.click/info"
+    },
+    {
+      "id": "casona-vizcamaipo",
+      "name": "Casona Vizcamaipo",
+      "cat": "comer",
+      "kind": "Restaurante chileno",
+      "townId": "san-jose-de-maipo",
+      "ll": [
+        -70.3546764,
+        -33.6411638
+      ],
+      "source": "https://www.casonavizcamaipo.cl/"
+    },
+    {
+      "id": "kiuvo-restorant",
+      "name": "Kiuvo Restorant",
+      "cat": "comer",
+      "kind": "Restaurante familiar",
+      "townId": "san-jose-de-maipo",
+      "ll": [
+        -70.3537036,
+        -33.6425883
+      ],
+      "source": "https://www.google.cl/travel/hotels/entity/ChoIwOy_26aelIueARoNL2cvMTFnZjVrejRzbBAB?gl=cl&hl=es"
+    },
+    {
+      "id": "origenes-restobar",
+      "name": "Orígenes Restobar",
+      "cat": "comer",
+      "kind": "Restobar",
+      "townId": "san-jose-de-maipo",
+      "ll": [
+        -70.3525193,
+        -33.6439282
+      ],
+      "addr": "Comercio 20152",
+      "source": "https://www.google.cl/travel/hotels/entity/ChoIwOy_26aelIueARoNL2cvMTFnZjVrejRzbBAB?gl=cl&hl=es"
+    },
+    {
+      "id": "restaurante-hosteria-millahue",
+      "name": "Restaurante Hostería Millahue",
+      "cat": "comer",
+      "kind": "Restaurante de hostería",
+      "townId": "el-melocoton",
+      "ll": [
+        -70.3337668,
+        -33.6889809
+      ],
+      "addr": "Camino al Volcán 26784",
+      "source": "https://hosteriamillahue.com/"
+    },
+    {
+      "id": "chey-melocoton",
+      "name": "Sanguchería CHEY · El Melocotón",
+      "cat": "comer",
+      "kind": "Sanguchería y hamburguesería",
+      "townId": "el-melocoton",
+      "ll": [
+        -70.335581,
+        -33.693734
+      ],
+      "addr": "Camino al Volcán 27263",
+      "source": "https://wanderlog.com/es/place/details/16172464/sangucheria-chey--sucursal-melocotón"
+    },
+    {
+      "id": "casa-rustica-peru-fusion",
+      "name": "Casa Rústica Perú Fusión",
+      "cat": "comer",
+      "kind": "Restaurante peruano",
+      "townId": "el-melocoton",
+      "ll": [
+        -70.3332164,
+        -33.70665
+      ],
+      "addr": "Camino al Volcán, cerca de La Queña",
+      "source": "https://www.google.cl/travel/hotels/entity/ChkI_9nb1IeXhd08Gg0vZy8xMWgwMDJ6ZF80EAE",
+      "featured": true
+    },
+    {
+      "id": "restaurante-bacco",
+      "name": "Restaurante Bacco",
+      "cat": "comer",
+      "kind": "Restaurante familiar",
+      "townId": "el-melocoton",
+      "ll": [
+        -70.3312144,
+        -33.7156588
+      ],
+      "addr": "Camino al Volcán",
+      "source": "https://www.google.cl/travel/hotels/entity/ChkI_9nb1IeXhd08Gg0vZy8xMWgwMDJ6ZF80EAE"
+    },
+    {
+      "id": "caleta-del-maipo",
+      "name": "Caleta del Maipo",
+      "cat": "comer",
+      "kind": "Restaurante de pescados y mariscos",
+      "townId": "el-melocoton",
+      "ll": [
+        -70.3312527,
+        -33.7159304
+      ],
+      "addr": "Camino al Volcán 29010",
+      "source": "https://carta.menu/restaurants/san-gabriel-8/caleta-del-maipo-2",
+      "geoSource": "https://www.google.cl/travel/hotels/entity/ChkI_9nb1IeXhd08Gg0vZy8xMWgwMDJ6ZF80EAE"
+    },
+    {
+      "id": "espacio-cordillerano",
+      "name": "Espacio Cordillerano",
+      "cat": "comer",
+      "kind": "Restaurante y centro recreativo",
+      "townId": "san-alfonso",
+      "ll": [
+        -70.3264318,
+        -33.7227077
+      ],
+      "addr": "Camino al Volcán 29628",
+      "source": "https://es.restaurantguru.com/Espacio-Cordillerano-Puente-Alto",
+      "geoSource": "https://es.restaurantguru.com/Espacio-cordillerano-Chile"
+    },
+    {
+      "id": "restaurante-casa-primal",
+      "name": "Restaurante Casa Primal",
+      "cat": "comer",
+      "kind": "Restaurante de hotel",
+      "townId": "san-alfonso",
+      "ll": [
+        -70.319258,
+        -33.7275128
+      ],
+      "addr": "Camino al Volcán 30517",
+      "source": "https://casaprimal.cl/br/restaurant/"
+    },
+    {
+      "id": "terruno-san-alfonso",
+      "name": "Terruño",
+      "cat": "comer",
+      "kind": "Restaurante chileno",
+      "townId": "san-alfonso",
+      "ll": [
+        -70.3166927,
+        -33.7295479
+      ],
+      "addr": "Camino al Volcán 30841",
+      "source": "https://www.lacarte.cl/menu/574/terruno/"
+    },
+    {
+      "id": "la-aduana-san-alfonso",
+      "name": "La Aduana",
+      "cat": "comer",
+      "kind": "Restaurante familiar",
+      "townId": "san-alfonso",
+      "ll": [
+        -70.3156553,
+        -33.7300549
+      ],
+      "addr": "Camino al Volcán",
+      "source": "https://www.google.cl/travel/hotels/entity/ChkI_9nb1IeXhd08Gg0vZy8xMWgwMDJ6ZF80EAE"
+    },
+    {
+      "id": "entre-pisco-y-pebre",
+      "name": "Entre Pisco y Pebre",
+      "cat": "comer",
+      "kind": "Restaurante chileno",
+      "townId": "san-alfonso",
+      "ll": [
+        -70.3158546,
+        -33.7304732
+      ],
+      "addr": "Camino al Volcán 31011",
+      "source": "https://www.tripadvisor.cl/Restaurant_Review-g1646578-d13568368-Reviews-Entre_Pisco_y_Pebre-San_Alfonso_San_Jose_de_Maipo_Santiago_Metropolitan_Region.html"
+    },
+    {
+      "id": "emporio-del-yeso",
+      "name": "Emporio del Yeso",
+      "cat": "comer",
+      "kind": "Cafetería y comida al paso",
+      "townId": "los-chacayes",
+      "ll": [
+        -70.161549,
+        -33.757553
+      ],
+      "addr": "Camino al Embalse El Yeso",
+      "source": "https://wanderlog.com/place/details/16172465/emporio-del-yeso"
+    },
+    {
+      "id": "restaurante-chicos-malos",
+      "name": "Restaurante Los Chicos Malos",
+      "cat": "comer",
+      "kind": "Restaurante chileno",
+      "townId": "banos-morales",
+      "ll": [
+        -70.0609346,
+        -33.8232455
+      ],
+      "source": "https://vymaps.com/CL/Los-Chicos-Malos-3317/",
+      "geoSource": "https://www.google.cl/travel/hotels/entity/CgsIx8mt7876jerlARAB?ts=CAEaIgoCGgASHBIUCgcI6g8QCBgXEgcI6g8QCBgbGAQyAhAAOAEqBAoAGgA"
+    },
+    {
+      "id": "restaurante-hosteria-banos-morales",
+      "name": "Restaurante Hostería Baños Morales",
+      "cat": "comer",
+      "kind": "Restaurante de hostería",
+      "townId": "banos-morales",
+      "ll": [
+        -70.060145,
+        -33.823984
+      ],
+      "addr": "Manzana F, sitio 1, lote B",
+      "source": "https://www.andesdelmaipo.com/chile/central-zone-santiago-and-valparaiso/san-jose-de-maipo/restaurantes/14237-hosteria-banos-morales-restaurante",
+      "geoSource": "https://www.google.cl/travel/hotels/entity/CgsIx8mt7876jerlARAB?ts=CAEaIgoCGgASHBIUCgcI6g8QCBgXEgcI6g8QCBgbGAQyAhAAOAEqBAoAGgA"
+    },
+    {
+      "id": "restaurante-refugio-aleman",
+      "name": "Restaurante Refugio Alemán Lo Valdés",
+      "cat": "comer",
+      "kind": "Restaurante de refugio",
+      "townId": "lo-valdes",
+      "ll": [
+        -70.05828,
+        -33.830431
+      ],
+      "addr": "Camino al Volcán, sector Lo Valdés",
+      "source": "https://dav.cl/refugios/refugio-aleman-lo-valdes/"
+    },
+    {
+      "id": "el-olivillo-restaurante",
+      "name": "El Olivillo · El Morado Lodge",
+      "cat": "comer",
+      "kind": "Restaurante y bar",
+      "townId": "lo-valdes",
+      "addr": "Camino al Volcán, km 75,6",
+      "source": "https://el-morado.cl/restaurante-bar/",
+      "geoSource": "https://www.waze.com/es/live-map/directions/el-morado-lodge-camino-al-volcan-lo-valdes?to=place.w.189990326.1900165401.14550459"
     }
   ],
   "trails": [
