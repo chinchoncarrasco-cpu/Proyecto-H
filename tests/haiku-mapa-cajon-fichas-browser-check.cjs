@@ -152,6 +152,30 @@ async function run(browser, {width, height, dark, phone}) {
         await details.getByRole("link",{name:/Carlos Teixidor Cadenas/}).waitFor();
         await search.clear();
 
+        assert.equal(await details.locator(".place-menu").count(), 0);
+        await results.getByRole("button",{name:/^Route G25/}).click();
+        const menu = details.locator("details.place-menu");
+        const summary = menu.locator("summary");
+        const restaurantCarta = menu.getByRole("link",{name:"Carta del restaurante"});
+        const copy = details.getByRole("button",{name:"Copiar para WhatsApp"});
+        assert.equal(await restaurantCarta.isVisible(), false);
+        await copy.click();
+        await map.getByRole("status").filter({hasText:"Copiado para WhatsApp"}).waitFor();
+        await page.waitForFunction(async () => (await navigator.clipboard.readText()).startsWith("*Route G25*"));
+        const originalCopy = await page.evaluate(() => navigator.clipboard.readText());
+        await summary.click();
+        await restaurantCarta.waitFor();
+        assert.equal(await restaurantCarta.getAttribute("href"), "https://www.routeg25restaurant.cl/restaurant");
+        await copy.click();
+        await map.getByRole("status").filter({hasText:"Copiado para WhatsApp"}).waitFor();
+        assert.equal(await page.evaluate(() => navigator.clipboard.readText()), originalCopy);
+        assert(!originalCopy.includes("routeg25restaurant.cl") && !originalCopy.includes("Menú / carta"));
+        await summary.click();
+        assert.equal(await restaurantCarta.isVisible(), false);
+        await results.getByRole("button",{name:/^Restaurante Bacco/}).click();
+        await menu.locator("summary").click();
+        await menu.getByText("Sin carta pública verificada.").waitFor();
+
         const additions = [
             ["el-melocoton", "Route G25", "Camino al Volcán 28700", "-33.706732,-70.333212"],
             ["san-alfonso", "Refugio Animal Cascada", "Camino al Volcán 31087", "-33.731262,-70.315112"],
@@ -211,6 +235,7 @@ async function run(browser, {width, height, dark, phone}) {
         }));
         await preview.getByRole("button",{name:"Copiar para WhatsApp"}).click();
         await map.getByRole("status").filter({hasText:"Copiado para WhatsApp"}).waitFor({state:"visible"});
+        await page.waitForFunction(async () => (await navigator.clipboard.readText()).startsWith("*Arrebol Restobar*"));
         const copied = await page.evaluate(() => navigator.clipboard.readText());
         assert.match(copied,/^\*Arrebol Restobar\*\n\nCafetería y pizzería · La Obra\n\n/);
         assert.match(copied,/📍 Dirección: Camino al Volcán 164\n🕒 Horario: .*\n📞 Teléfono: \+56 9 4223 4130/);

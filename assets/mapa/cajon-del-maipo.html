@@ -155,6 +155,12 @@ dialog{background:var(--page);color:var(--ink);border:1px solid var(--line);bord
  .place-contact dd{margin:0;overflow-wrap:anywhere}
  .place-contact dd span{display:block}
  .place-contact a{font-weight:650}
+ .place-menu{margin:8px 0 0;padding:0 8px;border:1px solid var(--line);border-radius:var(--radius);font-size:12px}
+ .place-menu summary{padding:7px 0;cursor:pointer;font-weight:700}
+ .place-menu p{margin:0 0 7px;color:var(--sub)}
+ .place-menu .menu-example{color:var(--ink)}
+ .place-menu-links{display:grid;gap:5px;padding-bottom:7px}
+ .place-menu-links .link{justify-self:start;overflow-wrap:anywhere}
  .place-preview .detail-actions{flex:none;display:grid;grid-template-columns:minmax(0,3fr) minmax(0,2fr);align-items:stretch;gap:5px;margin-top:8px}
  .place-preview .detail-actions .link:only-child{grid-column:1/-1;width:max-content;max-width:100%}
  .detail-actions .map-action{display:inline-flex;align-items:center;gap:5px;min-height:34px;padding:5px 8px}
@@ -266,6 +272,7 @@ dialog{background:var(--page);color:var(--ink);border:1px solid var(--line);bord
 ]
 </script>
 <script src="cajon-guia-v1.js?v=4"></script>
+<script src="cajon-cartas-v1.js?v=1"></script>
 <script>
 'use strict';
 
@@ -979,6 +986,23 @@ function addPlaceContact(host,place) {
   host.append(contact);
 }
 
+function addPlaceMenu(host,place) {
+  if(place.cat!=='comer')return;
+  const entry=typeof cajonMenus==='undefined'?undefined:cajonMenus[place.id];
+  const menu=create('details','place-menu');
+  menu.append(create('summary','','Menú / carta'));
+  if(entry) {
+    menu.append(create('p','','Solo como referencia. La carta y los precios pueden cambiar.'));
+    if(entry.examples)menu.append(create('p','menu-example',entry.examples));
+    const links=create('div','place-menu-links');
+    for(const [label,url] of entry.links)links.append(external(label,url,false));
+    menu.append(links);
+  } else {
+    menu.append(create('p','','Sin carta pública verificada.'));
+  }
+  host.append(menu);
+}
+
 function addPhotoCredit(host,place) {
   const photo=profile(place).photo;
   if(!photo?.credit)return;
@@ -1310,6 +1334,7 @@ function renderDetail() {
   if(description)host.append(create('p','detail-desc',description));
   if(trail?.closed)host.append(create('p','detail-note','Cerrado temporalmente. '+trail.access));
   addPlaceContact(host,p);
+  addPlaceMenu(host,p);
   const steps=resultSteps(p);
   if(steps)host.append(steps);
   if(p.certainty==='localidad')host.append(create('p','detail-note','Marcador en la localidad. Usa la dirección o el sitio para ubicar el acceso exacto.'));
