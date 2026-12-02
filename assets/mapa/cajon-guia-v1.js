@@ -76,10 +76,10 @@ const cajonGuide = {
       "phone": "+56 9 6259 8617"
     },
     "node5520692922": {
-      "description": "Restaurante de cocina tradicional en El Melocotón.",
-      "tags": "comida chilena cocina chilena comida típica restaurante",
-      "phone": "+56 9 5741 8764",
-      "contactSource": "https://cl.todosnegocios.com/el-monta%C3%B1es_1X-9-5741-8764"
+      "description": "Restaurante de cocina chilena en una casona de El Melocotón. El recinto ofrece alojamiento en domos.",
+      "tags": "el montañés comida chilena cocina chilena comida típica restaurante casona domos",
+      "phone": "+56 9 9234 3879",
+      "contactSource": "https://www.paladino.cl/contacto/"
     },
     "la-quena-restaurante": {
       "description": "Restaurante de comida chilena con recetas del campo y la cordillera.",
@@ -216,6 +216,116 @@ const cajonGuide = {
         "credit": "Ángel Labra Castillo · CC BY-SA 3.0",
         "source": "https://commons.wikimedia.org/wiki/File:Iglesia_de_San_Jos%C3%A9_de_Maipo_vista_desde_la_plaza.JPG"
       }
+    },
+    "hosteria-millahue": {
+      "description": "Hostería con cabañas, restaurante y piscina temperada. Ofrece estadías y programas de día.",
+      "tags": "alojamiento cabanas piscina restaurante full day spa",
+      "phone": "+56 2 2861 2020"
+    },
+    "posada-del-jinete": {
+      "description": "Cabañas equipadas con piscina y estacionamiento en El Melocotón.",
+      "tags": "alojamiento hospedaje cabanas piscina familiar",
+      "phone": "+56 9 7764 6879",
+      "hours": [
+        "Atención diaria 09:00–19:00"
+      ]
+    },
+    "route-g25": {
+      "description": "Restaurante y café de El Melocotón. El recinto también ofrece alojamiento en cabañas.",
+      "tags": "comida almuerzo cafe restaurante cabanas calchona",
+      "phone": "+56 9 7399 0301",
+      "hours": [
+        "Dom–mié 12:00–20:00",
+        "Vie–sáb 12:00–21:00"
+      ]
+    },
+    "tres-continentes": {
+      "description": "Cabañas rústicas junto al río Maipo, con áreas verdes y piscina.",
+      "tags": "alojamiento hospedaje cabañas piscina melocoton alto",
+      "phone": "+56 9 7982 3444"
+    },
+    "feria-la-panchita": {
+      "description": "Feria de artesanía y emprendimientos de El Melocotón.",
+      "tags": "feria artesanía artesanos productos locales regalos paseo",
+      "hours": [
+        "Sáb–dom y festivos 15:00–19:00"
+      ]
+    },
+    "hotel-altiplanico-cajon": {
+      "description": "Hotel de San Alfonso junto al río Maipo.",
+      "tags": "alojamiento hotel hospedaje restaurante",
+      "phone": "+56 9 5407 9725",
+      "contactSource": "https://www.altiplanicocajondelmaipo.cl/contacto/"
+    },
+    "cabanas-nogalia": {
+      "description": "Cabañas con cocina y terrazas en el pueblo de San Alfonso.",
+      "tags": "alojamiento hospedaje cabañas tinajas",
+      "phone": "+56 9 9100 4456"
+    },
+    "rancho-el-chilcal": {
+      "description": "Cabañas con vista al río en San Alfonso.",
+      "tags": "alojamiento hospedaje cabañas acceso rio"
+    },
+    "refugio-animal-cascada": {
+      "description": "Visita guiada con reserva al centro de educación ambiental y exhibición de fauna nativa.",
+      "tags": "fauna animales refugio educación ambiental visita guiada",
+      "hours": [
+        "Mié–dom y festivos · 10:00, 13:00 y 16:00"
+      ]
+    },
+    "cafeteria-las-animas": {
+      "description": "Cafetería del complejo Cascada de las Ánimas. El punto indica el acceso al recinto.",
+      "tags": "cafe cafetería parada café productos locales",
+      "phone": "+56 9 9870 3912",
+      "hours": [
+        "Todos los días 09:00–19:00"
+      ]
+    },
+    "hosteria-nido-del-aguila": {
+      "description": "Hostería de camino con cabañas y restaurante. Consulta la atención y disponibilidad antes de ir.",
+      "tags": "hostería cabañas alojamiento restaurante parador boyenar"
+    },
+    "cabalgatas-inti": {
+      "description": "Cabalgatas guiadas en el sector. El punto publicado es el retén de San Gabriel. Confirma tu salida con el operador.",
+      "tags": "cabalgatas caballos arrieros actividad guiada familia"
+    },
+    "acceso-los-rodados": {
+      "description": "El marcador señala el desvío desde la G-25 hacia el sector cordillerano Los Rodados.",
+      "tags": "los rodados desvio paisajes mirador nieve san gabriel"
+    },
+    "medialuna-san-gabriel": {
+      "description": "Recinto del Club de Huasos Arrieros del Maipo. Las visitas dependen de las actividades del club.",
+      "tags": "medialuna arrieros huasos cultura rural actividades ecuestres"
+    },
+    "adiccion-del-maipo": {
+      "description": "Cafetería y tienda de chocolates artesanales a una cuadra de la plaza.",
+      "tags": "café cafeteria chocolates bombones pastelería postres tienda",
+      "hours": [
+        "Mié–vie 09:30–21:00",
+        "Sáb–dom y festivos 09:30–22:00"
+      ]
+    },
+    "feria-plaza-san-jose": {
+      "description": "Puestos de artesanía y productos locales en la plaza del pueblo.",
+      "tags": "feria plaza de armas paseo artesanía souvenirs productos locales",
+      "hours": [
+        "Sáb–dom y festivos 10:00–19:00"
+      ]
+    },
+    "paseo-artesanal-inmaculada": {
+      "description": "Feria que reúne artesanía y emprendimientos locales en calle Inmaculada.",
+      "tags": "feria artesanal pueblo artesanía artesanos regalos recuerdos",
+      "hours": [
+        "Sáb–dom y festivos 10:00–19:00"
+      ]
+    },
+    "emporio-del-cajon": {
+      "description": "Almacén del centro de San José de Maipo, en calle Comercio.",
+      "tags": "compras abarrotes comercio almacén emporio"
+    },
+    "node3440239529": {
+      "description": "Panadería de San Gabriel junto a Camino al Volcán.",
+      "tags": "panadería amasandería pan compras abarrotes"
     }
   },
   "places": [
@@ -229,6 +339,210 @@ const cajonGuide = {
       "ll": [-70.3335617, -33.7062506],
       "addr": "Camino al Volcán 28701",
       "source": "https://laquenaturismo.cl/",
+      "featured": true
+    },
+    {
+      "id": "hosteria-millahue",
+      "name": "Hostería Millahue",
+      "cat": "dormir",
+      "kind": "Hostería y cabañas",
+      "townId": "el-melocoton",
+      "ll": [-70.3337668, -33.6889809],
+      "addr": "Camino al Volcán 26784",
+      "source": "https://hosteriamillahue.com/contacto/",
+      "featured": true
+    },
+    {
+      "id": "posada-del-jinete",
+      "name": "Posada del Jinete",
+      "cat": "dormir",
+      "kind": "Cabañas",
+      "townId": "el-melocoton",
+      "ll": [-70.3334572, -33.7025727],
+      "addr": "Camino Vecinal 28054",
+      "source": "https://escapadascajondelmaipo.com/trip/cabanas-posada-del-jinete-el-melocoton-cajon-del-maipo/",
+      "featured": true,
+      "geoSource": "https://www.cajondelmaipo.com/lugar/posada-del-jinete/"
+    },
+    {
+      "id": "route-g25",
+      "name": "Route G25",
+      "cat": "comer",
+      "kind": "Restaurante y café",
+      "townId": "el-melocoton",
+      "ll": [-70.333212, -33.706732],
+      "addr": "Camino al Volcán 28700",
+      "source": "https://www.routeg25restaurant.cl/",
+      "featured": true,
+      "geoSource": "https://www.cajondelmaipo.com/lugar/route-g25/"
+    },
+    {
+      "id": "tres-continentes",
+      "name": "Tres Continentes",
+      "cat": "dormir",
+      "kind": "Cabañas",
+      "townId": "el-melocoton",
+      "ll": [-70.3328298, -33.71156],
+      "addr": "Camino al Volcán 29163 · El Melocotón Alto",
+      "source": "https://www.trescontinentes.cl/",
+      "featured": true
+    },
+    {
+      "id": "feria-la-panchita",
+      "name": "Feria Artesanal La Panchita",
+      "cat": "util",
+      "kind": "Feria artesanal",
+      "townId": "el-melocoton",
+      "addr": "Camino al Volcán 27197",
+      "source": "https://sanjosedemaipo.cl/servicios/omdel/",
+      "featured": true
+    },
+    {
+      "id": "hotel-altiplanico-cajon",
+      "name": "Hotel Altiplánico Cajón del Maipo",
+      "cat": "dormir",
+      "kind": "Hotel",
+      "townId": "san-alfonso",
+      "addr": "Camino al Volcán 29955",
+      "source": "https://www.altiplanicocajondelmaipo.cl/como-llegar/",
+      "featured": true
+    },
+    {
+      "id": "cabanas-nogalia",
+      "name": "Cabañas Nogalia",
+      "cat": "dormir",
+      "kind": "Cabañas",
+      "townId": "san-alfonso",
+      "addr": "Bernardo O’Higgins 95",
+      "source": "https://nogalia.cl/2023/",
+      "featured": true
+    },
+    {
+      "id": "rancho-el-chilcal",
+      "name": "Rancho El Chilcal",
+      "cat": "dormir",
+      "kind": "Cabañas",
+      "townId": "san-alfonso",
+      "addr": "Trasandino 30501",
+      "source": "https://www.booking.com/hotel/cl/lodge-el-chilcal-san-alfonso.es.html",
+      "featured": true,
+      "geoSource": "https://serviciosturisticos.sernatur.cl/715-rancho-el-chilcal"
+    },
+    {
+      "id": "refugio-animal-cascada",
+      "name": "Refugio Animal Cascada",
+      "cat": "aventura",
+      "kind": "Visita guiada",
+      "townId": "san-alfonso",
+      "ll": [-70.3155752, -33.7348207],
+      "arrival": [-70.3151121, -33.731262],
+      "addr": "Camino al Volcán 31087",
+      "source": "https://refugioanimalcascada.org/visita-el-centro-de-exhibicion-y-educacion-ambiental/",
+      "featured": true,
+      "geoSource": "https://www.openstreetmap.org/node/11033621576"
+    },
+    {
+      "id": "cafeteria-las-animas",
+      "name": "Cafetería Las Ánimas",
+      "cat": "comer",
+      "kind": "Cafetería",
+      "townId": "san-alfonso",
+      "ll": [-70.3151121, -33.731262],
+      "addr": "Camino al Volcán 31087",
+      "source": "https://cascadadelasanimas.cl/gastronomia/cafeteria-las-animas/",
+      "featured": true
+    },
+    {
+      "id": "hosteria-nido-del-aguila",
+      "name": "Hostería El Nido del Águila",
+      "cat": "dormir",
+      "kind": "Hostería y cabañas",
+      "townId": "san-gabriel",
+      "ll": [-70.247062, -33.777019],
+      "addr": "Camino al Volcán · km 55 aprox. · entre El Boyenar y San Gabriel",
+      "source": "https://www.andesdelmaipo.com/chile/zona-central-santiago-y-valparaiso/andesdelmaipo/alojamientos/14214-hosteria-el-nido-del-aguila",
+      "featured": true,
+      "geoSource": "https://www.yapo.cl/bienes-raices-venta-de-propiedades-casas/hosteria-y-cabanas-en-camino-al-volcan/32558803"
+    },
+    {
+      "id": "cabalgatas-inti",
+      "name": "Cabalgatas Inti",
+      "cat": "aventura",
+      "kind": "Cabalgatas",
+      "townId": "san-gabriel",
+      "ll": [-70.239757, -33.78219],
+      "addr": "Punto de encuentro · Retén de San Gabriel, Camino al Volcán 41550",
+      "source": "https://escapadascajondelmaipo.com/trip/cabalgatas-inti-san-gabriel-cajon-del-maipo/",
+      "featured": true,
+      "geoSource": "https://www.openstreetmap.org/way/163069788"
+    },
+    {
+      "id": "acceso-los-rodados",
+      "name": "Acceso a Los Rodados de San Gabriel",
+      "cat": "aventura",
+      "kind": "Acceso turístico",
+      "townId": "san-gabriel",
+      "ll": [-70.2391453, -33.7824218],
+      "addr": "Desvío Camino Los Rodados desde Camino al Volcán",
+      "source": "https://www.sanjosedemaipo.cl/comuna/localidades/san-gabriel/",
+      "featured": true,
+      "geoSource": "https://www.openstreetmap.org/node/1398513308"
+    },
+    {
+      "id": "medialuna-san-gabriel",
+      "name": "Medialuna de San Gabriel",
+      "cat": "cultura",
+      "kind": "Recinto ecuestre",
+      "townId": "san-gabriel",
+      "ll": [-70.241259, -33.782976],
+      "addr": "Sector de la cancha de San Gabriel",
+      "source": "https://observatorio.cultura.gob.cl/wp-content/uploads/2019/12/Estudio-de-registro-del-PCI-y-la-caracterizaci%C3%B3n-de-sus-cultores-en-la-RM.pdf#page=191",
+      "featured": true,
+      "geoSource": "https://www.openstreetmap.org/way/227351443"
+    },
+    {
+      "id": "adiccion-del-maipo",
+      "name": "Adicción del Maipo",
+      "cat": "comer",
+      "kind": "Chocolatería y cafetería",
+      "townId": "san-jose-de-maipo",
+      "ll": [-70.3533346, -33.6414825],
+      "addr": "Camino al Volcán 19880",
+      "source": "https://chocolatesadomicilio.cl/pages/ubicacion-adiccion-del-maipo",
+      "featured": true,
+      "geoSource": "https://www.suitip.cl/gastronomia/adiccion-del-maipo"
+    },
+    {
+      "id": "feria-plaza-san-jose",
+      "name": "Feria Artesanal Plaza de Armas",
+      "cat": "util",
+      "kind": "Feria artesanal",
+      "townId": "san-jose-de-maipo",
+      "ll": [-70.352882, -33.640378],
+      "addr": "Plaza de Armas · Camino al Volcán 19701–19769",
+      "source": "https://sanjosedemaipo.cl/servicios/omdel/",
+      "featured": true,
+      "geoSource": "https://www.openstreetmap.org/way/41265517"
+    },
+    {
+      "id": "paseo-artesanal-inmaculada",
+      "name": "Paseo Artesanal Inmaculada",
+      "cat": "util",
+      "kind": "Feria artesanal",
+      "townId": "san-jose-de-maipo",
+      "addr": "Inmaculada 120",
+      "source": "https://sanjosedemaipo.cl/servicios/omdel/",
+      "featured": true
+    },
+    {
+      "id": "emporio-del-cajon",
+      "name": "El Emporio del Cajón",
+      "cat": "util",
+      "kind": "Almacén",
+      "townId": "san-jose-de-maipo",
+      "ll": [-70.3525825, -33.6414606],
+      "addr": "Comercio 19809",
+      "source": "https://cl.todosnegocios.com/el-emporio-del-caj%C3%B3n_1m-9-9176-8406",
       "featured": true
     }
   ],
