@@ -36,6 +36,9 @@ const html=`<!doctype html><html lang="es"><head><meta charset="utf-8"><meta nam
   const card=page.locator('[data-checkout-card="2026-11-05:cab-3:stay-3"]');await card.getByRole('button',{name:'Revisar',exact:true}).waitFor();
   assert.equal(await page.getByRole('button',{name:'Copiar para aseo',exact:true}).count(),0,'No se copia desde el listado inicial');
   await card.locator('[data-checkout-open]').click();const detail=page.locator('#cabinsCheckoutDetail');await detail.locator('[data-co-sector="cocina"]').waitFor();
+  const checksIn=sector=>detail.locator(`[data-co-sector="${sector}"] [data-co-point] + span`).allTextContents();
+  assert.deepEqual(await checksIn('bano'),['Secador','Toallas','Ducha','Piso']);
+  assert.deepEqual(await checksIn('terraza'),['Atizador','Escobillón / Pala','Mesa / Sillas','Cojines','Piso']);
   await detail.getByRole('checkbox',{name:'Controles (2tv/1ac)',exact:true}).waitFor();
   const controlLabels=await page.evaluate(()=>Array.from({length:11},(_,i)=>window.obtenerEtiquetaControlesCabana(i+1,'2026-11-05')));
   assert.deepEqual(controlLabels,['2tv/1ac','1tv/1ac','2tv/1ac','1tvdc/1ac','1tv/1ac','2tv/1ac','2tv/2ac','2tv/1ac','1tv/1ac','2tv/1ac','1tv/2ac'].map(count=>`Controles (${count})`));
@@ -105,7 +108,7 @@ const html=`<!doctype html><html lang="es"><head><meta charset="utf-8"><meta nam
   await detail.locator('[data-co-progress]').filter({hasText:'4/4 sectores revisados'}).waitFor();
   assert.equal(await detail.locator('[data-co-sector-status]').filter({hasText:/^✓ Revisado/}).count(),4);
   await dryer.uncheck();
-  await detail.locator('[data-co-sector=bano] [data-co-sector-status]').filter({hasText:'5/6'}).waitFor();
+  await detail.locator('[data-co-sector=bano] [data-co-sector-status]').filter({hasText:'3/4'}).waitFor();
   await dryer.check();
   await detail.locator('[data-co-progress]').filter({hasText:'4/4 sectores revisados'}).waitFor();
   assert.equal(await detail.locator('[data-co-count=copas_flauta]').textContent(),'2/3','Marcar revisado no borra una diferencia registrada');
