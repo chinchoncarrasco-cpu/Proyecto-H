@@ -921,7 +921,7 @@ function closePreview() {
 }
 
 function positionPreview() {
-  if(!bounds)return;
+  if(!bounds||!previewPlace)return;
   const x=(previewPlace.xy[0]-bounds[0])*camera.scale;
   const y=(previewPlace.xy[1]-bounds[1])*camera.scale;
   if(!previewPinned&&(x<0||y<0||x>map.clientWidth||y>map.clientHeight)) {
@@ -1047,6 +1047,7 @@ function showPreview(place,pinned=false) {
     if(trailsByPlace.get(place.id)?.closed)body.append(create('p','detail-note','Cerrado temporalmente'));
     addPlaceContact(body,place);
     addPhotoCredit(body,place);
+    addPlaceMenu(body,place);
     preview.replaceChildren(headline,body,placeActions(place));
     preview.hidden=false;
   }
@@ -1078,6 +1079,7 @@ labels.addEventListener('pointerout',event=>{
   clearTimeout(previewTimer);
   delayPreviewClose();
 });
+preview.addEventListener('toggle',positionPreview,true);
 preview.addEventListener('pointerenter',()=>clearTimeout(previewCloseTimer));
 preview.addEventListener('pointerleave',delayPreviewClose);
 preview.addEventListener('focusout',delayPreviewClose);

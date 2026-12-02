@@ -226,6 +226,12 @@ async function run(browser, {width, height, dark, phone}) {
         await preview.getByText("pizzas de masa madre").first().waitFor();
         await preview.getByText("+56 9 4223 4130").first().waitFor();
         await preview.getByText("Mar 18:00–22:00").first().waitFor();
+        const quickMenu = preview.locator(".place-menu");
+        const quickSummary = quickMenu.locator("summary");
+        const quickCarta = quickMenu.getByRole("link",{name:"Carta publicada por terceros"});
+        assert.equal(await quickCarta.isVisible(),false);
+        await quickSummary.click();
+        await quickCarta.waitFor();
         assert(await preview.evaluate(card => {
             const bounds = card.getBoundingClientRect();
             const actions = card.querySelector(".detail-actions").getBoundingClientRect();
@@ -241,6 +247,9 @@ async function run(browser, {width, height, dark, phone}) {
         assert.match(copied,/📍 Dirección: Camino al Volcán 164\n🕒 Horario: .*\n📞 Teléfono: \+56 9 4223 4130/);
         assert.match(copied,/https:\/\/www\.google\.com\/maps\/search\/\?api=1&query=/);
         assert(!copied.includes("origin="));
+        assert(!copied.includes("restaurantguru.com") && !copied.includes("Menú / carta"));
+        await quickSummary.click();
+        assert.equal(await quickCarta.isVisible(),false);
         if (!dark && !phone) {
             await page.evaluate(() => Object.defineProperty(navigator.clipboard,"writeText",{
                 configurable:true,
