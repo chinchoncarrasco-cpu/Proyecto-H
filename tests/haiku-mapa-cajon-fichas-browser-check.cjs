@@ -102,6 +102,27 @@ async function run(browser, {width, height, dark, phone}) {
         assert.deepEqual(await getView(), initial);
         assert.equal(await results.getByRole("button",{name:/Santuario Cascada de las Ánimas/}).count(), 0);
 
+        if (!phone) {
+            await search.fill("La Queña");
+            await results.getByRole("button",{name:/^La Queña/}).click();
+            const restaurant = canvas.getByRole("button",{name:"La Queña",exact:true});
+            await restaurant.waitFor();
+            const pinBounds = await restaurant.boundingBox();
+            const x = Math.round(pinBounds.x + pinBounds.width / 2);
+            const y = Math.round(pinBounds.y + pinBounds.height / 2);
+            const beforeDrag = await getView();
+            await page.mouse.move(x - 100,y - 90);
+            await page.mouse.down();
+            await page.mouse.move(x + 125,y + 130,{steps:8});
+            await page.mouse.up();
+            assert.notDeepEqual(await getView(),beforeDrag,"Arrastrar debe desplazar el mapa");
+            await restaurant.hover();
+            await preview.getByRole("heading",{name:"La Queña"}).waitFor({state:"visible"});
+            const selectedText = await canvas.evaluate(node => node.ownerDocument.getSelection().toString());
+            assert.equal(selectedText,"","Arrastrar y pasar el mouse sobre un ícono no debe seleccionar la ficha");
+            await search.clear();
+        }
+
         await map.locator("#sectors").getByRole("button",{name:"San Alfonso",exact:true}).click();
         assert.equal(await locality.inputValue(), "san-alfonso");
         assert.equal(await scope.innerText(), "San Alfonso");
