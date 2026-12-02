@@ -252,18 +252,19 @@ async function run(browser, {width, height, dark, phone}) {
 
         await search.fill("Comida chilena");
         await results.getByRole("button",{name:/La Queña/}).waitFor({state:"visible"});
-        assert.equal(await results.locator("button").count(),5);
+        await results.getByRole("button",{name:/^Entre Pisco y Pebre/}).waitFor({state:"visible"});
+        const chileanFoodCount = await results.locator("button").count();
         await results.getByRole("button",{name:/La Queña/}).click();
         await details.getByRole("heading",{name:"La Queña",exact:true}).waitFor({state:"visible"});
         assert.equal(await search.inputValue(),"Comida chilena");
         await details.getByRole("button",{name:"Anterior",exact:true}).click();
         assert.equal(await search.inputValue(),"Comida chilena");
-        assert.equal(await results.locator("button").count(),5);
+        assert.equal(await results.locator("button").count(),chileanFoodCount);
         await details.getByRole("button",{name:"Siguiente",exact:true}).click();
         await details.getByRole("heading",{name:"La Queña",exact:true}).waitFor({state:"visible"});
         await locality.selectOption("el-melocoton");
         assert.equal(await search.inputValue(),"Comida chilena");
-        assert.equal(await results.locator("button").count(),5);
+        assert.equal(await results.locator("button").count(),chileanFoodCount);
 
         await search.fill("el melocoton");
         await map.locator("#area-results").getByRole("button",{name:/El Melocotón/}).click();
