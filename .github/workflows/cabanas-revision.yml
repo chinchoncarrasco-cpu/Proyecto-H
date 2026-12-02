@@ -26,6 +26,7 @@ on:
       - "supabase/migrations/*_checkout_uso_tras_revision.sql"
       - "supabase/migrations/*_checkout_simplificar_bano_terraza.sql"
       - "supabase/migrations/*_checkout_bowls.sql"
+      - "supabase/migrations/*_checkout_orden.sql"
       - "js/cabanas-espacios-v1.js"
       - "tests/cabanas-espacios.test.cjs"
       - "js/supabase-repaso-v2.js"

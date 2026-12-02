@@ -69,10 +69,11 @@ test('recorrido, cantidades, préstamos por estadía, permisos y aislamiento com
  await assert.rejects(count('punto',{id:'cocina',checked:true}),/Punto/);
  await db.exec("select set_config('qa.manage','false',false)");await assert.rejects(count('conteo',{id:'vasos',encontrados:2,esperados:3}),/no puede/);await db.exec("select set_config('qa.manage','true',false)");
  await assert.rejects(db.query("update revisiones_checkout set conteos='{\"vasos\":{\"encontrados\":-1,\"esperados\":3}}'"),/Cantidad/);
- for(const point of V.points)await count('punto',{id:point.id,checked:true});
+ for(const point of V.points.filter(p=>p.id!=='bano_calefactor'))await count('punto',{id:point.id,checked:true});
+ await count('punto',{id:'bano_ducha',checked:true});
  await count('punto',{id:'cocina_perillas',checked:true});
  await assert.rejects(write('revision_estado','revisada'),/cuatro sectores/);
- for(const item of V.tableware)counted=await count('conteo',{id:item.id,encontrados:item.id==='copas_vino'?2:3,esperados:3});
+ for(const item of V.inventory.filter(i=>i.id!=='bowls'))counted=await count('conteo',{id:item.id,encontrados:item.id==='copas_vino'?2:3,esperados:3});
  assert.ok(counted.chequeados.includes('cocina'),'Revisado con faltante también cuenta como completado');
  const earlier=await count('punto',{id:'bano_wc',checked:true});
  assert.ok(!earlier.chequeados.includes('bano')&&!earlier.chequeados.includes('terraza'),'La regla anterior aún exige los checks retirados');
@@ -121,6 +122,43 @@ test('recorrido, cantidades, préstamos por estadía, permisos y aislamiento com
  assert.ok((await count('punto',{id:'terraza_piso',checked:true})).chequeados.includes('terraza'));
  assert.equal(V.inventoryNote(counted),'');assert.equal(counted.detalles.cocina.texto,'Falta copa');
  counted=await count('conteo',{id:'vasos',encontrados:null});assert.equal(counted.conteos.vasos,undefined);assert.ok(!counted.chequeados.includes('cocina'));
+ await count('conteo',{id:'vasos',encontrados:3,esperados:3});
+ const closedV4=await write('revision_estado','revisada');
+ await db.exec('reset role');
+ await db.exec(read('supabase/migrations/'+fs.readdirSync(path.join(root,'supabase/migrations')).find(name=>name.endsWith('_checkout_orden.sql'))));
+ await db.exec('set role authenticated');
+ const kept=(await db.query('select to_jsonb(r) row from revisiones_checkout r where estadia_id=$1',[stay])).rows[0].row;
+ assert.deepEqual(kept,closedV4,'Las revisiones cerradas mantienen sus datos y estado');
+ assert.equal(V.sectorProgress(kept,'bano').legacy,true);
+ assert.equal((await write('chequeado',{id:'uso_fogon',checked:true})).revision_estado,'revisada');
+ await write('revision_estado','en_revision');
+ const mark=(field,value)=>count(field,{...value,recorrido_version:5});
+ await assert.rejects(count('punto',{id:'bano_calefactor',checked:true,recorrido_version:4}),/Versión/);
+ await assert.rejects(count('punto',{id:'bano_calefactor',checked:true}),/Punto/);
+ const previousClient=await count('punto',{id:'bano_ducha',checked:true});
+ assert.equal(previousClient.recorrido_version,4);
+ assert.ok(previousClient.chequeados.includes('bano'),'Los clientes anteriores conservan su checklist hasta adoptar el nuevo');
+ const upgraded=await mark('conteo',{id:'copas_vino',encontrados:2,esperados:3});
+ assert.equal(upgraded.recorrido_version,5);
+ assert.ok(upgraded.chequeados.includes('cocina')&&!upgraded.chequeados.includes('bano'),'Ducha anterior no sustituye Calefactor');
+ assert.ok(upgraded.chequeados.includes('bano_ducha'),'Se conserva la marca anterior');
+ assert.equal(upgraded.detalles.cocina.texto,'Falta copa');
+ await assert.rejects(write('revision_estado','revisada'),/cuatro sectores/);
+ for(const item of V.tableware) counted=await mark('conteo',{id:item.id,encontrados:null});
+ assert.deepEqual(Object.keys(counted.conteos).sort(),['bowls','copas_flauta','copas_vino']);
+ assert.ok(counted.chequeados.includes('cocina'),'La loza opcional queda vacía con Cocina revisada');
+ assert.equal(V.inventoryNote(counted),'Falta 1 copa de vino.');
+ const heated=await mark('punto',{id:'bano_calefactor',checked:true});
+ assert.ok(heated.chequeados.includes('bano'));
+ const oldUncheck=await count('punto',{id:'bano_ducha',checked:false});
+ assert.equal(oldUncheck.recorrido_version,5);
+ assert.ok(oldUncheck.chequeados.includes('bano'));
+ assert.ok(!(await mark('conteo',{id:'copas_flauta',encontrados:null})).chequeados.includes('cocina'));
+ await assert.rejects(write('revision_estado','revisada'),/cuatro sectores/);
+ await mark('conteo',{id:'copas_flauta',encontrados:3,esperados:3});
+ const closedV5=await write('revision_estado','revisada');
+ assert.equal(closedV5.revision_estado,'revisada');
+ await assert.rejects(mark('punto',{id:'bano_calefactor',checked:false}),/Reabre/);
  // Invented cabins exercise every expected-count group, including Deluxe and Maxi Loft.
  for(const [n,expected] of [[5,3],[7,5],[9,5],[10,2],[11,4]]){
    const c='20000000-0000-4000-8000-'+String(n).padStart(12,'0'),st='30000000-0000-4000-8000-'+String(n+10).padStart(12,'0');
@@ -133,6 +171,12 @@ test('recorrido, cantidades, préstamos por estadía, permisos y aislamiento com
    assert.equal(V.inventoryExpected(n,'bowls'),expectedBowls);
    const storedBowls=await countForCabin({id:'bowls',encontrados:expectedBowls,esperados:expectedBowls});
    assert.equal(storedBowls.conteos.bowls.esperados,expectedBowls);
+   for(const id of ['copas_vino','copas_flauta']){
+     assert.equal(V.inventoryExpected(n,id),expected);
+     await assert.rejects(countForCabin({id,encontrados:expected,esperados:expected+1,recorrido_version:5}),/dotación/);
+     const storedCup=await countForCabin({id,encontrados:expected,esperados:expected,recorrido_version:5});
+     assert.deepEqual(storedCup.conteos[id],{encontrados:expected,esperados:expected});
+   }
  }
  await loan('prestamo',{id:'cenicero',label:'Cenicero',area:'cocina',cantidad:2,origen:'manual'});
  await loan('devolucion',{id:'cenicero',label:'Cenicero',area:'cocina',total:2,cantidad:1,origen:'manual'});

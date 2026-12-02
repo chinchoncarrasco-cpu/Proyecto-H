@@ -4,10 +4,11 @@
   else root.HAIKU_CHECKOUT_WORKFLOW_V2 = factory();
 })(typeof globalThis === 'object' ? globalThis : this, function () {
   'use strict';
+  const reviewVersion = 5;
   const sectors = [
-    { id: 'cocina', label: 'COCINA', title: 'Cocina', points: 'Loza · Refri · Llave de gas · Piso · Bowls', supplies: ['sal', 'aceite', 'te', 'cafe', 'te_hierbas', 'azucar', 'servilletas'] },
-    { id: 'bano', label: 'BAÑO', title: 'Baño', points: 'Secador · Toallas · Ducha · Piso', supplies: ['amenities'] },
-    { id: 'living', label: 'LIVING / CAMA', title: 'Living', points: 'Cama / Debajo · Cajones / Clóset · Controles · TV · AC · Manilla · Ventanales / Cortinas · Piso', supplies: ['lena', 'diario'] },
+    { id: 'cocina', label: 'COCINA', title: 'Cocina', points: 'Bowls · Copa de vino · Copa flauta · Llave de gas · Refri · Piso', supplies: ['sal', 'aceite', 'te', 'cafe', 'te_hierbas', 'azucar', 'servilletas'] },
+    { id: 'bano', label: 'BAÑO', title: 'Baño', points: 'Secador · Calefactor apagado · Toallas · Piso', supplies: ['amenities'] },
+    { id: 'living', label: 'LIVING / CAMA', title: 'Living', points: 'Manilla · Cama / Debajo · Controles · Cajones / Clóset · AC · TV · Ventanales / Cortinas · Piso', supplies: ['lena', 'diario'] },
     { id: 'terraza', label: 'TERRAZA', title: 'Terraza', points: 'Atizador · Escobillón / Pala · Mesa / Sillas · Cojines · Piso', supplies: ['carbon'] },
   ];
   const supplies = [
@@ -23,26 +24,30 @@
   ];
   const amenities = ['champu', 'jabon', 'balsamo'];
   const reviewPoints = {
-    cocina: [['refri', 'Refri'], ['gas', 'Llave de gas'], ['piso', 'Piso']],
-    bano: [['secador', 'Secador'], ['toallas', 'Toallas'], ['ducha', 'Ducha'], ['piso', 'Piso']],
-    living: [['cama', 'Cama / Debajo'], ['cajones', 'Cajones / Clóset'], ['controles', 'Controles'], ['tv', 'TV'], ['ac', 'AC'], ['manilla', 'Manilla'], ['ventanales', 'Ventanales / Cortinas'], ['piso', 'Piso']],
+    cocina: [['gas', 'Llave de gas'], ['refri', 'Refri'], ['piso', 'Piso']],
+    bano: [['secador', 'Secador'], ['calefactor', 'Calefactor apagado'], ['toallas', 'Toallas'], ['piso', 'Piso']],
+    living: [['manilla', 'Manilla'], ['cama', 'Cama / Debajo'], ['controles', 'Controles'], ['cajones', 'Cajones / Clóset'], ['ac', 'AC'], ['tv', 'TV'], ['ventanales', 'Ventanales / Cortinas'], ['piso', 'Piso']],
     terraza: [['atizador', 'Atizador'], ['escobillon', 'Escobillón / Pala'], ['mesa', 'Mesa / Sillas'], ['cojines', 'Cojines'], ['piso', 'Piso']],
   };
   const points = Object.entries(reviewPoints).flatMap(([area, items]) => items.map(([id, label]) => ({ id: area + '_' + id, area, label })));
-  const bowls = { id: 'bowls', label: 'Bowls', singular: 'bowl', plural: 'bowls', area: 'cocina' };
+  const asInventory = ([id, label, singular, plural]) => ({ id, label, singular, plural, area: 'cocina' });
+  const requiredInventory = [
+    ['bowls', 'Bowls', 'bowl', 'bowls'],
+    ['copas_vino', 'Copa de vino', 'copa de vino', 'copas de vino'],
+    ['copas_flauta', 'Copa flauta', 'copa flauta', 'copas flauta'],
+  ].map(asInventory);
   const tableware = [
     ['platos', 'Platos', 'plato', 'platos'], ['tazas', 'Tazas', 'taza', 'tazas'], ['vasos', 'Vasos', 'vaso', 'vasos'],
-    ['copas_flauta', 'Copas flauta', 'copa flauta', 'copas flauta'], ['copas_vino', 'Copas de vino', 'copa de vino', 'copas de vino'],
     ['tenedores', 'Tenedores', 'tenedor', 'tenedores'], ['cuchillos', 'Cuchillos', 'cuchillo', 'cuchillos'],
     ['cucharas_grandes', 'Cucharas grandes', 'cuchara grande', 'cucharas grandes'], ['cucharas_chicas', 'Cucharas chicas', 'cuchara chica', 'cucharas chicas'],
-  ].map(([id, label, singular, plural]) => ({ id, label, singular, plural, area: 'cocina' }));
-  const inventory = [bowls, ...tableware];
+  ].map(asInventory);
+  const inventory = [...requiredInventory, ...tableware];
   // CAB 10 is Mini Loft (2 places); CAB 11 is Maxi Loft (4).
   function inventoryExpected(cabin, itemId) {
     const n = Number(cabin);
     if (!Number.isInteger(n) || n < 1 || n > 11) return null;
     // CAB 7–9 are the Dos Ambientes cabins.
-    if (itemId === bowls.id) return n >= 7 && n <= 9 ? 3 : 2;
+    if (itemId === 'bowls') return n >= 7 && n <= 9 ? 3 : 2;
     return n >= 1 && n <= 6 ? 3 : n >= 7 && n <= 9 ? 5 : n === 10 ? 2 : n === 11 ? 4 : null;
   }
   function inventoryMissing(row) {
@@ -60,12 +65,12 @@
     return (total === 1 ? 'Falta ' : 'Faltan ') + (labels.length === 1 ? labels[0] : labels.slice(0, -1).join(', ') + ' y ' + labels.at(-1)) + '.';
   }
   function sectorProgress(row, area) {
-    const items = points.filter(p => p.area === area), counted = area === 'cocina' ? inventory.filter(i => row.conteos?.[i.id] !== undefined).length : 0;
+    const items = points.filter(p => p.area === area);
+    const counted = area === 'cocina' ? requiredInventory.filter(i => row.conteos?.[i.id] !== undefined).length : 0;
     const checked = items.filter(p => row.chequeados?.includes(p.id)).length + counted;
-    const total = items.length + (area === 'cocina' ? inventory.length : 0);
-    const version = row.recorrido_version ?? 2;
-    const legacy = Boolean(row.chequeados?.includes(area)) &&
-      (version < 3 || (area === 'cocina' && version === 3 && row.revision_estado === 'revisada'));
+    const total = items.length + (area === 'cocina' ? requiredInventory.length : 0);
+    const legacy = checked < total && (row.recorrido_version ?? 2) < reviewVersion &&
+      row.revision_estado === 'revisada' && Boolean(row.chequeados?.includes(area));
     return { checked, total, complete: checked === total || legacy, legacy, missing: area === 'cocina' ? inventoryMissing(row).reduce((sum, item) => sum + item.missing, 0) : 0 };
   }
   function syncSectors(row) {
@@ -133,7 +138,7 @@
   const headings = { cocina: '🍳 COCINA', bano: '🚿 BAÑO', living: '🛏️ LIVING/CAMA', terraza: '🌄 TERRAZA', general: 'OBSERVACIONES' };
   const bullet = text => '- ' + String(text).trim().replace(/\r\n?/g, '\n').replace(/\n/g, '\n  ');
   function housekeepingMessage(cabin, row, loans) {
-    const sections = ['CAB ' + cabin + ' · Checked Out · Reponer'];
+    const sections = ['CAB ' + cabin + ' · Chequeada; Favor reponer'];
     const borrowed = loans || loansFor(row.notas_prestamos || [], row.prestamos || {}, row.recuperados || []);
     const notes = [];
     for (const sector of sectors) {
@@ -194,13 +199,13 @@
     if (field === 'punto') {
       const checked = new Set(row.chequeados || []);
       if (value.checked) checked.add(value.id); else checked.delete(value.id);
-      return syncSectors({ ...row, recorrido_version: Math.max(3, row.recorrido_version ?? 2), chequeados: [...checked] });
+      return syncSectors({ ...row, recorrido_version: Math.max(reviewVersion, row.recorrido_version ?? 2), chequeados: [...checked] });
     }
     if (field === 'conteo') {
       const conteos = { ...row.conteos };
       if (value.encontrados === null) delete conteos[value.id];
       else conteos[value.id] = { encontrados: value.encontrados, esperados: value.esperados };
-      const version = Math.max(value.id === bowls.id ? 4 : 3, row.recorrido_version ?? 2);
+      const version = Math.max(reviewVersion, row.recorrido_version ?? 2);
       return syncSectors({ ...row, recorrido_version: version, conteos });
     }
     if (field === 'detalle' || field === 'detalle_foto') {
@@ -216,5 +221,5 @@
     if (field === 'devolucion') next[value.id] = { label: value.label, area: value.area, cantidad: existing?.cantidad || value.total, origen: existing?.origen || value.origen, ...existing, devueltos: value.cantidad };
     return { ...row, prestamos: next };
   }
-  return { sectors, points, bowls, tableware, inventory, inventoryExpected, inventoryMissing, inventoryNote, sectorProgress, usageItems, supplies, amenities, catalog, observationTypes, normalize, safeId, units, detectLoans, loansFor, loanSummary, replenishmentLabel, selectedSupply, housekeepingMessage, maintenanceMessage, reviewStatus, validateMutation, patchWorkflow };
+  return { reviewVersion, sectors, points, requiredInventory, tableware, inventory, inventoryExpected, inventoryMissing, inventoryNote, sectorProgress, usageItems, supplies, amenities, catalog, observationTypes, normalize, safeId, units, detectLoans, loansFor, loanSummary, replenishmentLabel, selectedSupply, housekeepingMessage, maintenanceMessage, reviewStatus, validateMutation, patchWorkflow };
 });
