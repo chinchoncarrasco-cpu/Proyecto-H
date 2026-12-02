@@ -73,12 +73,27 @@ test('recorrido, cantidades, préstamos por estadía, permisos y aislamiento com
  await assert.rejects(write('revision_estado','revisada'),/cuatro sectores/);
  for(const item of V.inventory)counted=await count('conteo',{id:item.id,encontrados:item.id==='copas_vino'?2:3,esperados:3});
  assert.ok(counted.chequeados.includes('cocina'),'Revisado con faltante también cuenta como completado');
- assert.equal((await write('revision_estado','revisada')).revision_estado,'revisada');
+ const earlier=await count('punto',{id:'bano_wc',checked:true});
+ assert.ok(!earlier.chequeados.includes('bano')&&!earlier.chequeados.includes('terraza'),'La regla anterior aún exige los checks retirados');
+ await assert.rejects(write('revision_estado','revisada'),/cuatro sectores/);
+ await db.exec('reset role');
+ await db.exec(read('supabase/migrations/20261202033450_checkout_simplificar_bano_terraza.sql'));
+ await db.exec('set role authenticated');
+ const stored=(await db.query('select to_jsonb(r) row from revisiones_checkout r where estadia_id=$1',[stay])).rows[0].row;
+ assert.deepEqual(stored,earlier,'La migración conserva las marcas de las revisiones en curso');
+ const finished=await write('revision_estado','revisada');
+ assert.equal(finished.revision_estado,'revisada');
+ assert.ok(finished.chequeados.includes('bano')&&finished.chequeados.includes('terraza'),'Se cierra con 4 checks de baño y 5 de terraza');
+ assert.ok(finished.chequeados.includes('bano_wc'),'Se conserva la marca histórica');
  await assert.rejects(count('conteo',{id:'copas_vino',encontrados:3,esperados:3}),/Reabre/);
  assert.equal((await write('chequeado',{id:'llaves',checked:true})).revision_estado,'revisada');
  assert.equal((await write('chequeado',{id:'uso_salamandra',checked:false})).revision_estado,'revisada');
  await assert.rejects(db.query("update revisiones_checkout set chequeados=array_remove(chequeados,'bano_secador') where estadia_id=$1",[stay]),/Reabre/);
  await write('revision_estado','en_revision');counted=await count('conteo',{id:'copas_vino',encontrados:3,esperados:3});
+ assert.ok((await count('punto',{id:'terraza_jardineras',checked:true})).chequeados.includes('terraza_jardineras'),'Una versión anterior aún puede guardar su check');
+ assert.ok(!(await count('punto',{id:'terraza_piso',checked:false})).chequeados.includes('terraza'));
+ await assert.rejects(write('revision_estado','revisada'),/cuatro sectores/);
+ assert.ok((await count('punto',{id:'terraza_piso',checked:true})).chequeados.includes('terraza'));
  assert.equal(V.inventoryNote(counted),'');assert.equal(counted.detalles.cocina.texto,'Falta copa');
  counted=await count('conteo',{id:'vasos',encontrados:null});assert.equal(counted.conteos.vasos,undefined);assert.ok(!counted.chequeados.includes('cocina'));
  // Invented cabins exercise every expected-count group, including Deluxe and Maxi Loft.

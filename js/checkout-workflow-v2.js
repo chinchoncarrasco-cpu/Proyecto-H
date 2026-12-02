@@ -6,9 +6,9 @@
   'use strict';
   const sectors = [
     { id: 'cocina', label: 'COCINA', title: 'Cocina', points: 'Loza · Refri · Perillas · Llave de gas · Piso', supplies: ['sal', 'aceite', 'te', 'cafe', 'te_hierbas', 'azucar', 'servilletas'] },
-    { id: 'bano', label: 'BAÑO', title: 'Baño', points: 'Secador · Toallas · Ducha · WC · Cortina / Alfombra · Piso', supplies: ['amenities'] },
+    { id: 'bano', label: 'BAÑO', title: 'Baño', points: 'Secador · Toallas · Ducha · Piso', supplies: ['amenities'] },
     { id: 'living', label: 'LIVING / CAMA', title: 'Living', points: 'Cama / Debajo · Cajones / Clóset · Controles · TV · AC · Manilla · Ventanales / Cortinas · Piso', supplies: ['lena', 'diario'] },
-    { id: 'terraza', label: 'TERRAZA', title: 'Terraza', points: 'Atizador / Pala · Escobillón · Mesa / Sillas · Cojines · Jardineras · Piso', supplies: ['carbon'] },
+    { id: 'terraza', label: 'TERRAZA', title: 'Terraza', points: 'Atizador · Escobillón / Pala · Mesa / Sillas · Cojines · Piso', supplies: ['carbon'] },
   ];
   const supplies = [
     ['sal', 'Sal', 'cocina'], ['aceite', 'Aceite', 'cocina'], ['te', 'Té', 'cocina', true],
@@ -24,9 +24,9 @@
   const amenities = ['champu', 'jabon', 'balsamo'];
   const reviewPoints = {
     cocina: [['refri', 'Refri'], ['perillas', 'Perillas'], ['gas', 'Llave de gas'], ['piso', 'Piso']],
-    bano: [['secador', 'Secador'], ['toallas', 'Toallas'], ['ducha', 'Ducha'], ['wc', 'WC'], ['cortina', 'Cortina / Alfombra'], ['piso', 'Piso']],
+    bano: [['secador', 'Secador'], ['toallas', 'Toallas'], ['ducha', 'Ducha'], ['piso', 'Piso']],
     living: [['cama', 'Cama / Debajo'], ['cajones', 'Cajones / Clóset'], ['controles', 'Controles'], ['tv', 'TV'], ['ac', 'AC'], ['manilla', 'Manilla'], ['ventanales', 'Ventanales / Cortinas'], ['piso', 'Piso']],
-    terraza: [['atizador', 'Atizador / Pala'], ['escobillon', 'Escobillón'], ['mesa', 'Mesa / Sillas'], ['cojines', 'Cojines'], ['jardineras', 'Jardineras'], ['piso', 'Piso']],
+    terraza: [['atizador', 'Atizador'], ['escobillon', 'Escobillón / Pala'], ['mesa', 'Mesa / Sillas'], ['cojines', 'Cojines'], ['piso', 'Piso']],
   };
   const points = Object.entries(reviewPoints).flatMap(([area, items]) => items.map(([id, label]) => ({ id: area + '_' + id, area, label })));
   const inventory = [
