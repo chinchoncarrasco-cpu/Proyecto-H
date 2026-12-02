@@ -75,9 +75,32 @@ const cajonGuide = {
       "tags": "café cafetería pastelería",
       "phone": "+56 9 6259 8617"
     },
+    "node11038474588": {
+      "description": "Restaurante peruano en el sector comercial de El Manzano.",
+      "tags": "comida peruana cocina peruana",
+      "contactSource": "https://chile-streets.openalfa.com/streets/el-manzano-san-jose-de-maipo-provincia-de-cordillera"
+    },
+    "way1188776148": {
+      "tags": "comida chilena carne a las brasas parrilla asado",
+      "contactSource": "https://www.800.cl/?id=1097&id_Ficha=10732"
+    },
+    "node1341928447": {
+      "tags": "carne a la leña parrilla asado",
+      "contactSource": "https://casabosque.cl/restaurante/"
+    },
+    "node1348852534": {
+      "tags": "carne parrilla asado"
+    },
+    "node1402841296": {
+      "tags": "cocina chilena argentina carnes parrilla"
+    },
+    "node13018067101": {
+      "tags": "café cafetería restaurante",
+      "contactSource": "https://www.cajondelmaipo.com/categoria/gastronomia/"
+    },
     "node5520692922": {
       "description": "Restaurante de cocina chilena en una casona de El Melocotón. El recinto ofrece alojamiento en domos.",
-      "tags": "el montañés comida chilena cocina chilena comida típica restaurante casona domos",
+      "tags": "el montañés comida chilena cocina chilena comida típica carne plateada restaurante casona domos",
       "phone": "+56 9 9234 3879",
       "contactSource": "https://www.paladino.cl/contacto/"
     },
@@ -98,7 +121,7 @@ const cajonGuide = {
     },
     "node4039338457": {
       "description": "Restaurante a orillas del Maipo, con cocina chilena y de temporada.",
-      "tags": "comida chilena cocina chilena comida típica restaurante platos tradicionales",
+      "tags": "comida chilena cocina chilena comida típica carne restaurante platos tradicionales",
       "hours": [
         "Dom–jue 09:00–20:45",
         "Vie–sáb 09:00–21:45"
@@ -232,7 +255,7 @@ const cajonGuide = {
     },
     "route-g25": {
       "description": "Restaurante y café de El Melocotón. El recinto también ofrece alojamiento en cabañas.",
-      "tags": "comida almuerzo cafe restaurante cabanas calchona",
+      "tags": "comida almuerzo café cafetería restaurante cabañas calchona",
       "phone": "+56 9 7399 0301",
       "hours": [
         "Dom–mié 12:00–20:00",
@@ -342,6 +365,11 @@ const cajonGuide = {
       ],
       "contactSource": "https://altodelcanelo.cl/contacto.html"
     },
+    "la-parrilla-de-jose": {
+      "description": "Restaurante de carnes a la parrilla en El Canelo.",
+      "tags": "parrilla carnes asado churrasquería",
+      "phone": "+56 9 8744 1163"
+    },
     "trattoria-bramasole": {
       "description": "Trattoria en El Canelo con pastas, pizzas y platos de la casa.",
       "tags": "trattoria comida italiana pasta pizza gnocchi"
@@ -357,13 +385,13 @@ const cajonGuide = {
     },
     "la-costilleria-bbq": {
       "description": "Local de parrilla y preparaciones a la barbacoa en El Manzano.",
-      "tags": "parrilla barbecue bbq costillas carne",
+      "tags": "parrilla barbecue bbq costillas carne asado",
       "phone": "+56 9 9870 2744",
       "contactSource": "https://wanderlog.com/es/list/geoCategory/377913"
     },
     "restaurante-casa-maipo": {
       "description": "Restaurante de Casa Maipo Lodge en El Manzano. Consulta la modalidad de atención y las reservas.",
-      "tags": "magma casa maipo restaurante lodge hotel almuerzo reserva",
+      "tags": "magma casa maipo restaurante lodge hotel almuerzo reserva carne lomo plateada",
       "phone": "+56 9 5194 5139",
       "contactSource": "https://casamaipo.cl/contacto/"
     },
@@ -460,7 +488,7 @@ const cajonGuide = {
     },
     "terruno-san-alfonso": {
       "description": "Restaurante de San Alfonso con costillar, preparaciones a lo pobre y opciones de verduras.",
-      "tags": "terruño mi terruño comida chilena cocina chilena costillar parrilla almuerzo"
+      "tags": "terruño mi terruño comida chilena cocina chilena carne costillar parrilla almuerzo"
     },
     "la-aduana-san-alfonso": {
       "description": "Restaurante familiar en el núcleo de San Alfonso.",
@@ -497,8 +525,9 @@ const cajonGuide = {
       "phone": "+56 9 9206 2830"
     },
     "node6808413217": {
+      "name": "La Taberna · Cabañas La Bella Durmiente",
       "description": "La Taberna Restaurant Bar funciona en Cabañas La Bella Durmiente, en San Alfonso.",
-      "tags": "la taberna restaurant bar restobar temática medieval san alfonso",
+      "tags": "la taberna restaurant bar restobar cafetería café temática medieval san alfonso",
       "contactSource": "https://www.cajondelmaipo.com/lugar/la-taberna/"
     }
   },
@@ -744,6 +773,15 @@ const cajonGuide = {
       ],
       "addr": "Camino al Volcán, paradero 16½",
       "source": "https://altodelcanelo.cl/restaurante.html"
+    },
+    {
+      "id": "la-parrilla-de-jose",
+      "name": "La Parrilla de José",
+      "cat": "comer",
+      "kind": "Parrilla",
+      "townId": "el-canelo",
+      "addr": "Camino al Volcán 4764",
+      "source": "https://serviciosturisticos.sernatur.cl/74645-la-parrilla-de-jose"
     },
     {
       "id": "trattoria-bramasole",
