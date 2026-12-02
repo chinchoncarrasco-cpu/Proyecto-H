@@ -163,17 +163,22 @@ async function run(browser, {width, height, dark, phone}) {
         await map.getByRole("status").filter({hasText:"Copiado para WhatsApp"}).waitFor();
         await page.waitForFunction(async () => (await navigator.clipboard.readText()).startsWith("*Route G25*"));
         const originalCopy = await page.evaluate(() => navigator.clipboard.readText());
-        await summary.click();
+        if (phone) await summary.tap();
+        else await summary.hover();
         await restaurantCarta.waitFor();
+        await menu.getByRole("heading",{name:"Platos de fondo"}).waitFor();
+        await menu.getByText("Reineta a la plancha",{exact:true}).waitFor();
         assert.equal(await restaurantCarta.getAttribute("href"), "https://www.routeg25restaurant.cl/restaurant");
         await copy.click();
         await map.getByRole("status").filter({hasText:"Copiado para WhatsApp"}).waitFor();
         assert.equal(await page.evaluate(() => navigator.clipboard.readText()), originalCopy);
         assert(!originalCopy.includes("routeg25restaurant.cl") && !originalCopy.includes("Menú / carta"));
-        await summary.click();
+        if (phone) await summary.tap();
+        else await details.getByRole("heading",{name:"Route G25"}).hover();
         assert.equal(await restaurantCarta.isVisible(), false);
         await results.getByRole("button",{name:/^Restaurante Bacco/}).click();
-        await menu.locator("summary").click();
+        if (phone) await summary.tap();
+        else await summary.hover();
         await menu.getByText("Sin carta pública verificada.").waitFor();
 
         const additions = [
@@ -197,6 +202,12 @@ async function run(browser, {width, height, dark, phone}) {
         await search.fill("El Montañés");
         await results.getByRole("button",{name:/^Paladino Restaurant/}).click();
         await details.getByText("+56 9 9234 3879",{exact:true}).waitFor();
+        if (phone) await summary.tap();
+        else await summary.hover();
+        await menu.getByRole("heading",{name:"Entradas",exact:true}).waitFor();
+        await menu.getByText("Pastel de choclo",{exact:true}).waitFor();
+        await menu.getByRole("heading",{name:"Postres",exact:true}).waitFor();
+        await menu.getByRole("link",{name:"Carta del restaurante (PDF)",exact:true}).waitFor();
         await search.clear();
 
         if (dark === phone) {
@@ -230,8 +241,10 @@ async function run(browser, {width, height, dark, phone}) {
         const quickSummary = quickMenu.locator("summary");
         const quickCarta = quickMenu.getByRole("link",{name:"Carta publicada por terceros"});
         assert.equal(await quickCarta.isVisible(),false);
-        await quickSummary.click();
+        if (phone) await quickSummary.tap();
+        else await quickSummary.hover();
         await quickCarta.waitFor();
+        await quickMenu.getByRole("heading",{name:"Cafetería",exact:true}).waitFor();
         assert(await preview.evaluate(card => {
             const bounds = card.getBoundingClientRect();
             const actions = card.querySelector(".detail-actions").getBoundingClientRect();
@@ -248,7 +261,8 @@ async function run(browser, {width, height, dark, phone}) {
         assert.match(copied,/https:\/\/www\.google\.com\/maps\/search\/\?api=1&query=/);
         assert(!copied.includes("origin="));
         assert(!copied.includes("restaurantguru.com") && !copied.includes("Menú / carta"));
-        await quickSummary.click();
+        if (phone) await quickSummary.tap();
+        else await preview.getByRole("heading",{name:"Arrebol Restobar"}).hover();
         assert.equal(await quickCarta.isVisible(),false);
         if (!dark && !phone) {
             await page.evaluate(() => Object.defineProperty(navigator.clipboard,"writeText",{
