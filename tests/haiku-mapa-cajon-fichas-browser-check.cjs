@@ -56,18 +56,24 @@ async function run(browser, {width, height, dark, phone}) {
         page.on("console", msg => { if(msg.type()==="error" && !msg.text().startsWith("Failed to load resource")) console.error(msg.text()); });
         const errors = [];
         page.on("pageerror", error => { errors.push(error.message); console.error("Error de página: "+error.message); });
+        const prepareMapSession = async () => {
+            await page.waitForFunction(() => window.HAIKU_VISTA_DIVIDIDA_V1);
+            await page.evaluate(dark => {
+                const root = document.documentElement;
+                root.dataset.haikuTema = dark ? "oscuro" : "claro";
+                root.classList.remove("haiku-privacidad-arranque");
+                window.haikuSesion = {auth:{id:"prueba-cajon"}};
+                window.haikuTienePermiso = permission => permission === "cabanas.ver";
+                window.dispatchEvent(new CustomEvent("haiku:auth-ready",{detail:window.haikuSesion}));
+            },dark);
+        };
         await page.goto(origin + "/panel.html");
-        await page.waitForFunction(() => window.HAIKU_VISTA_DIVIDIDA_V1);
-        await page.evaluate(dark => {
-            const root = document.documentElement;
-            root.dataset.haikuTema = dark ? "oscuro" : "claro";
-            root.classList.remove("haiku-privacidad-arranque");
-            window.haikuSesion = {auth:{id:"prueba-cajon"}};
-            window.haikuTienePermiso = permission => permission === "cabanas.ver";
-            window.dispatchEvent(new CustomEvent("haiku:auth-ready",{detail:window.haikuSesion}));
-        },dark);
+        await prepareMapSession();
         await page.getByRole("button",{name:"Mapas",exact:true}).click();
-        await page.getByRole("button",{name:"Mapa Cajón",exact:true}).click();
+        const haikuTab = page.getByRole("button",{name:"Mapa Haiku",exact:true});
+        const cajonTab = page.getByRole("button",{name:"Mapa Cajón",exact:true});
+        await cajonTab.click();
+        const recinto = page.locator("iframe[data-haiku-mapa-interno]");
         const iframe = page.locator("iframe[data-haiku-mapa-cajon]");
         const map = page.frameLocator("iframe[data-haiku-mapa-cajon]");
         const canvas = map.locator("#map");
@@ -300,8 +306,33 @@ async function run(browser, {width, height, dark, phone}) {
             await sources.getByRole("button",{name:"Cerrar",exact:true}).click();
             await sources.waitFor({state:"hidden"});
         }
+
+        for (const ignoreCache of phone ? [false] : [false,true]) {
+            if (ignoreCache) {
+                const session = await context.newCDPSession(page);
+                await Promise.all([
+                    page.waitForEvent("load"),
+                    session.send("Page.reload", {ignoreCache:true}),
+                ]);
+                await session.detach();
+            } else {
+                await page.reload();
+            }
+            await prepareMapSession();
+            assert.equal(await cajonTab.getAttribute("aria-pressed"), "true",
+                ignoreCache ? "Mapa Cajón permanece después de Ctrl+F5" : "Mapa Cajón permanece después de F5");
+            await map.locator("#geography[viewBox]").waitFor();
+            assert.equal(await recinto.count(), 0);
+        }
+        await haikuTab.click();
+        await page.reload();
+        await prepareMapSession();
+        assert.equal(await haikuTab.getAttribute("aria-pressed"), "true");
+        await recinto.waitFor({state:"visible"});
+        assert.equal(await iframe.count(), 0);
+
         assert.deepEqual(errors,[]);
-        console.log(width + " px",dark?"oscuro":"claro","localidades, nombres al pasar el mouse, turismo y rutas OK");
+        console.log(width + " px",dark?"oscuro":"claro","localidades, fichas, rutas y recarga de mapas OK");
     } finally {
         await context.close();
     }

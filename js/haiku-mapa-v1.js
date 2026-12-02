@@ -14,6 +14,7 @@
     const channel = "haiku:mapa:v1";
     const cajonChannel = "haiku:mapa-cajon:v1";
     const cameraKey = "haiku:mapa:camara:v1:";
+    const viewKey = "haiku:mapa:vista:v1";
     const rpc = Object.freeze({
         snapshot: "haiku_mapa_dia_v1",
         save: "haiku_mapa_guardar_v1",
@@ -41,6 +42,9 @@
     let frame = null, user = null, ready = false, initialSnapshot = null;
     let activeMap = "haiku", cajonFrame = null, cajonUser = null;
     let cameraAccount = null, camera = null;
+    try {
+        if (cajonPanel && sessionStorage.getItem(viewKey) === "cajon") activeMap = "cajon";
+    } catch { /* The map still opens when browser storage is unavailable. */ }
 
     function validCamera(value) {
         return value && [value.x, value.y, value.scale].every(Number.isFinite)
@@ -143,7 +147,11 @@
     }
 
     function showMap(name) {
-        activeMap = name;
+        if (activeMap !== name) {
+            activeMap = name;
+            try { sessionStorage.setItem(viewKey, name); }
+            catch { /* Keep the selection in memory for this page. */ }
+        }
         if (!selector || !recintoPanel || !cajonPanel) return;
         recintoPanel.hidden = name !== "haiku";
         cajonPanel.hidden = name !== "cajon";
@@ -341,5 +349,6 @@
     document.addEventListener("visibilitychange", () => { sync(); refresh(); });
     document.addEventListener("haiku:resumen-datos-actualizados", refresh);
     window.setInterval(refresh, 45000);
+    showMap(activeMap);
     sync();
 })();
