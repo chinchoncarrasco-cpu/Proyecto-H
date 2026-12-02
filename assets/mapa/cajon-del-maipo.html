@@ -166,6 +166,9 @@ dialog{background:var(--page);color:var(--ink);border:1px solid var(--line);bord
  .result-steps .icon:disabled{opacity:.4;cursor:default}
  .result-steps span{margin:0 2px}
  .location-dialog .modal-body{display:grid;gap:9px;width:min(370px,calc(100vw - 30px))}
+ #my-location{display:inline-flex;align-items:center;gap:5px;flex:none;white-space:nowrap}
+ #my-location[data-active]{background:var(--tint);border-color:var(--accent)}
+ .result-distance{font-variant-numeric:tabular-nums;white-space:nowrap}
  .location-dialog .modal-body button,.location-dialog .modal-body .link{min-height:36px;padding:6px 9px}
  .location-dialog textarea{width:100%;min-height:155px;resize:vertical;background:var(--paper);border:1px solid var(--line);border-radius:var(--radius);font:inherit;color:var(--ink);padding:7px}
  .location-pick{position:absolute;z-index:6;inset:8px auto auto 8px;display:flex;flex-wrap:wrap;align-items:center;gap:5px;padding:6px 7px;max-width:calc(100% - 16px);border:1px solid var(--line);border-radius:8px;background:var(--page);cursor:auto}
@@ -193,6 +196,7 @@ dialog{background:var(--page);color:var(--ink);border:1px solid var(--line);bord
     <div class="brand"><span class="brand-icon" data-icon="mountain"></span><div><h1>Cajón del Maipo</h1><p>Mapa turístico · San José de Maipo</p></div></div>
     <div class="top-tools">
       <label class="search"><span data-icon="search" aria-hidden="true"></span><input id="search" type="search" placeholder="Buscar lugares o actividades" aria-label="Buscar lugares o actividades en la comuna" autocomplete="off"></label>
+      <button id="my-location" type="button" aria-haspopup="dialog"><span data-icon="focus" aria-hidden="true"></span>Mi ubicación</button>
       <button id="theme" class="icon" type="button" aria-label="Cambiar tema" title="Cambiar tema"><span data-icon="sun"></span></button>
     </div>
   </header>
@@ -258,7 +262,7 @@ dialog{background:var(--page);color:var(--ink);border:1px solid var(--line);bord
   {"id":"laguna-morado","placeId":"d18","townId":"el-morado","name":"Valle de las Arenas a Laguna del Morado","activity":"Trekking","source":"https://www.andeshandbook.org/senderismo/ruta/520/laguna_y_glaciar_del_morado/jornada","sourceName":"Andeshandbook","note":"Tramo cartografiado desde el sector de campamento del Valle de las Arenas hacia la laguna.","km":4.465,"track":[[-70.038914,-33.779812],[-70.039697,-33.779687],[-70.040178,-33.779404],[-70.041154,-33.778151],[-70.041798,-33.777868],[-70.043014,-33.77637],[-70.043362,-33.775113],[-70.04421,-33.773404],[-70.044207,-33.77169],[-70.044894,-33.769795],[-70.044815,-33.769332],[-70.044337,-33.768606],[-70.044509,-33.76746],[-70.043651,-33.76453],[-70.044002,-33.76379],[-70.044022,-33.763034],[-70.044239,-33.762637],[-70.043943,-33.761785],[-70.043611,-33.761428],[-70.043152,-33.759656],[-70.043134,-33.758052],[-70.043351,-33.757787],[-70.043445,-33.756518],[-70.043279,-33.755677],[-70.043445,-33.755162],[-70.042983,-33.754979],[-70.042786,-33.754654],[-70.043177,-33.754625],[-70.04367,-33.754247],[-70.043464,-33.754043],[-70.044,-33.753936],[-70.044049,-33.75359],[-70.045204,-33.752544],[-70.045963,-33.750789],[-70.046355,-33.750374],[-70.046664,-33.749348],[-70.047333,-33.748269],[-70.04806,-33.747998],[-70.049344,-33.746759],[-70.050572,-33.746641],[-70.051057,-33.746325],[-70.051546,-33.746387]]}
 ]
 </script>
-<script src="cajon-guia-v1.js?v=2"></script>
+<script src="cajon-guia-v1.js?v=3"></script>
 <script>
 'use strict';
 
@@ -313,6 +317,7 @@ const within = (x,min,max) => Math.max(min,Math.min(max,x));
 const sizeWorld = 262144;
 const map = el('map'), geography = el('geography'), labels = el('map-labels');
 const selection = el('locality'), search = el('search');
+const originButton = el('my-location');
 const townsById = new Map(towns.map(t => [t.id,t]));
 const secById = new Map(sectors.map(s => [s.id,s]));
 const homeTown = townsById.get('el-melocoton');
@@ -321,6 +326,7 @@ const camera = {x:geo.width/2,y:geo.height/2,scale:1};
 const layersButton = el('layers'), layerPanel = el('layer-panel');
 const trailToggle = el('trail-layer'), trailList = el('layer-routes');
 const distanceFormat = new Intl.NumberFormat('es-CL',{maximumFractionDigits:1});
+const resultDistanceFormat = new Intl.NumberFormat('es-CL',{minimumFractionDigits:2,maximumFractionDigits:2});
 const trailDistance = trail => distanceFormat.format(trail.km)+' km';
 const trailStatus = trail => trail?.closed?' · Cerrado':'';
 const trails = [...JSON.parse(el('trail-data').textContent),...(guide.trails??[])].map(trail => {
@@ -346,8 +352,9 @@ for(const trail of trails) {
     certainty:'fuente',search:norm(trail.name+' '+town.name+' '+trail.note)});
 }
 const footTerms = /\b(?:trekking|senderismo|senderos?|caminatas?|hiking|excursion(?:es|ismo)?)\b/;
-const placesById = new Map(places.map(place => [place.id,place]));
 const profile = place => guide.profiles?.[place.id]??{};
+for(const place of places)place.name=profile(place).name??place.name;
+const placesById = new Map(places.map(place => [place.id,place]));
 const searchByPlace = new Map(places.map(place => {
   const route = trailsByPlace.get(place.id);
   const isHike = route || footTerms.test(norm([place.name,place.kind,place.description].filter(Boolean).join(' ')));
@@ -380,7 +387,7 @@ function trackLength(points) {
     const [aLon,aLat]=points[i-1].map(n=>n*Math.PI/180);
     const [bLon,bLat]=points[i].map(n=>n*Math.PI/180);
     const a=Math.sin((bLat-aLat)/2)**2+Math.cos(aLat)*Math.cos(bLat)*Math.sin((bLon-aLon)/2)**2;
-    total+=12742.0176*Math.asin(Math.sqrt(a));
+    total+=12742.0176*Math.asin(Math.sqrt(Math.min(1,a)));
   }
   return total;
 }
@@ -804,7 +811,7 @@ function update() {
     && words.every(word=>searchByPlace.get(p.id).includes(word)));
   if(states.q) {
     const rank=p=>norm(p.name)===states.q?0:norm(p.name).includes(states.q)?1:2;
-    current.sort((a,b)=>rank(a)-rank(b));
+    current.sort((a,b)=>(origin?distanceFromOrigin(a)-distanceFromOrigin(b):0)||rank(a)-rank(b));
   }
   if(locality?.type==='Localidad'&&!states.q&&states.category==='all') {
     const rank=p=>p.cat==='cumbre'?2:p.featured&&p.certainty!=='localidad'?0:1;
@@ -821,7 +828,7 @@ function update() {
   if(!current.includes(states.selected))states.selected=null;
   if(previewPlace&&!current.includes(previewPlace))closePreview();
   const listed=states.group??current;
-  el('results-title').textContent=states.group?'Lugares agrupados':states.q?'Resultados'
+  el('results-title').textContent=states.group?'Lugares agrupados':states.q?(origin?'Resultados por cercanía':'Resultados')
     :allTrails?'Senderos del Cajón':states.town?area().name:'Lugares';
   el('clear-group').hidden=!states.group;
   el('result-count').textContent=listed.length+' '+(listed.length===1?'lugar':'lugares');
@@ -862,7 +869,15 @@ function renderList() {
     n.setAttribute('aria-pressed',String(p===states.selected));
     n.style.setProperty('--category',accent(p.cat));
     const sym=create('span','place-icon');sym.innerHTML=glyph(iconFor(p));
-    const name=create('span');name.append(create('b','',p.name),create('small','',p.kind+' · '+p.town+trailStatus(trailsByPlace.get(p.id))));
+    const name=create('span');
+    const meta=create('small','',p.kind+' · '+p.town+trailStatus(trailsByPlace.get(p.id)));
+    if(origin&&states.q) {
+      const approximation=p.certainty==='localidad'?'≈ ':'';
+      const distance=create('span','result-distance',approximation+resultDistanceFormat.format(distanceFromOrigin(p))+' km');
+      distance.title='Distancia en línea recta';
+      meta.append(' · ',distance);
+    }
+    name.append(create('b','',p.name),meta);
     const end=create('span','chevron','›');end.setAttribute('aria-hidden','true');
     n.append(sym,name,end);li.append(n);nodes.append(li);
   }
@@ -968,7 +983,7 @@ function placeActions(place,destination) {
   const share=button('','map-action',()=>copyPlace(place,target));
   share.innerHTML=glyph('copy');
   share.append('Copiar para WhatsApp');
-  const route=button('','map-action',()=>showDirections(place,target));
+  const route=button('','map-action',()=>showLocation(place,target));
   route.innerHTML=glyph('directions');
   route.append('Cómo llegar');
   actions.append(share,route);
@@ -1036,7 +1051,7 @@ document.addEventListener('keydown',event=>{
 const actionDialog=el('map-action-dialog'), actionBody=el('map-action-body');
 el('map-action-close').addEventListener('click',()=>actionDialog.close());
 const pendingDevice=new Map();
-let deviceSequence=0, origin=null, originDraft=null, directions=null, feedbackTimer;
+let deviceSequence=0, origin=null, originDraft=null, locationChoice=null, feedbackTimer;
 
 function deviceRequest(action,text) {
   return new Promise((resolve,reject)=>{
@@ -1106,7 +1121,7 @@ async function copyPlace(place,destination) {
     else await navigator.clipboard.writeText(text);
     mapFeedback('Copiado para WhatsApp');
   } catch {
-    directions=null;
+    locationChoice=null;
     const field=create('textarea');
     field.readOnly=true;
     field.value=text;
@@ -1118,15 +1133,16 @@ async function copyPlace(place,destination) {
   }
 }
 
-function showDirections(place,destination) {
-  const choice={place,destination};
-  directions=choice;
-  drawDirections(choice);
+function showLocation(place,destination) {
+  if(originDraft)closeOriginPick();
+  locationChoice={place,destination};
+  drawLocation(locationChoice);
 }
 
-function drawDirections(choice,message='') {
+function drawLocation(choice,message='') {
   const {place,destination}=choice;
-  const status=create('p','',message||origin?.label||'Elige el punto de partida.');
+  const prompt=place?'Elige el punto de partida.':'Ordena tus búsquedas por distancia en línea recta.';
+  const status=create('p','',message||origin?.label||prompt);
   status.setAttribute('role','status');
   const gps=button('Usar mi ubicación','',async()=>{
     gps.disabled=true;
@@ -1136,12 +1152,12 @@ function drawDirections(choice,message='') {
         navigator.geolocation.getCurrentPosition(({coords})=>resolve([coords.longitude,coords.latitude]),reject,
           {timeout:10000,maximumAge:30000});
       });
-      if(directions!==choice||!actionDialog.open)return;
+      if(locationChoice!==choice||!actionDialog.open)return;
       setOrigin(result,'Ubicación detectada');
-      drawDirections(choice);
+      drawLocation(choice);
     } catch {
-      if(directions!==choice||!actionDialog.open)return;
-      drawDirections(choice,'No se pudo obtener tu ubicación. Puedes marcarla en el mapa.');
+      if(locationChoice!==choice||!actionDialog.open)return;
+      drawLocation(choice,'No se pudo obtener tu ubicación. Puedes marcarla en el mapa.');
     }
   });
   const pick=button('Marcar en el mapa','',()=>{
@@ -1153,29 +1169,47 @@ function drawDirections(choice,message='') {
     map.scrollIntoView({block:'nearest'});
     map.focus({preventScroll:true});
   });
-  actionBody.replaceChildren(create('p','',place.name),status,gps,pick);
-  if(origin) {
+  actionBody.replaceChildren();
+  if(place)actionBody.append(create('p','',place.name));
+  actionBody.append(status,gps,pick);
+  if(origin&&place) {
     const url=mapsLink('dir',{origin:coordinateText(origin.ll),destination:placeTarget(place,destination)});
     actionBody.append(external('Abrir ruta en Google Maps',url,true));
+  } else if(origin) {
+    actionBody.append(button('Quitar ubicación','',()=>{
+      setOrigin(null);
+      drawLocation(choice);
+    }));
   }
-  openAction('Cómo llegar');
+  openAction(place?'Cómo llegar':'Mi ubicación');
+}
+
+function distanceFromOrigin(place) {
+  return trackLength([origin.ll,place.arrival??place.ll]);
 }
 
 function setOrigin(ll,label) {
-  origin={ll,xy:project(...ll),label};
-  schedule();
+  origin=ll?{ll,xy:project(...ll),label}:null;
+  originButton.toggleAttribute('data-active',Boolean(origin));
+  states.group=null;
+  update();
+}
+
+function closeOriginPick() {
+  originDraft=null;
+  el('location-pick').hidden=true;
+  delete map.dataset.pickingOrigin;
 }
 
 function finishOriginPick(ll) {
   if(!originDraft)return;
   const choice=originDraft;
-  originDraft=null;
-  el('location-pick').hidden=true;
-  delete map.dataset.pickingOrigin;
+  closeOriginPick();
   if(ll)setOrigin(ll,'Ubicación marcada en el mapa');
-  showDirections(choice.place,choice.destination);
+  showLocation(choice.place,choice.destination);
 }
 
+originButton.addEventListener('click',()=>showLocation());
 el('location-center').addEventListener('click',()=>finishOriginPick(unproject(camera.x,camera.y)));
 el('location-cancel').addEventListener('click',()=>finishOriginPick());
 map.addEventListener('click',event=>{

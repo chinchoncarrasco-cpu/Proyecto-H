@@ -256,6 +256,36 @@ async function run(browser, {width, height, dark, phone}) {
         await dialog.waitFor({state:"hidden"});
         await canvas.getByRole("img",{name:"Tu ubicación"}).waitFor({state:"visible"});
 
+        const myLocation = map.getByRole("button",{name:"Mi ubicación",exact:true});
+        const distances = results.locator(".result-distance");
+        await search.fill("Cafetería");
+        assert.equal(await results.locator("button").count(),15);
+        await myLocation.click();
+        await dialog.getByRole("heading",{name:"Mi ubicación"}).waitFor();
+        await dialog.getByRole("button",{name:"Usar mi ubicación"}).click();
+        await dialog.getByText("Ubicación detectada",{exact:true}).waitFor();
+        await dialog.getByRole("button",{name:"Cerrar",exact:true}).click();
+        assert.equal(await map.locator("#results-title").innerText(),"Resultados por cercanía");
+        assert.match(await results.locator("button").first().innerText(),/Route G25[\s\S]*El Melocotón[\s\S]*km/);
+        const gpsDistances = (await distances.allTextContents()).map(text =>
+            Number(text.replace("≈ ","").replace(" km","").replace(",",".")));
+        assert.equal(gpsDistances.length,15);
+        assert.deepEqual(gpsDistances,gpsDistances.slice().sort((a,b)=>a-b));
+        await myLocation.click();
+        await dialog.getByRole("button",{name:"Marcar en el mapa"}).click();
+        await map.locator("#location-center").click();
+        await dialog.getByText("Ubicación marcada en el mapa",{exact:true}).waitFor();
+        assert.notDeepEqual((await distances.allTextContents()).map(text =>
+            Number(text.replace("≈ ","").replace(" km","").replace(",","."))),gpsDistances);
+        await dialog.getByRole("button",{name:"Quitar ubicación"}).click();
+        await dialog.getByRole("button",{name:"Cerrar",exact:true}).click();
+        assert.equal(await distances.count(),0);
+        for (const [query,count] of [["Carne",11],["Asado",6],["Comida peruana",2]]) {
+            await search.fill(query);
+            assert.equal(await results.locator("button").count(),count,query);
+        }
+        await results.getByRole("button",{name:/Cajón Peruano/}).waitFor({state:"visible"});
+
         await search.fill("Comida chilena");
         await results.getByRole("button",{name:/La Queña/}).waitFor({state:"visible"});
         await results.getByRole("button",{name:/^Entre Pisco y Pebre/}).waitFor({state:"visible"});
