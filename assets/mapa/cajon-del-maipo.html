@@ -155,17 +155,41 @@ dialog{background:var(--page);color:var(--ink);border:1px solid var(--line);bord
  .place-contact dd{margin:0;overflow-wrap:anywhere}
  .place-contact dd span{display:block}
  .place-contact a{font-weight:650}
- .place-menu{margin:8px 0 0;padding:0 8px;border:1px solid var(--line);border-radius:var(--radius);font-size:12px}
- .place-menu summary{padding:7px 0;cursor:pointer;font-weight:700}
- .place-menu p{margin:0 0 7px;color:var(--sub)}
- .place-menu .menu-example{color:var(--ink)}
- .place-menu-section{margin:0 0 8px}
- .place-menu-section h4{margin:0 0 3px;font-size:12px}
- .place-menu-section ul{margin:0;padding-left:16px;line-height:1.4}
- .place-menu-dish{display:flex;align-items:center;gap:7px;margin:3px 0}
- .place-menu-dish img{width:42px;height:36px;flex:none;object-fit:cover;border-radius:4px}
- .place-menu-links{display:grid;gap:5px;padding-bottom:7px}
- .place-menu-links .link{justify-self:start;overflow-wrap:anywhere}
+ .place-menu{margin:8px 0 0;font-size:12px;--menu-tone:var(--category,var(--g25))}
+ .place-menu summary{
+   display:flex;align-items:center;gap:8px;min-height:38px;padding:5px 9px;
+   border:1px solid var(--line);border-radius:9px;background:var(--paper);
+   list-style:none;cursor:pointer;font-weight:700;
+ }
+ .place-menu summary::-webkit-details-marker{display:none}
+ .place-menu summary:focus-visible{outline:2px solid var(--menu-tone);outline-offset:-2px}
+ .place-menu[open] summary,.place-menu summary:hover{
+   border-color:color-mix(in srgb,var(--menu-tone) 50%,var(--line));
+   background:color-mix(in srgb,var(--menu-tone) 12%,var(--paper));
+ }
+ .place-menu-icon{
+   display:grid;place-items:center;flex:none;width:25px;height:25px;border-radius:6px;
+   color:var(--menu-tone);background:color-mix(in srgb,var(--menu-tone) 14%,var(--page));
+ }
+ .place-menu-icon svg.glyph,.place-menu-chevron svg.glyph{width:15px;height:15px}
+ .place-menu-chevron{margin-inline-start:auto;color:var(--menu-tone);rotate:90deg}
+ .place-menu[open] .place-menu-chevron{rotate:-90deg}
+ .place-menu-body{display:grid;gap:7px;padding-top:7px}
+ .place-menu-body p{margin:0;padding:0 2px;color:var(--sub);font-size:11px}
+ .place-menu-body .menu-example{color:var(--ink);font-size:12px}
+ .place-menu-section{
+   padding:6px 9px;border:1px solid var(--line);border-radius:8px;
+   background:color-mix(in srgb,var(--paper) 58%,var(--page));
+ }
+ .place-menu-section h4{margin:0 0 3px;color:var(--menu-tone);font-size:12px}
+ .place-menu-section ul{margin:0;padding:0;list-style:none}
+ .place-menu-section li{padding:3px 0;line-height:1.3;overflow-wrap:anywhere}
+ .place-menu-section li+li{border-top:1px solid color-mix(in srgb,var(--line) 55%,transparent)}
+ .place-menu-dish{display:flex;align-items:center;gap:7px}
+ .place-menu-dish img{width:42px;height:36px;flex:none;object-fit:cover;border-radius:5px}
+ .place-menu-links{display:flex;flex-wrap:wrap;gap:5px}
+ .place-menu-links .link{overflow-wrap:anywhere}
+ .place-preview:has(.place-menu) .place-preview-body{scrollbar-width:thin;scrollbar-color:var(--neutral) transparent}
  .place-preview .detail-actions{flex:none;display:grid;grid-template-columns:minmax(0,3fr) minmax(0,2fr);align-items:stretch;gap:5px;margin-top:8px}
  .place-preview .detail-actions .link:only-child{grid-column:1/-1;width:max-content;max-width:100%}
  .detail-actions .map-action{display:inline-flex;align-items:center;gap:5px;min-height:34px;padding:5px 8px}
@@ -297,6 +321,7 @@ const categories = {
 };
 const icons = {
   grid:'<rect x="4" y="4" width="6" height="6" rx="1"/><rect x="14" y="4" width="6" height="6" rx="1"/><rect x="4" y="14" width="6" height="6" rx="1"/><rect x="14" y="14" width="6" height="6" rx="1"/>',
+  utensils:'<path d="M4 3v5a3 3 0 0 0 6 0V3M7 3v18m12 0V3c-3 2-4 5-4 9h4"/>',
   coffee:'<path d="M4 8h13v6a4 4 0 0 1-4 4H8a4 4 0 0 1-4-4zM17 9h2a2 2 0 0 1 0 4h-2M3 21h16M8 5V2m4 3V2"/>',
   bed:'<path d="M3 18V6m18 12v-6a3 3 0 0 0-3-3H9v6M3 15h18M3 19v2m18-2v2"/><circle cx="6" cy="11" r="2"/>',
   compass:'<circle cx="12" cy="12" r="9"/><path d="m16 8-2 6-6 2 2-6z"/>',
@@ -995,7 +1020,13 @@ function addPlaceMenu(host,place) {
   if(place.cat!=='comer')return;
   const entry=typeof cajonMenus==='undefined'?undefined:cajonMenus[place.id];
   const menu=create('details','place-menu');
-  const summary=create('summary','','Menú / carta');
+  const summary=create('summary');
+  const menuIcon=create('span','place-menu-icon');
+  const chevron=create('span','place-menu-chevron');
+  menuIcon.innerHTML=glyph('utensils');
+  chevron.innerHTML=glyph('right');
+  summary.append(menuIcon,create('span','','Menú / carta'),chevron);
+  const body=create('div','place-menu-body');
   summary.addEventListener('pointerenter',event=>{
     if(event.pointerType==='mouse')menu.open=true;
   });
@@ -1005,10 +1036,10 @@ function addPlaceMenu(host,place) {
   summary.addEventListener('click',event=>{
     if(event.pointerType==='mouse'&&hoverPointer.matches)event.preventDefault();
   });
-  menu.append(summary);
+  menu.append(summary,body);
   if(entry) {
     if(entry.sections) {
-      menu.append(create('p','','Selección de la carta. La disponibilidad puede cambiar.'));
+      body.append(create('p','','Selección de la carta. La disponibilidad puede cambiar.'));
       for(const [name,items] of Object.entries(entry.sections)) {
         const section=create('section','place-menu-section');
         const list=create('ul');
@@ -1029,17 +1060,17 @@ function addPlaceMenu(host,place) {
           list.append(dish);
         }
         section.append(create('h4','',name),list);
-        menu.append(section);
+        body.append(section);
       }
     } else {
-      menu.append(create('p','','Referencia disponible. Sin platos verificados para listar aquí.'));
-      if(entry.examples)menu.append(create('p','menu-example',entry.examples));
+      body.append(create('p','','Referencia disponible. Sin platos verificados para listar aquí.'));
+      if(entry.examples)body.append(create('p','menu-example',entry.examples));
     }
     const links=create('div','place-menu-links');
     for(const [label,url] of entry.links)links.append(external(label,url,false));
-    menu.append(links);
+    body.append(links);
   } else {
-    menu.append(create('p','','Sin carta pública verificada.'));
+    body.append(create('p','','Sin carta pública verificada.'));
   }
   host.append(menu);
 }
