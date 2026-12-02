@@ -87,6 +87,16 @@ const html=`<!doctype html><html lang="es"><head><meta charset="utf-8"><meta nam
   assert.ok(await dryer.evaluate(n=>parseFloat(getComputedStyle(n,'::before').borderBottomWidth)>0),'El tick se dibuja al marcar');
   await dryer.press('Space');assert.equal(await dryer.isChecked(),false);
   assert.equal(await detail.locator('.co-inventory[open]').count(),0);
+  assert.equal(await detail.getByRole('checkbox',{name:'Perillas',exact:true}).count(),0);
+  const bowlCheck=detail.getByRole('checkbox',{name:'Bowls',exact:true});
+  const bowlCount=detail.locator('[data-co-count=bowls]');
+  assert.equal(await bowlCount.textContent(),'—/2');
+  await bowlCheck.click();modal=page.locator('dialog.co-dialog');await modal.waitFor();
+  assert.equal(await modal.locator('[name=encontrados]').inputValue(),'2');
+  await modal.locator('[data-found="1"]').click();await modal.getByRole('button',{name:'Listo',exact:true}).click();await modal.waitFor({state:'detached'});
+  assert.equal(await bowlCount.textContent(),'1/2');
+  assert.match(await detail.locator('[data-co-short-note]').textContent(),/Falta 1 bowl/);
+  await bowlCount.click();await modal.locator('[data-found="2"]').click();await modal.getByRole('button',{name:'Listo',exact:true}).click();await modal.waitFor({state:'detached'});
   await detail.locator('.co-inventory>summary').click();
   const wineCheck=detail.locator('[data-co-inventory-check=copas_vino]'),countWrites=()=>page.evaluate(()=>window.__calls.filter(c=>c.p?.p_campo==='conteo').length),writesBeforeCount=await countWrites();
   await wineCheck.click();modal=page.locator('dialog.co-dialog');await modal.waitFor();

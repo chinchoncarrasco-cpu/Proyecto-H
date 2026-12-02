@@ -81,6 +81,7 @@ test('el mensaje presenta las áreas primero y un único bloque final de prestad
 
 test('dotación por cabaña y nota automática reversible sin modificar notas humanas',()=>{
  assert.deepEqual(Array.from({length:11},(_,i)=>V.inventoryExpected(i+1)),[3,3,3,3,3,3,5,5,5,2,4]);
+ assert.deepEqual(Array.from({length:11},(_,i)=>V.inventoryExpected(i+1,'bowls')),[2,2,2,2,2,2,3,3,3,2,2]);
  assert.equal(V.inventoryExpected(12),null);assert.equal(V.inventoryExpected(7.5),null);
  let row={chequeados:[],detalles:{cocina:{texto:'Revisar el refri.',foto_path:'foto'}},conteos:{}};
  const human=row.detalles;
@@ -98,7 +99,10 @@ test('una diferencia registrada cuenta como revisada; no convierte checks antigu
  row=V.patchWorkflow(row,'punto',{id:'bano_secador',checked:true});assert.equal(V.sectorProgress(row,'bano').checked,1);assert.equal(V.sectorProgress(row,'bano').complete,false);
  for(const point of V.points)row=V.patchWorkflow(row,'punto',{id:point.id,checked:true});
  assert.equal(V.sectorProgress(row,'cocina').complete,false);
- for(const item of V.inventory)row=V.patchWorkflow(row,'conteo',{id:item.id,encontrados:2,esperados:3});
+ for(const item of V.tableware)row=V.patchWorkflow(row,'conteo',{id:item.id,encontrados:2,esperados:3});
+ assert.equal(V.sectorProgress(row,'cocina').checked,12);assert.equal(V.sectorProgress(row,'cocina').complete,false);
+ row=V.patchWorkflow(row,'conteo',{id:'bowls',encontrados:2,esperados:2});
+ assert.equal(row.recorrido_version,4);
  assert.equal(V.sectorProgress(row,'cocina').complete,true);assert.equal(V.sectorProgress(row,'cocina').missing,9);
  row=V.patchWorkflow(row,'punto',{id:'bano_secador',checked:false});assert.equal(V.sectorProgress(row,'bano').complete,false);assert.ok(!row.chequeados.includes('bano'));
  for(const value of [{id:'x',encontrados:1,esperados:3},{id:'vasos',encontrados:-1,esperados:3},{id:'vasos',encontrados:'2',esperados:3},{id:'vasos',encontrados:0}])assert.throws(()=>V.validateMutation('conteo',value));
