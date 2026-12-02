@@ -61,14 +61,21 @@ const cajonGuide = {
       ],
       "contactSource": "https://www.patioladominga.cl/",
       "photo": {
-        "url": "https://www.patioladominga.cl/img/logo.png",
-        "kind": "logo",
-        "alt": "Logo de Patio La Dominga"
+        "url": "https://www.patioladominga.cl/img/fotos/patio.jpg",
+        "alt": "Terraza de la pizzería Patio La Dominga",
+        "credit": "Foto · Patio La Dominga",
+        "source": "https://www.patioladominga.cl/"
       }
     },
     "node10897672005": {
       "description": "Trattoria de cocina italiana en El Manzano.",
-      "tags": "comida italiana cocina italiana pasta restaurante"
+      "tags": "comida italiana cocina italiana pasta restaurante",
+      "photo": {
+        "url": "https://www.cajondelmaipo.com/wp-content/uploads/2022/07/trattoria_italiana_calypso_22.webp",
+        "alt": "Comedor de Trattoria Calypso en El Manzano",
+        "credit": "Foto · Cajondelmaipo.com",
+        "source": "https://www.cajondelmaipo.com/lugar/trattoria-calypso/"
+      }
     },
     "node11038474578": {
       "description": "Cafetería en Camino al Volcán, El Manzano.",
@@ -86,7 +93,13 @@ const cajonGuide = {
     },
     "node1341928447": {
       "tags": "carne a la leña parrilla asado",
-      "contactSource": "https://casabosque.cl/restaurante/"
+      "contactSource": "https://casabosque.cl/restaurante/",
+      "photo": {
+        "url": "https://casabosque.cl/wp-content/uploads/2023/07/restaurante_casa_bosque-1.webp",
+        "alt": "Restaurante Casa Bosque en Guayacán",
+        "credit": "Foto · Casa Bosque",
+        "source": "https://casabosque.cl/"
+      }
     },
     "node1348852534": {
       "tags": "carne parrilla asado"
@@ -96,13 +109,25 @@ const cajonGuide = {
     },
     "node13018067101": {
       "tags": "café cafetería restaurante",
-      "contactSource": "https://www.cajondelmaipo.com/categoria/gastronomia/"
+      "contactSource": "https://www.cajondelmaipo.com/categoria/gastronomia/",
+      "photo": {
+        "url": "https://www.cajondelmaipo.com/wp-content/uploads/2023/01/parque_almendro_2018-19_0.webp",
+        "alt": "Parque Almendro en El Ingenio",
+        "credit": "Foto · Cajondelmaipo.com",
+        "source": "https://www.cajondelmaipo.com/lugar/parque-almendro/"
+      }
     },
     "node5520692922": {
       "description": "Restaurante de cocina chilena en una casona de El Melocotón. El recinto ofrece alojamiento en domos.",
       "tags": "el montañés comida chilena cocina chilena comida típica carne plateada restaurante casona domos",
       "phone": "+56 9 9234 3879",
-      "contactSource": "https://www.paladino.cl/contacto/"
+      "contactSource": "https://www.paladino.cl/contacto/",
+      "photo": {
+        "url": "https://www.paladino.cl/wp-content/uploads/elementor/thumbs/DSC06894-scaled-rny16qu3imqd2uw7mn8grxb72eblwemuhrdevh6qh4.jpg",
+        "alt": "Restaurante Paladino",
+        "credit": "Foto · Paladino",
+        "source": "https://www.paladino.cl/restaurant/"
+      }
     },
     "la-quena-restaurante": {
       "description": "Restaurante de comida chilena con recetas del campo y la cordillera.",
@@ -114,9 +139,10 @@ const cajonGuide = {
       "phone": "+56 9 4494 4862",
       "contactSource": "https://www.tripadvisor.cl/Restaurant_Review-g303680-d32814416-Reviews-La_Quena_Restaurante-San_Jose_de_Maipo_Santiago_Metropolitan_Region.html",
       "photo": {
-        "url": "https://laquenaturismo.cl/wp-content/uploads/2025/09/cropped-logo-sin-fondo-500-px-1-96x96.png",
-        "kind": "logo",
-        "alt": "Logo de La Queña"
+        "url": "https://laquenaturismo.cl/wp-content/uploads/2025/12/20250917_105125-scaled.jpg",
+        "alt": "Restaurante La Queña en el Cajón del Maipo",
+        "credit": "Foto · La Queña Turismo",
+        "source": "https://laquenaturismo.cl/"
       }
     },
     "node4039338457": {
@@ -130,7 +156,9 @@ const cajonGuide = {
       "contactSource": "https://cascadadelasanimas.cl/gastronomia/restaurant-la-tribu/",
       "photo": {
         "url": "https://cascadadelasanimas.cl/wp-content/uploads/2026/08/Restaurant-la-tribu.jpg",
-        "alt": "Restaurante La Tribu junto al río Maipo"
+        "alt": "Restaurante La Tribu junto al río Maipo",
+        "credit": "Foto · Cascada de las Ánimas",
+        "source": "https://cascadadelasanimas.cl/"
       }
     },
     "node12464115728": {
@@ -148,8 +176,10 @@ const cajonGuide = {
       "phone": "+56 9 6216 7780",
       "contactSource": "https://casachocolate.cl/pages/visitanos",
       "photo": {
-        "url": "https://casachocolate.cl/cdn/shop/files/DSC-CCH-10880.jpg?v=1778010386&width=160",
-        "alt": "Casa Chocolate en San Alfonso"
+        "url": "https://casachocolate.cl/cdn/shop/files/DSC-CCH-10882.jpg?v=1776962911&width=1000",
+        "alt": "Casa Chocolate en San Alfonso",
+        "credit": "Foto · Casa Chocolate",
+        "source": "https://casachocolate.cl/"
       }
     },
     "d2": {
@@ -161,9 +191,10 @@ const cajonGuide = {
         "Check-out hasta las 12:00"
       ],
       "photo": {
-        "url": "https://haikucabanas.cl/wp-content/uploads/2016/11/logo-white.png",
-        "kind": "logo-inverse",
-        "alt": "Logo de Haiku Cabañas Panorámicas"
+        "url": "https://haikucabanas.cl/wp-content/uploads/2016/11/gallery-1.jpg",
+        "alt": "Haiku Cabañas Panorámicas en El Melocotón",
+        "credit": "Foto · Haiku Cabañas Panorámicas",
+        "source": "https://haikucabanas.cl/"
       }
     },
     "d3": {
@@ -176,9 +207,10 @@ const cajonGuide = {
       ],
       "contactSource": "https://bordemaipo.cl/contacto/",
       "photo": {
-        "url": "https://bordemaipo.cl/assets/fotos/cropped-logo-losh-32x32.png",
-        "kind": "logo",
-        "alt": "Logo de BordeMaipo Lodge"
+        "url": "https://h-img1.us2.cloudbeds.com/uploads/37738482843776/pool_3~~68ed80f218c1c.jpg",
+        "alt": "Piscina al aire libre de BordeMaipo Lodge",
+        "credit": "Foto · BordeMaipo Lodge",
+        "source": "https://us2.cloudbeds.com/en/reservation/1TZ83p"
       }
     },
     "node7243308074": {
@@ -196,7 +228,13 @@ const cajonGuide = {
       "description": "Centro de ecoturismo con alojamiento, rafting y actividades guiadas en San Alfonso.",
       "tags": "actividades turismo hotel cabañas rafting canopy trekking caminatas",
       "phone": "+56 9 9870 3912",
-      "contactSource": "https://cascadadelasanimas.cl/"
+      "contactSource": "https://cascadadelasanimas.cl/",
+      "photo": {
+        "url": "https://cascadadelasanimas.cl/wp-content/uploads/2026/08/Canopy.jpg",
+        "alt": "Actividad de canopy en Cascada de las Ánimas",
+        "credit": "Foto · Cascada de las Ánimas",
+        "source": "https://cascadadelasanimas.cl/"
+      }
     },
     "d12": {
       "description": "Caminata guiada a la cascada del santuario, en San Alfonso.",
@@ -243,7 +281,13 @@ const cajonGuide = {
     "hosteria-millahue": {
       "description": "Hostería con cabañas, restaurante y piscina temperada. Ofrece estadías y programas de día.",
       "tags": "alojamiento cabanas piscina restaurante full day spa",
-      "phone": "+56 2 2861 2020"
+      "phone": "+56 2 2861 2020",
+      "photo": {
+        "url": "https://hosteriamillahue.com/wp-content/uploads/2024/09/Cabanas-Cajon-del-Maipo-Millahue-Zona-Bosque-2.jpg",
+        "alt": "Cabañas de Hostería Millahue",
+        "credit": "Foto · Hostería Millahue",
+        "source": "https://hosteriamillahue.com/"
+      }
     },
     "posada-del-jinete": {
       "description": "Cabañas equipadas con piscina y estacionamiento en El Melocotón.",
@@ -251,7 +295,13 @@ const cajonGuide = {
       "phone": "+56 9 7764 6879",
       "hours": [
         "Atención diaria 09:00–19:00"
-      ]
+      ],
+      "photo": {
+        "url": "https://escapadascajondelmaipo.com/wp-content/uploads/2026/06/Cabanas-Posada-del-Jinete-%E2%80%93-El-Melocoton-Cajon-del-Maipo-2-600x800.jpg",
+        "alt": "Posada del Jinete en El Melocotón",
+        "credit": "Foto · Escapadas Cajón del Maipo",
+        "source": "https://escapadascajondelmaipo.com/trip/cabanas-posada-del-jinete-el-melocoton-cajon-del-maipo/"
+      }
     },
     "route-g25": {
       "description": "Restaurante y café de El Melocotón. El recinto también ofrece alojamiento en cabañas.",
@@ -260,12 +310,24 @@ const cajonGuide = {
       "hours": [
         "Dom–mié 12:00–20:00",
         "Vie–sáb 12:00–21:00"
-      ]
+      ],
+      "photo": {
+        "url": "https://www.routeg25restaurant.cl/_next/static/media/barra.5bc182b9.jpg",
+        "alt": "Barra de Route G25",
+        "credit": "Foto · Route G25",
+        "source": "https://www.routeg25restaurant.cl/restaurant"
+      }
     },
     "tres-continentes": {
       "description": "Cabañas rústicas junto al río Maipo, con áreas verdes y piscina.",
       "tags": "alojamiento hospedaje cabañas piscina melocoton alto",
-      "phone": "+56 9 7982 3444"
+      "phone": "+56 9 7982 3444",
+      "photo": {
+        "url": "https://www.trescontinentes.cl/wp-content/uploads/2015/11/slide1.jpg",
+        "alt": "Cabañas Tres Continentes en El Melocotón",
+        "credit": "Foto · Tres Continentes",
+        "source": "https://www.trescontinentes.cl/"
+      }
     },
     "feria-la-panchita": {
       "description": "Feria de artesanía y emprendimientos de El Melocotón.",
@@ -278,7 +340,13 @@ const cajonGuide = {
       "description": "Hotel de San Alfonso junto al río Maipo.",
       "tags": "alojamiento hotel hospedaje restaurante",
       "phone": "+56 9 5407 9725",
-      "contactSource": "https://www.altiplanicocajondelmaipo.cl/contacto/"
+      "contactSource": "https://www.altiplanicocajondelmaipo.cl/contacto/",
+      "photo": {
+        "url": "https://www.altiplanicocajondelmaipo.cl/wp-content/uploads/2023/04/DSC-ALT-00591.jpg",
+        "alt": "Hotel Altiplánico Cajón del Maipo",
+        "credit": "Foto · Hotel Altiplánico Cajón del Maipo",
+        "source": "https://www.altiplanicocajondelmaipo.cl/"
+      }
     },
     "cabanas-nogalia": {
       "description": "Cabañas con cocina y terrazas en el pueblo de San Alfonso.",
@@ -294,7 +362,13 @@ const cajonGuide = {
       "tags": "fauna animales refugio educación ambiental visita guiada",
       "hours": [
         "Mié–dom y festivos · 10:00, 13:00 y 16:00"
-      ]
+      ],
+      "photo": {
+        "url": "https://refugioanimalcascada.org/wp-content/uploads/2023/06/KIA00676-1024x683.jpg",
+        "alt": "Puma en el Refugio Animal Cascada",
+        "credit": "Foto · Refugio Animal Cascada",
+        "source": "https://refugioanimalcascada.org/visita-el-centro-de-exhibicion-y-educacion-ambiental/"
+      }
     },
     "cafeteria-las-animas": {
       "description": "Cafetería del complejo Cascada de las Ánimas. El punto indica el acceso al recinto.",
@@ -302,7 +376,13 @@ const cajonGuide = {
       "phone": "+56 9 9870 3912",
       "hours": [
         "Todos los días 09:00–19:00"
-      ]
+      ],
+      "photo": {
+        "url": "https://cascadadelasanimas.cl/wp-content/uploads/2026/09/Cafeteria-4.jpg",
+        "alt": "Cafetería Las Ánimas",
+        "credit": "Foto · Cascada de las Ánimas",
+        "source": "https://cascadadelasanimas.cl/gastronomia/cafeteria-las-animas/"
+      }
     },
     "hosteria-nido-del-aguila": {
       "description": "Hostería de camino con cabañas y restaurante. Consulta la atención y disponibilidad antes de ir.",
@@ -326,7 +406,13 @@ const cajonGuide = {
       "hours": [
         "Mié–vie 09:30–21:00",
         "Sáb–dom y festivos 09:30–22:00"
-      ]
+      ],
+      "photo": {
+        "url": "https://chocolatesadomicilio.cl/cdn/shop/files/adiccion-chocolateria_65025875-8024-4d75-ba29-8398e3ebd2ac.png?v=1622681681",
+        "alt": "Chocolatería Adicción del Maipo en San Gabriel",
+        "credit": "Foto · Adicción del Maipo",
+        "source": "https://chocolatesadomicilio.cl/pages/ubicacion-adiccion-del-maipo"
+      }
     },
     "feria-plaza-san-jose": {
       "description": "Puestos de artesanía y productos locales en la plaza del pueblo.",
@@ -354,7 +440,13 @@ const cajonGuide = {
       "description": "Cocina chilena casera con cazuela, pantrucas y preparaciones al horno de barro.",
       "tags": "comida chilena cocina chilena almuerzo cazuela pantrucas empanadas pastel de choclo horno de barro",
       "phone": "+56 2 2871 2237",
-      "contactSource": "https://es.restaurantguru.com/El-rincon-de-Susana-Puente-Alto"
+      "contactSource": "https://es.restaurantguru.com/El-rincon-de-Susana-Puente-Alto",
+      "photo": {
+        "url": "https://escapadascajondelmaipo.com/wp-content/uploads/2025/08/restaurante-el-rincon-de-susana-las-vertientes-cajon-del-maipo-1-1024x573.png",
+        "alt": "Restaurante El Rincón de Susana en Las Vertientes",
+        "credit": "Foto · Escapadas Cajón del Maipo",
+        "source": "https://escapadascajondelmaipo.com/trip/restaurante-el-rincon-de-susana-las-vertientes-cajon-del-maipo/"
+      }
     },
     "alto-del-canelo": {
       "description": "Parrilla y vinos artesanales en El Canelo. Consulta disponibilidad para almorzar o reservar.",
@@ -363,7 +455,13 @@ const cajonGuide = {
       "hours": [
         "Consultar disponibilidad"
       ],
-      "contactSource": "https://altodelcanelo.cl/contacto.html"
+      "contactSource": "https://altodelcanelo.cl/contacto.html",
+      "photo": {
+        "url": "https://altodelcanelo.cl/assets/images/restaurante/galeria-01.webp",
+        "alt": "Restaurante Alto del Canelo",
+        "credit": "Foto · Alto del Canelo",
+        "source": "https://altodelcanelo.cl/restaurante.html"
+      }
     },
     "la-parrilla-de-jose": {
       "description": "Restaurante de carnes a la parrilla en El Canelo.",
@@ -372,7 +470,13 @@ const cajonGuide = {
     },
     "trattoria-bramasole": {
       "description": "Trattoria en El Canelo con pastas, pizzas y platos de la casa.",
-      "tags": "trattoria comida italiana pasta pizza gnocchi"
+      "tags": "trattoria comida italiana pasta pizza gnocchi",
+      "photo": {
+        "url": "https://tofuu.getjusto.com/orioneat-local/resized2/96a5h5GH7jDM3rPze-x-2048.webp",
+        "alt": "Trattoria Bramasole",
+        "credit": "Foto · Trattoria Bramasole",
+        "source": "https://www.bramasole.cl/"
+      }
     },
     "antiguo-sueno": {
       "description": "Restaurante y cafetería en El Manzano con sándwiches, pizzas y platos de la casa.",
@@ -442,7 +546,13 @@ const cajonGuide = {
     "casona-vizcamaipo": {
       "description": "Restaurante de comida casera y platos chilenos cerca de la plaza de San José de Maipo.",
       "tags": "comida chilena cocina chilena casera almuerzo casona vizca maipo restaurante",
-      "phone": "+56 9 3707 6027"
+      "phone": "+56 9 3707 6027",
+      "photo": {
+        "url": "https://www.casonavizcamaipo.cl/cdn/shop/files/FZ8_5249-Pano_7c7c9509-6007-487b-92c2-7983dfca0a17.jpg?v=1785261441&width=3840",
+        "alt": "Restaurante Casona Vizcamaipo",
+        "credit": "Foto · Casona Vizcamaipo",
+        "source": "https://www.casonavizcamaipo.cl/"
+      }
     },
     "kiuvo-restorant": {
       "description": "Restaurante familiar cerca del centro de San José de Maipo.",
@@ -484,7 +594,13 @@ const cajonGuide = {
       "description": "Bar y restaurante de Casa Primal Lodge. Consulta las condiciones de visita y reserva.",
       "tags": "casa primal lodge hotel restaurante bar cocina reserva",
       "phone": "+56 9 9076 7470",
-      "contactSource": "https://casaprimal.cl/pre-check-in/"
+      "contactSource": "https://casaprimal.cl/pre-check-in/",
+      "photo": {
+        "url": "https://casaprimal.cl/wp-content/uploads/2023/07/DSC-PRIMAL_128.jpg",
+        "alt": "Restaurante Casa Primal en San Alfonso",
+        "credit": "Foto · Casa Primal Lodge",
+        "source": "https://casaprimal.cl/br/restaurant/"
+      }
     },
     "terruno-san-alfonso": {
       "description": "Restaurante de San Alfonso con costillar, preparaciones a lo pobre y opciones de verduras.",
@@ -517,18 +633,229 @@ const cajonGuide = {
     "restaurante-refugio-aleman": {
       "description": "Restaurante del refugio de montaña, abierto al público general. Consulta por horarios y reserva.",
       "tags": "refugio alemán aleman club andino restaurante montaña lo valdes comida",
-      "phone": "+56 9 7899 1478"
+      "phone": "+56 9 7899 1478",
+      "photo": {
+        "url": "https://dav.cl/wp-content/uploads/2023/10/20201005-Refugio-lo-Valdes-Club-Aleman-Andino-2-scaled-1.jpg",
+        "alt": "Refugio Alemán Lo Valdés, con servicio de restaurante",
+        "credit": "Foto · Club Alemán Andino",
+        "source": "https://dav.cl/refugios/refugio-aleman-lo-valdes/"
+      }
     },
     "el-olivillo-restaurante": {
       "description": "Restaurante del lodge con cocina chilena y latinoamericana. Consulta disponibilidad con el hotel.",
       "tags": "el olivillo el morado lodge comida chilena cocina chilena comida latinoamericana restaurante bar",
-      "phone": "+56 9 9206 2830"
+      "phone": "+56 9 9206 2830",
+      "photo": {
+        "url": "https://el-morado.cl/wp-content/uploads/2017/06/Restaurant-El-Olivillo-del-Lodge-El-Morado-1.jpg",
+        "alt": "Restaurante El Olivillo en El Morado Lodge",
+        "credit": "Foto · El Morado Lodge",
+        "source": "https://el-morado.cl/restaurante-bar/"
+      }
     },
     "node6808413217": {
       "name": "La Taberna · Cabañas La Bella Durmiente",
       "description": "La Taberna Restaurant Bar funciona en Cabañas La Bella Durmiente, en San Alfonso.",
       "tags": "la taberna restaurant bar restobar cafetería café temática medieval san alfonso",
-      "contactSource": "https://www.cajondelmaipo.com/lugar/la-taberna/"
+      "contactSource": "https://www.cajondelmaipo.com/lugar/la-taberna/",
+      "photo": {
+        "url": "https://www.cajondelmaipo.com/wp-content/uploads/2022/12/terraza_restaurant_la_taberna_02.webp",
+        "alt": "Terraza del restaurante La Taberna",
+        "credit": "Foto · Cajondelmaipo.com",
+        "source": "https://www.cajondelmaipo.com/lugar/la-taberna/"
+      }
+    },
+    "node11033621601": {
+      "photo": {
+        "url": "https://cascadadelasanimas.cl/wp-content/uploads/2026/08/Cabanas.jpg",
+        "alt": "Cabañas de Cascada de las Ánimas",
+        "credit": "Foto · Cascada de las Ánimas",
+        "source": "https://cascadadelasanimas.cl/"
+      }
+    },
+    "node4039338529": {
+      "photo": {
+        "url": "https://cascadadelasanimas.cl/wp-content/uploads/2026/11/camping-picnic-cascada-2.jpg",
+        "alt": "Zona de camping y picnic Cascada de las Ánimas",
+        "credit": "Foto · Cascada de las Ánimas",
+        "source": "https://cascadadelasanimas.cl/"
+      }
+    },
+    "node6808413218": {
+      "photo": {
+        "url": "https://images-new.pxsol.com/wIrS2DpEX8hx2SHKr7AWCyPP4L1K1kYUbFm5KT0knKE/rs:fill:1900:900:1/q:80/plain/https%3A%2F%2Ffiles-p.pxsol.com%2F20621%2Fcompany%2Flibrary%2Fuser%2F224287688565f628fb5085301042a7f1ef1761daca9.jpg@jpg",
+        "alt": "Cabañas La Bella Durmiente en San Alfonso",
+        "credit": "Foto · Cabañas La Bella Durmiente",
+        "source": "https://www.labelladurmiente.cl/"
+      }
+    },
+    "node2357999260": {
+      "photo": {
+        "url": "https://www.lapetitefrance.cl/_next/image?url=https%3A%2F%2Ffiles-p.pxsol.com%2F26122%2Fcompany%2Flibrary%2Fuser%2F21391926600039ccf4b3695682ebe47570de1313123.jpg%3Fq%3D80%26w%3D1600%26auto%3Dformat%26fit%3Dcrop&w=1080&q=75",
+        "alt": "Salón del Hotel La Petite France",
+        "credit": "Foto · La Petite France",
+        "source": "https://www.lapetitefrance.cl/"
+      }
+    },
+    "node12537637100": {
+      "photo": {
+        "url": "https://cdn.andeshandbook.org/magazine/wp-content/uploads/2025/01/27111857/todo-lo-que-debes-saber-sobre-el-nuevo-refugio-volcan-tupungato-1.jpeg",
+        "alt": "Refugio Volcán Tupungato en Río Olivares",
+        "credit": "Foto · Andeshandbook",
+        "source": "https://www.andeshandbook.org/blog/todo-lo-que-debes-saber-sobre-el-nuevo-refugio-volcan-tupungato"
+      }
+    },
+    "way790231937": {
+      "photo": {
+        "url": "https://reservaelemental.cl/wp-content/uploads/2020/03/likandes-entrada-d_1-thegem-portfolio-metro.jpg",
+        "alt": "Entrada a Reserva Elemental Likandes",
+        "credit": "Foto · Reserva Elemental",
+        "source": "https://reservaelemental.cl/san-jose-de-maipo/"
+      }
+    },
+    "node4404984034": {
+      "photo": {
+        "url": "https://santuariodelrio.cl/wp-content/uploads/revslider/santuario/restaurant_alkamari_01-1536x1024.jpg",
+        "alt": "Restaurante Alkamari en Santuario del Río",
+        "credit": "Foto · Santuario del Río",
+        "source": "https://santuariodelrio.cl/"
+      }
+    },
+    "node4404984035": {
+      "photo": {
+        "url": "https://santuariodelrio.cl/wp-content/uploads/revslider/santuario/lodge_hotel_santuario_del_rio_01-1536x1021.jpg",
+        "alt": "Lodge Santuario del Río en San Alfonso",
+        "credit": "Foto · Santuario del Río",
+        "source": "https://santuariodelrio.cl/"
+      }
+    },
+    "way35837157": {
+      "photo": {
+        "url": "https://dav.cl/wp-content/uploads/2023/10/20201005-Refugio-lo-Valdes-Club-Aleman-Andino-2-scaled-1.jpg",
+        "alt": "Edificio principal del Refugio Alemán en Lo Valdés",
+        "credit": "Foto · Club Alemán Andino",
+        "source": "https://dav.cl/refugios/refugio-aleman-lo-valdes/"
+      }
+    },
+    "s4241": {
+      "photo": {
+        "url": "https://site.visitsantiago.org/wp-content/uploads/2021/08/Observatorio-Pailalen-scaled.jpg",
+        "alt": "Observatorio Pailalén en San Alfonso",
+        "credit": "Foto · VisitSantiago",
+        "source": "https://site.visitsantiago.org/que-hacer/astroturismo/observatorio-pailalen/"
+      }
+    },
+    "way1001592994": {
+      "photo": {
+        "url": "https://cdn.sanjosedemaipo.cl/images/WhatsApp_Image_2.2e16d0ba.fill-1200x500-c80.format-avif_VIn4MEa.avif",
+        "alt": "Humedal urbano de Baños Morales",
+        "credit": "Foto · Municipalidad de San José de Maipo",
+        "source": "https://www.sanjosedemaipo.cl/noticias/2022/02/04/inauguracion-oficialmente-el-humedal-urbano-de-banos-morales/"
+      }
+    },
+    "d19": {
+      "photo": {
+        "url": "https://images.squarespace-cdn.com/content/v1/5cfe503c27234e000168f43b/1560208679189-JT2MK4AHEE6UCOYHVNJV/DSC03712.JPG",
+        "alt": "Paisaje del Valle de las Arenas",
+        "credit": "Foto · Parque Arenas",
+        "source": "https://www.parquearenas.com/acesso"
+      }
+    },
+    "d14": {
+      "photo": {
+        "url": "fotos-cajon/laguna-negra.webp",
+        "alt": "Laguna Negra en el Cajón del Maipo",
+        "credit": "Andesnahuel · CC BY-SA 3.0 · versión reducida",
+        "source": "https://commons.wikimedia.org/wiki/File:Laguna_Negra,_Chile_(Caj%C3%B3n_del_Maipo).JPG",
+        "license": "https://creativecommons.org/licenses/by-sa/3.0"
+      }
+    },
+    "d17": {
+      "photo": {
+        "url": "fotos-cajon/glaciar-san-francisco.webp",
+        "alt": "Glaciar San Francisco en el Monumento Natural El Morado",
+        "credit": "AcrossTheMountains · CC BY-SA 4.0 · versión reducida",
+        "source": "https://commons.wikimedia.org/wiki/File:Glaciar_San_Francisco_Monumento_Natural_El_Morado.jpg",
+        "license": "https://creativecommons.org/licenses/by-sa/4.0"
+      }
+    },
+    "d18": {
+      "photo": {
+        "url": "fotos-cajon/glaciar-colgante-el-morado.webp",
+        "alt": "Laguna y glaciar colgante El Morado",
+        "credit": "pedro daire · CC BY-SA 4.0 · versión reducida",
+        "source": "https://commons.wikimedia.org/wiki/File:Laguna_glaciar_4.jpg",
+        "license": "https://creativecommons.org/licenses/by-sa/4.0"
+      }
+    },
+    "d21": {
+      "photo": {
+        "url": "fotos-cajon/termas-valle-colina.webp",
+        "alt": "Piscinas de las Termas Valle de Colina",
+        "credit": "Amitie 10g · CC BY 3.0 · versión reducida",
+        "source": "https://commons.wikimedia.org/wiki/File:Vista_de_piscinas_en_Termas_Valle_de_Colina_(2).JPG",
+        "license": "https://creativecommons.org/licenses/by/3.0"
+      }
+    },
+    "d23": {
+      "photo": {
+        "url": "fotos-cajon/tunel-tinoco.webp",
+        "alt": "Portal de entrada al Túnel Tinoco",
+        "credit": "Danielapeace · CC BY-SA 3.0 · versión reducida",
+        "source": "https://commons.wikimedia.org/wiki/File:Entrada_a_T%C3%BAnel_Tinoco.JPG",
+        "license": "https://creativecommons.org/licenses/by-sa/3.0"
+      }
+    },
+    "d26": {
+      "photo": {
+        "url": "fotos-cajon/lagunillas.webp",
+        "alt": "Andarivel La Lola en el centro de esquí Lagunillas",
+        "credit": "Juankbmw · CC BY-SA 4.0 · versión reducida",
+        "source": "https://commons.wikimedia.org/wiki/File:Lagunillas,_andarivel_la_lola.jpg",
+        "license": "https://creativecommons.org/licenses/by-sa/4.0"
+      }
+    },
+    "s3979": {
+      "photo": {
+        "url": "fotos-cajon/capilla-el-manzano.webp",
+        "alt": "Capilla y casa del ex Fundo El Manzano",
+        "credit": "Angel Labra Castillo · CC BY-SA 3.0 · versión reducida",
+        "source": "https://commons.wikimedia.org/wiki/File:Capilla_del_ex_Fundo_El_Manzano.JPG",
+        "license": "https://creativecommons.org/licenses/by-sa/3.0"
+      }
+    },
+    "s3992": {
+      "photo": {
+        "url": "fotos-cajon/casa-carolina-deursther.webp",
+        "alt": "Casa de Salud de Mujeres Carolina Deursther",
+        "credit": "Marco Antonio Correa Flores · CC BY-SA 3.0 · versión reducida",
+        "source": "https://commons.wikimedia.org/wiki/File:Casa_de_Salud_de_Mujeres_Carolina_Deursther_12.jpg",
+        "license": "https://creativecommons.org/licenses/by-sa/3.0"
+      }
+    },
+    "s4377": {
+      "photo": {
+        "url": "fotos-cajon/volcan-maipo.webp",
+        "alt": "Volcán Maipo",
+        "credit": "xxxx · CC BY-SA 2.0 · versión reducida",
+        "source": "https://commons.wikimedia.org/wiki/File:Volcan_Maipo.jpg",
+        "license": "https://creativecommons.org/licenses/by-sa/2.0"
+      }
+    },
+    "d22": {
+      "photo": {
+        "url": "https://media.viajando.travel/p/12310cb7b31fe17c3cc500e1b3a46af3/adjuntos/236/imagenes/000/505/0000505716/1200x0/smart/banos-moralesjpg.jpg",
+        "alt": "Piscinas termales de Baños Morales",
+        "credit": "Foto · Viajando.travel",
+        "source": "https://chile.viajando.travel/cajon-del-maipo/cajon-del-maipo-5-lugares-imperdibles-conocer-n52653"
+      }
+    },
+    "way317974225": {
+      "photo": {
+        "url": "https://cdn.andeshandbook.org/media/route_gallery/Laguna_Los_Patos.jpg",
+        "alt": "Laguna de los Patos, en el Valle del Yeso",
+        "credit": "Foto · Andeshandbook",
+        "source": "https://www.andeshandbook.org/senderismo/ruta/526/termas_del_plomo_-_laguna_de_los_patos"
+      }
     }
   },
   "places": [
