@@ -159,6 +159,11 @@ dialog{background:var(--page);color:var(--ink);border:1px solid var(--line);bord
  .place-menu summary{padding:7px 0;cursor:pointer;font-weight:700}
  .place-menu p{margin:0 0 7px;color:var(--sub)}
  .place-menu .menu-example{color:var(--ink)}
+ .place-menu-section{margin:0 0 8px}
+ .place-menu-section h4{margin:0 0 3px;font-size:12px}
+ .place-menu-section ul{margin:0;padding-left:16px;line-height:1.4}
+ .place-menu-dish{display:flex;align-items:center;gap:7px;margin:3px 0}
+ .place-menu-dish img{width:42px;height:36px;flex:none;object-fit:cover;border-radius:4px}
  .place-menu-links{display:grid;gap:5px;padding-bottom:7px}
  .place-menu-links .link{justify-self:start;overflow-wrap:anywhere}
  .place-preview .detail-actions{flex:none;display:grid;grid-template-columns:minmax(0,3fr) minmax(0,2fr);align-items:stretch;gap:5px;margin-top:8px}
@@ -272,7 +277,7 @@ dialog{background:var(--page);color:var(--ink);border:1px solid var(--line);bord
 ]
 </script>
 <script src="cajon-guia-v1.js?v=4"></script>
-<script src="cajon-cartas-v1.js?v=1"></script>
+<script src="cajon-cartas-v1.js?v=2"></script>
 <script>
 'use strict';
 
@@ -990,10 +995,46 @@ function addPlaceMenu(host,place) {
   if(place.cat!=='comer')return;
   const entry=typeof cajonMenus==='undefined'?undefined:cajonMenus[place.id];
   const menu=create('details','place-menu');
-  menu.append(create('summary','','Menú / carta'));
+  const summary=create('summary','','Menú / carta');
+  summary.addEventListener('pointerenter',event=>{
+    if(event.pointerType==='mouse')menu.open=true;
+  });
+  menu.addEventListener('pointerleave',event=>{
+    if(event.pointerType==='mouse'&&!menu.matches(':focus-within'))menu.open=false;
+  });
+  summary.addEventListener('click',event=>{
+    if(event.pointerType==='mouse'&&hoverPointer.matches)event.preventDefault();
+  });
+  menu.append(summary);
   if(entry) {
-    menu.append(create('p','','Solo como referencia. La carta y los precios pueden cambiar.'));
-    if(entry.examples)menu.append(create('p','menu-example',entry.examples));
+    if(entry.sections) {
+      menu.append(create('p','','Selección de la carta. La disponibilidad puede cambiar.'));
+      for(const [name,items] of Object.entries(entry.sections)) {
+        const section=create('section','place-menu-section');
+        const list=create('ul');
+        for(const item of items) {
+          const dish=create('li','',item);
+          const photo=entry.photos?.[item];
+          if(photo) {
+            const image=create('img');
+            image.alt='';
+            image.loading='lazy';
+            image.decoding='async';
+            image.referrerPolicy='no-referrer';
+            image.addEventListener('error',()=>image.remove(),{once:true});
+            dish.classList.add('place-menu-dish');
+            dish.prepend(image);
+            image.src=photo;
+          }
+          list.append(dish);
+        }
+        section.append(create('h4','',name),list);
+        menu.append(section);
+      }
+    } else {
+      menu.append(create('p','','Referencia disponible. Sin platos verificados para listar aquí.'));
+      if(entry.examples)menu.append(create('p','menu-example',entry.examples));
+    }
     const links=create('div','place-menu-links');
     for(const [label,url] of entry.links)links.append(external(label,url,false));
     menu.append(links);
