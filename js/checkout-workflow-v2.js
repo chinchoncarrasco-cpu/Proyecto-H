@@ -7,7 +7,7 @@
   const reviewVersion = 5;
   const sectors = [
     { id: 'cocina', label: 'COCINA', title: 'Cocina', points: 'Bowls · Copa de vino · Copa flauta · Llave de gas · Refri · Piso', supplies: ['sal', 'aceite', 'te', 'cafe', 'te_hierbas', 'azucar', 'servilletas'] },
-    { id: 'bano', label: 'BAÑO', title: 'Baño', points: 'Secador · Calefactor apagado · Toallas · Piso', supplies: ['amenities'] },
+    { id: 'bano', label: 'BAÑO', title: 'Baño', points: 'Secador · Calefactor · Toallas · Piso', supplies: ['amenities'] },
     { id: 'living', label: 'LIVING / CAMA', title: 'Living', points: 'Manilla · Cama / Debajo · Controles · Cajones / Clóset · AC · TV · Ventanales / Cortinas · Piso', supplies: ['lena', 'diario'] },
     { id: 'terraza', label: 'TERRAZA', title: 'Terraza', points: 'Atizador · Escobillón / Pala · Mesa / Sillas · Cojines · Piso', supplies: ['carbon'] },
   ];
@@ -25,7 +25,7 @@
   const amenities = ['champu', 'jabon', 'balsamo'];
   const reviewPoints = {
     cocina: [['gas', 'Llave de gas'], ['refri', 'Refri'], ['piso', 'Piso']],
-    bano: [['secador', 'Secador'], ['calefactor', 'Calefactor apagado'], ['toallas', 'Toallas'], ['piso', 'Piso']],
+    bano: [['secador', 'Secador'], ['calefactor', 'Calefactor'], ['toallas', 'Toallas'], ['piso', 'Piso']],
     living: [['manilla', 'Manilla'], ['cama', 'Cama / Debajo'], ['controles', 'Controles'], ['cajones', 'Cajones / Clóset'], ['ac', 'AC'], ['tv', 'TV'], ['ventanales', 'Ventanales / Cortinas'], ['piso', 'Piso']],
     terraza: [['atizador', 'Atizador'], ['escobillon', 'Escobillón / Pala'], ['mesa', 'Mesa / Sillas'], ['cojines', 'Cojines'], ['piso', 'Piso']],
   };
