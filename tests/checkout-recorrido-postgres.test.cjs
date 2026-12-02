@@ -77,7 +77,7 @@ test('recorrido, cantidades, préstamos por estadía, permisos y aislamiento com
  assert.ok(!earlier.chequeados.includes('bano')&&!earlier.chequeados.includes('terraza'),'La regla anterior aún exige los checks retirados');
  await assert.rejects(write('revision_estado','revisada'),/cuatro sectores/);
  await db.exec('reset role');
- await db.exec(read('supabase/migrations/20261202032438_checkout_simplificar_bano_terraza.sql'));
+ await db.exec(read('supabase/migrations/20261202033450_checkout_simplificar_bano_terraza.sql'));
  await db.exec('set role authenticated');
  const stored=(await db.query('select to_jsonb(r) row from revisiones_checkout r where estadia_id=$1',[stay])).rows[0].row;
  assert.deepEqual(stored,earlier,'La migración conserva las marcas de las revisiones en curso');
