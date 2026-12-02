@@ -195,6 +195,9 @@
       <footer class="co-review-footer"><span data-co-progress role="status"></span><button type="button" class="co-button co-primary" data-co-finish>Continuar</button></footer></div>`;}
     function renderDetail(d){const detail=$('#cabinsCheckoutDetail'),k=key(d);if(detailKey!==k){window.HAIKU_CABIN_CONTEXT_UI_V1?.clear(detail);detail.innerHTML=detailHTML(d);detailKey=k;}
       const r=current.core.view(target(d)),ctx=context(d),loans=ctx.loans(),s=V.loanSummary(loans),editable=current.core.state.ready&&current.core.state.canEdit;
+      const controls=detail.querySelector('[data-co-point="living_controles"] + span');
+      const controlsLabel=window.obtenerEtiquetaControlesCabana?.(d.numero,options.date())??'Controles';
+      if(controls.textContent!==controlsLabel)controls.textContent=controlsLabel;
       detail.querySelector('[data-checkout-guest]').textContent=(d.salida_titular||'Titular no informado')+' · Sale';if(options.renderContext)options.renderContext(d,detail);else detail.querySelector('[data-checkout-context]').innerHTML=options.context(d,true);
       detail.querySelector('[data-co-loan-count]').textContent=loans.length?'Préstamos · '+s.returned+'/'+s.total:'Sin préstamos detectados';
       for(const sector of detail.querySelectorAll('[data-co-sector]')){

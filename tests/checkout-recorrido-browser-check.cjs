@@ -4,7 +4,7 @@ const {parseHTML}=require('linkedom'),{chromium}=require('playwright');
 const {createFixtureClient,contextFixtureData}=require('./fixtures/cabin-context/client.cjs');
 const root=path.resolve(__dirname,'..'),source=p=>fs.readFileSync(path.join(root,p),'utf8');
 const section=parseHTML(source('index.html')).document.querySelector('#seccion-cabanas').outerHTML;
-const modules=['cabin-context-v1.js','cabin-context-ui-v1.js','checkout-workflow-v2.js','checkout-core-v1.js','checkout-ui-v2.js','cabanas-espacios-v1.js'];
+const modules=['checklist.js','cabin-context-v1.js','cabin-context-ui-v1.js','checkout-workflow-v2.js','checkout-core-v1.js','checkout-ui-v2.js','cabanas-espacios-v1.js'];
 const html=`<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/css/haiku-paleta-v1.css"><link rel="stylesheet" href="/css/sites-cabanas-v1.css"><link rel="stylesheet" href="/css/checkout-recorrido-v2.css"><style>body{margin:0;background:#f4f7f5}html[data-haiku-tema=oscuro] body{background:#0f1915}.co-dialog{font-family:Inter,Arial,sans-serif}#seccion-cabanas{box-sizing:border-box}#cabinsOperation,#cabinsSummary,#cabinsFilters,#cabinsDetail{display:none!important}</style></head><body>${section}${modules.map(name=>`<script src="/js/${name}"></script>`).join('')}</body></html>`;
 (async()=>{const browser=await chromium.launch({headless:true,executablePath:process.env.HAIKU_BROWSER_PATH||undefined});
  try{for(const width of [1440,390])for(const theme of ['claro','oscuro']){
@@ -36,6 +36,9 @@ const html=`<!doctype html><html lang="es"><head><meta charset="utf-8"><meta nam
   const card=page.locator('[data-checkout-card="2026-11-05:cab-3:stay-3"]');await card.getByRole('button',{name:'Revisar',exact:true}).waitFor();
   assert.equal(await page.getByRole('button',{name:'Copiar para aseo',exact:true}).count(),0,'No se copia desde el listado inicial');
   await card.locator('[data-checkout-open]').click();const detail=page.locator('#cabinsCheckoutDetail');await detail.locator('[data-co-sector="cocina"]').waitFor();
+  await detail.getByRole('checkbox',{name:'Controles (2tv/1ac)',exact:true}).waitFor();
+  const controlLabels=await page.evaluate(()=>Array.from({length:11},(_,i)=>window.obtenerEtiquetaControlesCabana(i+1,'2026-11-05')));
+  assert.deepEqual(controlLabels,['2tv/1ac','1tv/1ac','2tv/1ac','1tvdc/1ac','1tv/1ac','2tv/1ac','2tv/2ac','2tv/1ac','1tv/1ac','2tv/1ac','1tv/2ac'].map(count=>`Controles (${count})`));
   assert.deepEqual(await detail.locator('[data-co-sector]').evaluateAll(nodes=>nodes.map(n=>n.dataset.coSector)),['cocina','bano','living','terraza']);
   await detail.locator('[data-checkout-party]').filter({hasText:'3 personas · 2 adultos · 1 niño · 1 mascota'}).waitFor();
   const sourceContext=detail.locator('[data-checkout-context]');assert.match(await sourceContext.textContent(),/Tinaja · 03\/11 · 18:00 · Realizado/);assert.match(await sourceContext.textContent(),/03\/11 · Nota del ingreso/);assert.match(await sourceContext.textContent(),/03\/11 · Completada/);assert.doesNotMatch(await sourceContext.textContent(),/entrante|Otra cabaña/);
@@ -117,6 +120,12 @@ const html=`<!doctype html><html lang="es"><head><meta charset="utf-8"><meta nam
   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'Sin desborde horizontal');
   await detail.locator('[data-co-finish]').click();await card.waitFor();assert.equal(await card.locator('[data-co-status]').textContent(),'Revisada');assert.match(await card.locator('[data-co-loans]').textContent(),/por recuperar/);
   await page.locator('[data-checkout-retry]').click();await card.getByRole('button',{name:'Abrir',exact:true}).waitFor();assert.equal(await page.evaluate(()=>window.__loans['stay-3'].items.juegos_mesa.cantidad),2);
+  await page.evaluate(()=>{
+    window.HAIKU_REVISION_PLANTILLA_V1={contexto:(day,cabin)=>day==='2026-11-05'&&cabin===5
+      ? {plantilla:{groups:[{id:'2',items:[{id:'2-9',active:true,label:'Controles (1tv/2ac)'}]}]}} : null};
+  });
+  await page.locator('[data-checkout-card="2026-11-05:cab-5:stay-5"] [data-checkout-open]').click();
+  await detail.getByRole('checkbox',{name:'Controles (1tv/2ac)',exact:true}).waitFor();
   assert.deepEqual(errors,[]);await page.close();
  }}finally{await browser.close();}
  console.log('Checkout web: desktop/móvil, claro/oscuro, cantidades, préstamos, observaciones, guardado y ausencia de recargas OK');

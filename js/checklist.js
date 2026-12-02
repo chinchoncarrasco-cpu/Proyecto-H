@@ -1563,6 +1563,26 @@ function obtenerDetalleRevisionPorArea(nombreArea) {
     ) || null;
 }
 
+function obtenerEtiquetaControlesCabana(numeroCabana, fecha) {
+    const areas = checklistsCabanas[numeroCabana];
+    const indiceArea = areas?.findIndex(area =>
+        obtenerDetalleRevisionPorArea(area.area)?.campo === "detalle_living_cama"
+    ) ?? -1;
+    if (indiceArea < 0) return null;
+
+    const area = areas[indiceArea];
+    const grupos = globalThis.HAIKU_REVISION_PLANTILLA_V1?.contexto(fecha, numeroCabana)?.plantilla?.groups;
+    for (const [indice, subarea] of (area.subareas ?? [area]).entries()) {
+        const item = subarea.items.findIndex(label => label.startsWith("Controles ("));
+        if (item < 0) continue;
+        const grupoId = area.subareas ? `${indiceArea}-${indice}` : String(indiceArea);
+        const itemId = `${grupoId}-${item}`;
+        const personalizado = grupos?.find(grupo => grupo.id === grupoId)?.items.find(i => i.id === itemId && i.active);
+        return personalizado?.label ?? subarea.items[item];
+    }
+    return null;
+}
+
 function crearDetalleRevisionSector(
     contenedor,
     nombreArea,
