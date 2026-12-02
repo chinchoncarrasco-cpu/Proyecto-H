@@ -36,10 +36,12 @@ const html=`<!doctype html><html lang="es"><head><meta charset="utf-8"><meta nam
   const card=page.locator('[data-checkout-card="2026-11-05:cab-3:stay-3"]');await card.getByRole('button',{name:'Revisar',exact:true}).waitFor();
   assert.equal(await page.getByRole('button',{name:'Copiar para aseo',exact:true}).count(),0,'No se copia desde el listado inicial');
   await card.locator('[data-checkout-open]').click();const detail=page.locator('#cabinsCheckoutDetail');await detail.locator('[data-co-sector="cocina"]').waitFor();
-  const checksIn=sector=>detail.locator(`[data-co-sector="${sector}"] [data-co-point] + span`).allTextContents();
-  assert.deepEqual(await checksIn('bano'),['Secador','Toallas','Ducha','Piso']);
-  assert.deepEqual(await checksIn('terraza'),['Atizador','Escobillón / Pala','Mesa / Sillas','Cojines','Piso']);
   await detail.getByRole('checkbox',{name:'Controles (2tv/1ac)',exact:true}).waitFor();
+  const checksIn=sector=>detail.locator(`[data-co-sector="${sector}"] [data-co-required] .co-check > span`).allTextContents();
+  assert.deepEqual(await checksIn('cocina'),['Bowls','Copa de vino','Copa flauta','Llave de gas','Refri','Piso']);
+  assert.deepEqual(await checksIn('bano'),['Secador','Calefactor apagado','Toallas','Piso']);
+  assert.deepEqual(await checksIn('living'),['Manilla','Cama / Debajo','Controles (2tv/1ac)','Cajones / Clóset','AC','TV','Ventanales / Cortinas','Piso']);
+  assert.deepEqual(await checksIn('terraza'),['Atizador','Escobillón / Pala','Mesa / Sillas','Cojines','Piso']);
   const controlLabels=await page.evaluate(()=>Array.from({length:11},(_,i)=>window.obtenerEtiquetaControlesCabana(i+1,'2026-11-05')));
   assert.deepEqual(controlLabels,['2tv/1ac','1tv/1ac','2tv/1ac','1tvdc/1ac','1tv/1ac','2tv/1ac','2tv/2ac','2tv/1ac','1tv/1ac','2tv/1ac','1tv/2ac'].map(count=>`Controles (${count})`));
   assert.deepEqual(await detail.locator('[data-co-sector]').evaluateAll(nodes=>nodes.map(n=>n.dataset.coSector)),['cocina','bano','living','terraza']);
@@ -53,6 +55,7 @@ const html=`<!doctype html><html lang="es"><head><meta charset="utf-8"><meta nam
   await modal.getByRole('button',{name:'Listo',exact:true}).click();await modal.waitFor({state:'detached'});await detail.locator('[data-co-supply="cafe"]').filter({hasText:'2'}).waitFor();
   await detail.locator('[data-co-supply="amenities"]').click();modal=page.locator('dialog.co-dialog');await modal.locator('[data-all-qty="2"]').click();await modal.locator('input[name=jabon]').fill('1');await modal.getByRole('button',{name:'Listo',exact:true}).click();await modal.waitFor({state:'detached'});
   assert.match(await detail.locator('[data-co-message]').textContent(),/Champú x2 · Jabón x1 · Bálsamo x2/);
+  assert.match(await detail.locator('[data-co-message]').textContent(),/^CAB 3 · Chequeada; Favor reponer\n/);
   assert.equal(await detail.locator('[data-co-problem]').count(),0);assert.equal(await detail.locator('[data-co-supply="jabon_liquido"],[data-co-supply="papel_higienico"]').count(),0);
   assert.equal(await detail.locator('[data-co-area-detail][open]').count(),0);
   await detail.locator('[data-co-usage=uso_salamandra]').click();
@@ -97,7 +100,9 @@ const html=`<!doctype html><html lang="es"><head><meta charset="utf-8"><meta nam
   assert.equal(await bowlCount.textContent(),'1/2');
   assert.match(await detail.locator('[data-co-short-note]').textContent(),/Falta 1 bowl/);
   await bowlCount.click();await modal.locator('[data-found="2"]').click();await modal.getByRole('button',{name:'Listo',exact:true}).click();await modal.waitFor({state:'detached'});
-  await detail.locator('.co-inventory>summary').click();
+  const optional=detail.locator('.co-inventory');
+  assert.match(await optional.locator('summary').textContent(),/Loza y cubiertos · opcional\s*0\/7/);
+  assert.deepEqual(await optional.locator('[data-co-inventory-check]').evaluateAll(inputs=>inputs.map(i=>i.dataset.coInventoryCheck)),['platos','tazas','vasos','tenedores','cuchillos','cucharas_grandes','cucharas_chicas']);
   const wineCheck=detail.locator('[data-co-inventory-check=copas_vino]'),countWrites=()=>page.evaluate(()=>window.__calls.filter(c=>c.p?.p_campo==='conteo').length),writesBeforeCount=await countWrites();
   await wineCheck.click();modal=page.locator('dialog.co-dialog');await modal.waitFor();
   assert.equal(await wineCheck.isChecked(),false,'Abrir el conteo no marca el artículo como revisado');
@@ -112,9 +117,16 @@ const html=`<!doctype html><html lang="es"><head><meta charset="utf-8"><meta nam
   await detail.locator('[data-co-area-detail=cocina]>summary').click();await detail.locator('[data-co-detail=cocina]').fill('Nota manual conservada.');
   await detail.locator('[data-co-count=copas_vino]').click();modal=page.locator('dialog.co-dialog');await modal.locator('[data-found="3"]').click();await modal.getByRole('button',{name:'Listo',exact:true}).click();await modal.waitFor({state:'detached'});
   assert.doesNotMatch(await detail.locator('[data-co-short-note]').textContent(),/Falta/);assert.equal(await detail.locator('[data-co-detail=cocina]').inputValue(),'Nota manual conservada.');
-  await detail.locator('[data-co-count=copas_flauta]').click();modal=page.locator('dialog.co-dialog');await modal.locator('[data-found="2"]').click();await modal.getByRole('button',{name:'Listo',exact:true}).click();await modal.waitFor({state:'detached'});
-  for(const input of await detail.locator('[data-co-point]').all())await input.check();
-  for(const input of await detail.locator('[data-co-inventory-check]').all()){if(await input.isChecked())continue;await input.click();modal=page.locator('dialog.co-dialog');await modal.locator('[data-found="3"]').click();await modal.getByRole('button',{name:'Listo',exact:true}).click();await modal.waitFor({state:'detached'});}
+  await detail.locator('[data-co-count=copas_flauta]').click();modal=page.locator('dialog.co-dialog');
+  assert.equal(await modal.locator('[name=encontrados]').inputValue(),'3');
+  await modal.locator('[data-found="2"]').click();await modal.getByRole('button',{name:'Listo',exact:true}).click();await modal.waitFor({state:'detached'});
+  for(const input of await detail.locator('[data-co-point]:not([data-co-point=bano_calefactor])').all())await input.check();
+  const heater=detail.locator('[data-co-point=bano_calefactor]');
+  await detail.locator('[data-co-progress]').filter({hasText:'Calefactor apagado pendiente'}).waitFor();
+  await detail.locator('[data-co-finish]').click();
+  assert.equal(await heater.evaluate(input=>document.activeElement===input),true,'Continuar lleva al check obligatorio pendiente');
+  assert.equal(await detail.locator('.co-inventory[open]').count(),0);
+  await heater.check();
   await detail.locator('[data-co-progress]').filter({hasText:'4/4 sectores revisados'}).waitFor();
   assert.equal(await detail.locator('[data-co-sector-status]').filter({hasText:/^✓ Revisado/}).count(),4);
   await dryer.uncheck();
@@ -123,9 +135,12 @@ const html=`<!doctype html><html lang="es"><head><meta charset="utf-8"><meta nam
   await detail.locator('[data-co-progress]').filter({hasText:'4/4 sectores revisados'}).waitFor();
   assert.equal(await detail.locator('[data-co-count=copas_flauta]').textContent(),'2/3','Marcar revisado no borra una diferencia registrada');
   await detail.locator('[data-co-copy]').click();assert.match(await page.evaluate(()=>window.__clipboard),/Cocina: Falta 1 copa flauta[.]\n  Nota manual conservada[.]/);
+  assert.match(await page.evaluate(()=>window.__clipboard),/^CAB 3 · Chequeada; Favor reponer\n/);
   await detail.locator('[data-co-save-exit]').click();await card.locator('[data-checkout-open]').click();
   assert.match(await detail.locator('[data-co-short-note]').textContent(),/Falta 1 copa flauta/);
   assert.match(await detail.locator('[data-co-sector=cocina]>summary').textContent(),/Revisado · 1 faltante/);
+  assert.equal(await optional.locator('[data-co-inventory-check]:checked').count(),0);
+  assert.ok(await page.evaluate(()=>window.__calls.some(c=>c.p?.p_valor?.id==='bano_calefactor'&&c.p.p_valor.recorrido_version===5)));
 
   assert.equal(await page.evaluate(()=>window.__calls.filter(c=>['haiku_operacion_dia','haiku_revisiones_checkout_dia_v2'].includes(c.name)).length),reads,'Las marcas, reposiciones y préstamos no recargan operación ni Resumen');
   assert.equal(await page.evaluate(()=>window.__contextClient.reads.length),contextReads,'Editar la revisión no vuelve a leer su contexto');

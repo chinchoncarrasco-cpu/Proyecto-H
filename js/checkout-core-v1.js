@@ -142,7 +142,10 @@
         else if (field === 'encargado') { value = String(value || '').trim(); if (value.length > 120) return Promise.reject(new Error('El nombre es demasiado largo.')); }
         else if (field === 'recuperado' || field === 'chequeado') { if (!value || !/^[a-z][a-z0-9_]{0,63}$/.test(value.id) || typeof value.checked !== 'boolean') return Promise.reject(new Error('Ítem no válido.')); }
         else { try { workflow.validateMutation(field, value); } catch (e) { return Promise.reject(e); } }
-        if (['punto', 'conteo'].includes(field) && store.view(t).revision_estado === 'revisada') return Promise.reject(new Error('Reabre la revisión para cambiar los checks.'));
+        if (field === 'punto' || field === 'conteo') {
+          if (store.view(t).revision_estado === 'revisada') return Promise.reject(new Error('Reabre la revisión para cambiar los checks.'));
+          value = { ...value, recorrido_version: workflow.reviewVersion };
+        }
         if (field === 'revision_estado' && value === 'revisada' && !workflow.sectors.every(s => workflow.sectorProgress(store.view(t), s.id).complete)) return Promise.reject(new Error('Completa los checks de los cuatro sectores.'));
         if (typeof value === 'object') value = JSON.parse(JSON.stringify(value));
         const itemKey = field === 'reposicion' ? Object.keys(value.items).sort().join('_') : typeof value === 'object' ? value.id : '';
