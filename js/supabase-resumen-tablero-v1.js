@@ -314,10 +314,15 @@
         const titular = titularReservaExacta(fila, fecha, estado, reserva.id, datosReserva);
         const sinReserva = !reserva.id;
         const huesped = fila.querySelector(".sites-resumen-celda--huesped");
-        const adultos = Number(datosReserva ? campo(fila, "adultos")?.value || datosReserva.adultos || 0 : 0);
-        const ninos = Number(datosReserva ? campo(fila, "ninos")?.value || datosReserva.ninos || 0 : 0);
-        const mascotas = Number(datosReserva ? campo(fila, "mascotas")?.value || datosReserva.mascotas || 0 : 0);
-        const indicadorNoches = datosReserva ? fila.querySelector(".valor-noches")?.textContent?.trim() : "";
+        const estadiaCargada = window.haikuSesion && coincideOperacion && reserva.id &&
+            fila.dataset.resumenFecha === fecha && fila.dataset.resumenReservaId === reserva.id &&
+            fila.dataset.resumenEstadiaId && reserva.etapa !== "checkout";
+        const leerCampos = Boolean(estadiaCargada || datosReserva);
+        const cantidad = nombre => Number((leerCampos && campo(fila, nombre)?.value) || datosReserva?.[nombre] || 0);
+        const adultos = cantidad("adultos");
+        const ninos = cantidad("ninos");
+        const mascotas = cantidad("mascotas");
+        const indicadorNoches = leerCampos ? fila.querySelector(".valor-noches")?.textContent?.trim() : "";
         const noches = Number(indicadorNoches || datosReserva?.noches || 0);
         const duracionNoches = noches > 0 ? `${noches} ${noches === 1 ? "noche" : "noches"}` : "";
         const duracion = estado === "fullday" || indicadorNoches === "FD" || datosReserva?.tipoEstadia === "fullday"

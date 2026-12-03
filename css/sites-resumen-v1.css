@@ -1080,10 +1080,21 @@ body:has(> .sites-shell-topbar):has(#seccion-resumen.activa) {
   #seccion-resumen .sites-resumen-celda--servicios { grid-column: 1; grid-row: 4; margin-left: 34px; }
   #seccion-resumen .sites-resumen-celda--cobros { grid-column: 1; grid-row: 5; margin-left: 34px; }
   #seccion-resumen .sites-resumen-celda--final { grid-column: 2; grid-row: 2 / span 4; align-self: end; }
-  #seccion-resumen .sites-resumen-flujo { grid-template-columns: .86fr 1.27fr 1.15fr; }
-  #seccion-resumen .sites-resumen-dia { display: block; padding: 6px; }
-  #seccion-resumen .sites-resumen-dia-etiqueta { display: block; margin-bottom: 3px; font-size: 9px; }
-  #seccion-resumen .sites-resumen-dia-valor { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; font-size: 11px; line-height: 1.25; white-space: normal; }
+  #seccion-resumen .sites-resumen-flujo {
+    --flow-slant: 6px;
+    grid-template-columns: minmax(0, .94fr) minmax(0, 1.12fr) minmax(0, 1.12fr);
+    margin-top: 5px;
+  }
+  #seccion-resumen .sites-resumen-dia {
+    flex-direction: column;
+    align-items: stretch;
+    justify-content: center;
+    gap: 1px;
+    min-height: 32px;
+    padding: 3px 7px;
+  }
+  #seccion-resumen .sites-resumen-dia-etiqueta { font-size: 9px; line-height: 11px; }
+  #seccion-resumen .sites-resumen-dia-valor { font-size: 11px; line-height: 13px; }
   #seccion-resumen .sites-resumen-detalle { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 14px; margin-top: 3px; }
   #seccion-resumen .sites-resumen-detalle-bloque { grid-column: auto; }
   #seccion-resumen .sites-resumen-celda--huesped .sites-resumen-valor { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; white-space: normal; }
@@ -1091,9 +1102,11 @@ body:has(> .sites-shell-topbar):has(#seccion-resumen.activa) {
 
 @media (max-width: 780px) {
   #seccion-resumen .sites-resumen-lista { grid-template-columns: minmax(0, 1fr); }
-  #seccion-resumen .sites-resumen-cabana { padding: 15px; border-right: 0; }
-  #seccion-resumen .sites-resumen-fila { gap: 10px; }
+  #seccion-resumen .sites-resumen-cabana { padding: 12px; border-right: 0; }
+  #seccion-resumen .sites-resumen-fila { gap: 7px 10px; }
+  #seccion-resumen .sites-resumen-celda--huesped { margin-left: 0; }
   #seccion-resumen .sites-resumen-celda--huesped .sites-resumen-valor { font-size: 13px; }
+  #seccion-resumen .sites-resumen-celda--huesped .sites-resumen-subvalor { margin-top: 2px; }
   #seccion-resumen .sites-resumen-detalle { gap: 10px 12px; }
   #seccion-resumen .summary-aseo-fields { gap: 5px; }
   #seccion-resumen .sites-resumen-expandir { min-height: 34px; }
