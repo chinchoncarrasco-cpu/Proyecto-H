@@ -20,6 +20,7 @@ const html = `<!doctype html><html lang="es"><head>
     </div></div></section>
 </div>
 <script src="/js/haiku-cloudbeds-pdf-v1.js"></script>
+<script src="/js/haiku-libro-semantica-v1.js"></script>
 <script src="/js/haiku-cloudbeds-informes-v1.js"></script>
 <script src="/js/supabase-asistente-cloudbeds-informes-v1.js"></script>
 </body></html>`;
@@ -71,6 +72,50 @@ async function preparar(page, tema, movil) {
             fuenteLibro: { generacion: 1 }, autor: "operador"
         });
     }, { tema, movil });
+}
+
+async function prepararLote(page, tema) {
+    await page.evaluate(async tema => {
+        document.documentElement.dataset.haikuTema = tema;
+        window.haikuTienePermiso = () => true;
+        const entrada = "2026-12-05", salida = "2026-12-06";
+        const filas = [
+            ["9000000000001","Titular uno",2,0,160000],
+            ["9000000000002","Titular dos",3,80000,80000],
+            ["9000000000003","Titular tres",4,0,160000],
+        ].map(([id,titular,cabana,pagado,saldo],i) => ({
+            tipo:"reserva",resumenReservas:true,desdeListado:true,id,titular,cabana,cabanas:[cabana],entrada,salida,
+            estado:"confirmada",personas:2,noches:1,total:160000,pagado,saldo,devolucion:0,
+            origenes:[{archivo:"Reservas.xlsx",hoja:"Sheet1",fila:i+2}]
+        }));
+        const hojas = [{hoja:"Dic26", cobertura:{geometria:true,pagos:true}, fechas:[entrada,salida], reservas:[]}];
+        window.HAIKU_LIBRO_RESERVA_V1 = {crearLectura:async()=>({
+            listarHojas:()=>["Dic26"],consultarHojas:async()=>hojas,estado:()=>({generacion:1})
+        })};
+        window.escriturasLote = [];
+        let creadas = [];
+        const cliente = {
+            auth:{getSession:async()=>({data:{session:{user:{id:"operador"}}}})},
+            from(tabla) {
+                const q={select:()=>q,in:()=>q,eq:()=>q,order:()=>q,gte:()=>q,lte:()=>q,abortSignal:()=>q,
+                    range:async()=>({data:tabla==="reserva_estadias" ? creadas : []})};
+                return q;
+            },
+            async rpc(nombre,args) {
+                window.escriturasLote.push({nombre,args});
+                creadas = args.p_reservas.map(r => ({
+                    id:"estadia-"+r.cloudbeds_id, reserva_id:r.cloudbeds_id, fecha_ingreso:r.fecha_ingreso, fecha_salida:r.fecha_salida,
+                    estado_estadia:r.estado_reserva, tipo_estadia:r.tipo_estadia, cabanas:{numero:r.cabana_numero},
+                    reservas:{id:r.cloudbeds_id, cloudbeds_id:r.cloudbeds_id, titular_nombre:r.titular_nombre, estado_reserva:r.estado_reserva}
+                }));
+                return {data:{cantidad_reservas:creadas.length}};
+            }
+        };
+        const documentos = [{archivo:"Reservas.xlsx",tipos:["reserva"],filtros:[],filas}];
+        const modelo = await HAIKU_ASISTENTE_CLOUDBEDS_INFORMES_V1.analizar([],cliente,null,documentos);
+        modelo.filas[1].proyecto.diferencias=[{campo:"pagado",cloudbeds:"CLP $80.000",fuente:"CLP $0"}];
+        await HAIKU_ASISTENTE_CLOUDBEDS_INFORMES_V1.montar(document.querySelector("#informe"),modelo,cliente);
+    },tema);
 }
 
 (async () => {
@@ -155,6 +200,22 @@ async function preparar(page, tema, movil) {
             assert.equal(await mensajes.evaluate(e => e.scrollWidth <= e.clientWidth + 1), true);
             await preparar(page, tema, movil);
             assert.equal(cargas, 1, "el estilo del informe se carga una vez por sesión");
+            assert.deepEqual(errores, []);
+            await prepararLote(page, tema);
+            const filaConDiferencia = informe.locator("details").filter({hasText:"Titular dos"}).last();
+            await filaConDiferencia.locator("summary").click();
+            const valorDiferente = filaConDiferencia.getByText("CLP $80.000",{exact:true});
+            assert.equal(await valorDiferente.evaluate(e=>getComputedStyle(e).color),
+                tema === "oscuro" ? "rgb(240, 173, 191)" : "rgb(120, 38, 63)");
+            await informe.getByRole("button",{name:"Incorporar todas",exact:true}).click();
+            assert.match(await informe.locator(".haku-cloudbeds-informes__lote").innerText(),/2 cambios/);
+            assert.equal(await page.evaluate(()=>escriturasLote.length),0);
+            await informe.getByRole("button",{name:"Confirmar incorporación",exact:true}).click();
+            await informe.getByText("2 cambios aplicados en Proyecto H.",{exact:true}).waitFor();
+            const escrituras = await page.evaluate(()=>escriturasLote);
+            assert.equal(escrituras.length,1);
+            assert.equal(escrituras[0].nombre,"haiku_crear_lote_listado_cloudbeds_asistente_v2");
+            assert.deepEqual(escrituras[0].args.p_reservas.map(r=>r.cloudbeds_id),["9000000000001","9000000000003"]);
             assert.deepEqual(errores, []);
             await page.close();
             console.log("Cloudbeds · navegación comprobada a "+width+" px en tema "+tema);

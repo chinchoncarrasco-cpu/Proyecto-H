@@ -10,7 +10,7 @@
     --informe-texto: var(--haku-compacto-texto, var(--cereza-texto));
     --informe-secundario: var(--haku-compacto-secundario, var(--cereza-secundario));
     --informe-acento: var(--haku-compacto-acento, #286c4e);
-    --informe-diferencia: var(--haku-compacto-aviso, #825016);
+    --informe-diferencia: var(--cereza-acento, #a12b48);
     min-width: 0;
     border: 1px solid var(--informe-borde);
     border-radius: 8px;
@@ -67,7 +67,7 @@
     color: var(--informe-secundario);
     font-size: 10px;
 }
-.haku-cloudbeds-informes__indicador.is-coincide { color: var(--informe-acento); }
+.haku-cloudbeds-informes__indicador.is-coincide { color: var(--informe-texto); }
 .haku-cloudbeds-informes__indicador:is(.is-dato_distinto, .is-falta) { color: var(--informe-diferencia); font-weight: 650; }
 .haku-cloudbeds-informes__detalle { padding: 0 11px 8px; }
 .haku-cloudbeds-informes__detalle p { margin: 3px 0; }
@@ -75,6 +75,14 @@
 .haku-cloudbeds-informes__fuentes { display: grid; gap: 5px; margin-bottom: 5px; }
 .haku-cloudbeds-informes__fuente { min-width: 0; padding: 6px; border-radius: 5px; background: var(--informe-suave); }
 .haku-cloudbeds-informes__estado { display: inline-block; margin-left: 6px; color: var(--informe-secundario); }
+.haku-cloudbeds-informes__fuente > p { color: var(--informe-texto); }
+.haku-cloudbeds-informes__estado:is(.is-dato_distinto, .is-falta),
+.haku-cloudbeds-informes__valor-diferente { color: var(--informe-diferencia); font-weight: 650; }
+.haku-cloudbeds-informes__diferencias { margin: 5px 0 0; padding: 0; list-style: none; }
+.haku-cloudbeds-informes__diferencias li { margin-block: 2px; }
+.haku-cloudbeds-informes__lote[hidden] { display: none; }
+.haku-cloudbeds-informes__lote { margin: 0 11px 7px; padding: 7px; border: 1px solid var(--informe-borde); border-radius: 5px; }
+.haku-cloudbeds-informes__lote ul { margin: 4px 0 6px; padding-inline-start: 20px; }
 .haku-cloudbeds-informes__acciones { display: flex; flex-wrap: wrap; gap: 5px; }
 .haku-cloudbeds-informes button.haku-cloudbeds-informes__principal {
     border-color: var(--informe-acento);
