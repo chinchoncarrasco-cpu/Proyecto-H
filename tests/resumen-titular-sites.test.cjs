@@ -45,7 +45,7 @@ function modulo({ datos = {}, rpc = async () => ({ data: [], error: null }), fil
 }
 
 function fila(estado, { id = "", numero = 1, titularDOM = "Sin reserva",
-    adultos = "", ninos = "" } = {}) {
+    adultos = "", ninos = "", mascotas = "", noches = "" } = {}) {
     const principal = { textContent: titularDOM };
     const secundario = { textContent: "" };
     const hoy = { textContent: "" };
@@ -58,6 +58,8 @@ function fila(estado, { id = "", numero = 1, titularDOM = "Sin reserva",
         '[data-campo="estado"]': { value: estado },
         '[data-campo="adultos"]': { value: adultos },
         '[data-campo="ninos"]': { value: ninos },
+        '[data-campo="mascotas"]': { value: mascotas },
+        ".valor-noches": { textContent: noches },
         ".sites-resumen-celda--huesped": celda,
         ".titular-cabana": principal,
         [`[data-titular-cabana="${numero}"]`]: principal,
@@ -135,6 +137,19 @@ test("un Full Day muestra el tipo de estadía junto a la ocupación", () => {
         operacion: { fullday_reserva_id: ids.yervic, fullday_titular: "Yervic Enrique" },
         datos: { reservaId: ids.yervic, adultos: 2, noches: 0 } });
     assert.equal(item.secundario.textContent, "2 adl · Full Day");
+});
+
+test("la ocupación aparece con la estadía cargada aunque falte la reserva en la caché", () => {
+    const item = fila("fullday", { id: ids.yervic, adultos: "2", ninos: "1", mascotas: "1", noches: "FD" });
+    Object.assign(item.elemento.dataset, { resumenEstadiaId: "estadia-full-day",
+        resumenTitular: "Yervic Enrique", resumenTitularReservaId: ids.yervic });
+    const { api } = modulo();
+    api.resumenFila(item.elemento, fecha);
+    assert.equal(item.secundario.textContent, "2 adl · 1 kid · 1 pet · Full Day");
+
+    item.elemento.dataset.resumenEstadiaId = "";
+    api.resumenFila(item.elemento, fecha);
+    assert.equal(item.secundario.textContent, "Full Day");
 });
 
 test("continúa: titular y reserva siguen unidos en la fecha seleccionada", () => {
