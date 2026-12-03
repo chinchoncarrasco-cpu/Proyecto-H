@@ -147,7 +147,11 @@
                         </label>
                     </div>
                     <div data-reserva-contenido hidden>
-                        <div class="rd-top"><div class="rd-topline"><span class="rd-reference" data-reserva-codigo></span>
+                        <div class="rd-top"><div class="rd-topline">
+                            <div class="rd-references">
+                                <span class="rd-reference" data-reserva-codigo></span>
+                                <span class="rd-cloudbeds-reference" data-reserva-cloudbeds hidden></span>
+                            </div>
                             <div class="rd-state-control">
                                 <button type="button" class="rd-status" data-reserva-estado-operativo
                                     aria-label="Cambiar estado de la reserva" aria-haspopup="menu"
@@ -521,7 +525,8 @@
             .map(h => [h.nombre, h.apellido].filter(Boolean).join(" ")).filter(Boolean);
         const ocupacion = Number(estadia.adultos || 0) + Number(estadia.ninos || 0);
         const nombre = String(reserva.titular_nombre || "").trim() || "Sin titular";
-        const codigo = reserva.codigo_haiku || reserva.cloudbeds_id || reserva.id;
+        const codigo = String(reserva.codigo_haiku || "").trim() || reserva.id;
+        const cloudbeds = String(reserva.cloudbeds_id ?? "").trim();
         const codigoEstadoActual = codigoEstadoReserva(ficha, estadia);
         const estadoActual = estadoReserva(ficha, estadia);
         const fullday = estadia.tipo_estadia === "fullday";
@@ -531,10 +536,12 @@
         pintarFinanzas(ficha);
 
         colocar("#sites-resumen-reserva-titulo", nombre);
-        colocar("[data-reserva-kicker]", `CABAÑA ${identidad.numeroCabana} · ${codigo}`);
+        colocar("[data-reserva-kicker]", `CABAÑA ${identidad.numeroCabana}`);
         estado.drawer.querySelector("#sites-resumen-reserva-titulo").title = nombre;
-        estado.drawer.querySelector("[data-reserva-kicker]").title = `CABAÑA ${identidad.numeroCabana} · ${codigo}`;
+        estado.drawer.querySelector("[data-reserva-kicker]").title = `CABAÑA ${identidad.numeroCabana}`;
         colocar("[data-reserva-codigo]", codigo);
+        colocar("[data-reserva-cloudbeds]", cloudbeds ? `Cloudbeds · ${cloudbeds}` : "");
+        estado.drawer.querySelector("[data-reserva-cloudbeds]").hidden = !cloudbeds;
         colocar("[data-reserva-estado-operativo]", estadoActual);
         const botonEstado = estado.drawer.querySelector("[data-reserva-estado-operativo]");
         botonEstado.dataset.reservaEstado = codigoEstadoActual;
@@ -782,7 +789,7 @@
             if (estadias.length === 1) return seleccionarEstadia(estadias[0].id);
 
             colocar("#sites-resumen-reserva-titulo", ficha.reserva.titular_nombre || "Ficha de reserva");
-            colocar("[data-reserva-kicker]", `RESERVA · ${ficha.reserva.codigo_haiku || ficha.reserva.cloudbeds_id || estado.reservaId}`);
+            colocar("[data-reserva-kicker]", `RESERVA · ${String(ficha.reserva.codigo_haiku || "").trim() || estado.reservaId}`);
             const selector = drawer.querySelector("[data-reserva-estadia-select]");
             selector.replaceChildren();
             const opcionInicial = document.createElement("option");

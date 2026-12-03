@@ -244,7 +244,7 @@ test("una cabaña bloqueada no se presenta como reserva del día", () => {
     assert.equal(sublinea.textContent, "Cabaña bloqueada");
 });
 
-test("la fila no mezcla un código de reserva local obsoleta con el UUID del RPC", () => {
+test("la fila sólo usa la ocupación local cuando coincide con la reserva del RPC", () => {
     const datos = { "2026-09-23": { cabanas: { "1": {
         reservaId: "otra-reserva", codigoHaiku: "H-OBSOLETO", adultos: 2
     } } } };
@@ -263,8 +263,8 @@ test("la fila no mezcla un código de reserva local obsoleta con el UUID del RPC
     assert.equal(sublinea.textContent, "Reserva del día");
     datos["2026-09-23"].cabanas["1"].reservaId = "reserva-real";
     modulo.resumenFila(fila, "2026-09-23");
-    assert.equal(nombre.textContent, "H-OBSOLETO");
-    assert.equal(sublinea.textContent, "2 adultos");
+    assert.equal(nombre.textContent, "Sin titular");
+    assert.equal(sublinea.textContent, "2 adl");
 });
 
 test("Ver detalle abre y cierra cada cabaña de forma independiente", () => {

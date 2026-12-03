@@ -134,6 +134,7 @@ test("Ver reserva usa UUID y estadía exactos, muestra lectura real y cálculo c
     assert.equal(caso.drawer.hidden, false);
     assert.equal(caso.drawer.get("#sites-resumen-reserva-titulo").textContent, "Yann O'Connell");
     assert.equal(caso.drawer.get("[data-reserva-codigo]").textContent, "H-20260920-01-625014");
+    assert.equal(caso.drawer.get("[data-reserva-cloudbeds]").hidden, true);
     assert.equal(caso.drawer.get("[data-reserva-personas]").textContent, "3 personas");
     assert.equal(caso.drawer.get("[data-reserva-total]").textContent, "$230.000");
     assert.equal(caso.drawer.get("[data-reserva-abono]").textContent, "$150.000");
@@ -141,6 +142,23 @@ test("Ver reserva usa UUID y estadía exactos, muestra lectura real y cálculo c
     assert.equal(caso.drawer.get("[data-reserva-servicios-pendientes]").textContent, "$30.000");
     assert.equal(caso.drawer.get("[data-reserva-comentarios]").textContent, "Llegada confirmada");
     assert.equal(caso.drawer.get("[data-reserva-estado-operativo]").dataset.reservaEstado, "hospedada");
+});
+
+test("la ficha distingue el ID de Cloudbeds y lo oculta al abrir una reserva sin enlace", async () => {
+    const datos = fixture();
+    datos.reserva.cloudbeds_id = "8000000000001";
+    const caso = montar({ ficha: datos });
+    assert.equal(await caso.api.abrirDesdeBoton(caso.boton), true);
+    assert.equal(caso.drawer.get("[data-reserva-codigo]").textContent, "H-20260920-01-625014");
+    assert.equal(caso.drawer.get("[data-reserva-cloudbeds]").textContent, "Cloudbeds · 8000000000001");
+    assert.equal(caso.drawer.get("[data-reserva-cloudbeds]").hidden, false);
+    delete datos.reserva.codigo_haiku;
+    assert.equal(await caso.api.abrirDesdeBoton(caso.boton), true);
+    assert.equal(caso.drawer.get("[data-reserva-codigo]").textContent, RESERVA);
+    delete datos.reserva.cloudbeds_id;
+    assert.equal(await caso.api.abrirDesdeBoton(caso.boton), true);
+    assert.equal(caso.drawer.get("[data-reserva-cloudbeds]").textContent, "");
+    assert.equal(caso.drawer.get("[data-reserva-cloudbeds]").hidden, true);
 });
 
 test("La ficha muestra las unidades de un servicio agrupado", async () => {
@@ -201,7 +219,7 @@ test("Calendario abre la misma ficha por UUID y selecciona su estadía exacta si
     assert.equal(caso.drawer.get("#sites-resumen-reserva-titulo").textContent, "Yann O'Connell");
     assert.equal(caso.drawer.get("[data-reserva-codigo]").textContent, "H-20260920-01-625014");
     assert.equal(caso.drawer.get("[data-reserva-kicker]").textContent,
-        "CABAÑA 9 · H-20260920-01-625014");
+        "CABAÑA 9");
     assert.equal(caso.drawer.get("[data-reserva-ingreso]").textContent.includes("20"), true);
     await caso.drawer.get("[data-reserva-historial]").click();
     assert.equal(caso.historial.id, RESERVA);
@@ -239,7 +257,7 @@ test("la salida libre abre la ficha de la reserva saliente exacta", async () => 
     assert.equal(await caso.api.abrirDesdeBoton(caso.boton), true);
     assert.equal(caso.drawer.get("#sites-resumen-reserva-titulo").textContent, "Yann O'Connell");
     assert.equal(caso.drawer.get("[data-reserva-kicker]").textContent,
-        "CABAÑA 9 · H-20260920-01-625014");
+        "CABAÑA 9");
     assert.equal(caso.llamadasRpc, 2);
 });
 

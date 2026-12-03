@@ -317,15 +317,18 @@
         const adultos = Number(datosReserva ? campo(fila, "adultos")?.value || datosReserva.adultos || 0 : 0);
         const ninos = Number(datosReserva ? campo(fila, "ninos")?.value || datosReserva.ninos || 0 : 0);
         const mascotas = Number(datosReserva ? campo(fila, "mascotas")?.value || datosReserva.mascotas || 0 : 0);
-        const ocupacion = [adultos ? `${adultos} adulto${adultos === 1 ? "" : "s"}` : "",
-            ninos ? `${ninos} niño${ninos === 1 ? "" : "s"}` : ""].filter(Boolean).join(" · ");
-        const codigo = String(datosReserva?.codigoHaiku || "").trim();
+        const indicadorNoches = datosReserva ? fila.querySelector(".valor-noches")?.textContent?.trim() : "";
+        const noches = Number(indicadorNoches || datosReserva?.noches || 0);
+        const duracionNoches = noches > 0 ? `${noches} ${noches === 1 ? "noche" : "noches"}` : "";
+        const duracion = estado === "fullday" || indicadorNoches === "FD" || datosReserva?.tipoEstadia === "fullday"
+            ? "Full Day" : duracionNoches;
+        const ocupacion = [adultos > 0 && `${adultos} adl`, ninos > 0 && `${ninos} kid`,
+            mascotas > 0 && `${mascotas} pet`, duracion].filter(Boolean).join(" · ");
         texto(huesped?.querySelector(".sites-resumen-valor"),
-            sinReserva || estado === "bloqueada" ? "Sin reserva" :
-                (titular || codigo || "Sin titular"));
+            sinReserva || estado === "bloqueada" ? "Sin reserva" : titular || "Sin titular");
         texto(huesped?.querySelector(".sites-resumen-subvalor"), estado === "bloqueada"
             ? "Cabaña bloqueada" : sinReserva ? "Disponible hoy" :
-            ([titular ? codigo : "", ocupacion].filter(Boolean).join(" · ") || "Reserva del día"));
+            ocupacion || "Reserva del día");
 
         const badge = fila.querySelector(".sites-resumen-estado-badge");
         texto(badge, nombreEstado);
@@ -349,10 +352,7 @@
             .filter(Boolean).join(" · ");
         texto(fila.querySelector(".sites-resumen-reserva-personas"),
             reserva.id && personas ? `Huéspedes: ${personas}` : "");
-        const noches = Number(fila.querySelector(".valor-noches")?.textContent ||
-            datosReserva?.noches || 0);
-        texto(fila.querySelector(".sites-resumen-reserva-extra"),
-            reserva.id && noches > 0 ? `${noches} noche${noches === 1 ? "" : "s"}` : "");
+        texto(fila.querySelector(".sites-resumen-reserva-extra"), reserva.id ? duracionNoches : "");
         texto(aseo?.querySelector(".sites-resumen-valor"), [responsable, horaAseo].filter(Boolean).join(" · ") || "—");
         texto(fila.querySelector(".sites-resumen-aseo-resumen"),
             [responsable, horaAseo].filter(Boolean).join(" · ") || "Sin datos de aseo");
