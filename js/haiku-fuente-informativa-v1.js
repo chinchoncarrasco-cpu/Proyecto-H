@@ -19,6 +19,8 @@ const agregar = buscar("[data-fuente-agregar]");
 const archivos = buscar("[data-fuente-archivos]");
 const dialogo = buscar(".fuente-edicion");
 const formulario = dialogo.querySelector("form");
+const acceso = document.getElementById("fuente-acceso");
+const requiereCuentaMovil = Boolean(acceso && new URLSearchParams(location.search).get("haku-mobile") === "1");
 const menu = document.querySelector('[data-seccion="fuente-informativa"]');
 const modos = [...seccion.querySelectorAll("[data-fuente-modo]")];
 const canales = [...seccion.querySelectorAll("[data-fuente-canal]")];
@@ -31,7 +33,10 @@ const formatosMime = {
 };
 const imagenes = new Set(["image/jpeg","image/png","image/webp","image/gif"]);
 const formato = archivo => archivo.name.split(".").pop().toLowerCase();
-const identidad = () => window.haikuSesion?.auth?.id;
+const identidad = () => {
+    const id = window.haikuSesion?.auth?.id;
+    return requiereCuentaMovil && id !== window.HAIKU_FUENTE_CUENTA_V1 ? undefined : id;
+};
 const buscarTexto = texto => texto.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
 const mib = 1024 * 1024;
 let usuario, conexion, filas = [], seleccionado, respuestaEditada, recursos;
@@ -112,7 +117,8 @@ function coincidencias() {
 
 async function copiar(texto) {
     try {
-        await navigator.clipboard.writeText(texto);
+        if (requiereCuentaMovil && window.HAIKU_MOVIL_COPIAR) await window.HAIKU_MOVIL_COPIAR(texto);
+        else await navigator.clipboard.writeText(texto);
         mostrarEstado("Texto copiado.");
     } catch {
         const auxiliar = nodo("textarea");
@@ -417,7 +423,8 @@ function sesion(id) {
     respuestaEditada = undefined;
     formulario.reset();
     dialogo.close();
-    menu.hidden = vista.hidden = !id;
+    if (menu) menu.hidden = !id;
+    vista.hidden = !id;
     if (!id) return;
     seleccionar("respuestas", "whatsapp");
     cargar(id).catch(() => mostrarEstado("No se pudo abrir el almacenamiento de este navegador."));
@@ -432,8 +439,37 @@ entrada.addEventListener("input", () => {
 });
 modos.forEach(btn => btn.addEventListener("click", () => seleccionar(btn.dataset.fuenteModo)));
 canales.forEach(btn => btn.addEventListener("click", () => seleccionar("respuestas", btn.dataset.fuenteCanal)));
-window.addEventListener("haiku:auth-ready", () => sesion(identidad()));
-window.haikuSupabase?.auth.onAuthStateChange((evento, session) => {
-    if (evento === "SIGNED_OUT" || (usuario && evento === "SIGNED_IN" && session?.user?.id !== usuario)) sesion(null);
+function comprobarAcceso() {
+    const id = identidad();
+    if (acceso) {
+        const otraCuenta = requiereCuentaMovil && window.haikuSesion?.auth?.id && window.HAIKU_FUENTE_CUENTA_V1 && !id;
+        acceso.hidden = Boolean(id);
+        acceso.querySelector("p").textContent = otraCuenta
+            ? "Hay otra cuenta abierta. Inicia sesión con la misma cuenta que usas en la app."
+            : "Inicia sesión en Haku para abrir Fuente Informativa.";
+        acceso.querySelector("button").hidden = !otraCuenta;
+    }
+    sesion(id);
+}
+
+acceso?.querySelector("button").addEventListener("click", async event => {
+    const boton = event.currentTarget;
+    boton.disabled = true;
+    try {
+        const {error} = await window.haikuSupabase.auth.signOut({scope:"local"});
+        if (error) throw error;
+    } catch {
+        acceso.querySelector("p").textContent = "No se pudo cerrar esta sesión. Inténtalo nuevamente.";
+    } finally {
+        boton.disabled = false;
+    }
 });
-sesion(identidad());
+window.addEventListener("haiku:auth-ready", comprobarAcceso);
+if (requiereCuentaMovil) window.addEventListener("haiku:fuente-cuenta-movil", comprobarAcceso);
+window.haikuSupabase?.auth.onAuthStateChange((evento, session) => {
+    if (evento === "SIGNED_OUT" || (usuario && evento === "SIGNED_IN" && session?.user?.id !== usuario)) {
+        sesion(null);
+        if (acceso) acceso.hidden = false;
+    }
+});
+comprobarAcceso();
