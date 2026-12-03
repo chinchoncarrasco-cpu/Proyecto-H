@@ -56,6 +56,10 @@ test("El XLSX de reservas compara las tres fuentes con tolerancia de 6 pesos y c
     assert.equal(compararMonto(6).propuestaReserva, null);
     assert.equal(compararMonto(7).proyecto.estado, "dato_distinto");
     assert.equal(compararMonto(7).propuestaReserva.tipo, "tarifa");
+    assert.deepEqual(compararMonto(7).proyecto.diferencias, [
+        {campo:"total", cloudbeds:"CLP $160.000", fuente:"CLP $160.007"},
+        {campo:"saldo", cloudbeds:"CLP $80.000", fuente:"CLP $80.007"}
+    ]);
     assert.ok(!compararMonto(7).pagoIncorporable);
     assert.equal(comprobantes.reservas[0].pagos[0].monto, 80000);
 
@@ -63,6 +67,11 @@ test("El XLSX de reservas compara las tres fuentes con tolerancia de 6 pesos y c
     const [nueva] = api.preparar([exportarReservas(sinAbono)]);
     const destinoVacio = {proyecto:{reservas:[]}};
     assert.deepEqual(comparar([nueva], destinoVacio)[0].propuestaReserva.datos.tarifas, {[entrada]:80000, [diaPago]:80000});
+    const sinFilaEnLibro = comparar([nueva], {...destinoVacio, libro:{hojas:[{...libro,reservas:[]}]}})[0];
+    assert.equal(sinFilaEnLibro.propuestaReserva.soloCloudbeds, true);
+    assert.equal(sinFilaEnLibro.propuestaReserva.tipo, "crear");
+    assert.equal(comparar([nueva], {...destinoVacio, libro:{hojas:[]}})[0].propuestaReserva, null);
+    assert.equal(comparar([r], {...destinoVacio, libro:{hojas:[{...libro,reservas:[]}]}})[0].propuestaReserva, null);
     assert.equal(comparar([nueva], {...destinoVacio, libro:{hojas:[comprobantes]}})[0].propuestaReserva, null);
     const conflitivas = api.preparar([exportarReservas(filaReserva, sinAbono)]);
     assert.ok(conflitivas.every(f => f.conflicto));

@@ -241,9 +241,20 @@
 
     function bloqueFuente(nombre, r) {
         const bloque = elemento("div", "haku-cloudbeds-informes__fuente");
-        bloque.append(elemento("strong", "", nombre), elemento("span", "haku-cloudbeds-informes__estado", etiqueta(nombre, r)),
+        bloque.append(elemento("strong", "", nombre), elemento("span", `haku-cloudbeds-informes__estado is-${r.estado}`, etiqueta(nombre, r)),
             elemento("p", "", r.detalle));
         if (r.dato) bloque.append(elemento("p", "", r.dato));
+        if (r.diferencias?.length) {
+            const lista = elemento("ul", "haku-cloudbeds-informes__diferencias");
+            for (const d of r.diferencias) {
+                const campo = elemento("li");
+                campo.append(elemento("strong", "", d.campo + " · "), "Cloudbeds ",
+                    elemento("span", "haku-cloudbeds-informes__valor-diferente", d.cloudbeds), " · " + nombre + " ",
+                    elemento("span", "haku-cloudbeds-informes__valor-diferente", d.fuente));
+                lista.append(campo);
+            }
+            bloque.append(lista);
+        }
         if (r.origen) bloque.append(elemento("small", "", origen(r.origen)));
         return bloque;
     }
@@ -276,6 +287,18 @@
         return permite("reservas.editar") && (tipo !== "tarifa" || permite("pagos.ver") && permite("pagos.registrar"));
     }
 
+    async function previsualizarTarifa(cliente, datos) {
+        const {data,error}=await cliente.rpc("haiku_previsualizar_tarifa_cloudbeds_v1",{
+            p_reserva_id:datos.reserva_id,p_estadia_id:datos.estadia_id,p_total_objetivo:datos.total_objetivo
+        });
+        if(error) throw error;
+        if(data?.elegible!==true || Number(data.total_actual)!==datos.total_actual_esperado ||
+            Number(data.total_objetivo)!==datos.total_objetivo || !data.firma_iva) {
+            throw new Error(data?.motivo_bloqueo || "No se pudo verificar la tarifa vigente.");
+        }
+        return data.firma_iva;
+    }
+
     function aplicarDesdeListado(fila, acciones, aviso, modelo, cliente, actualizar, bloquearCierre) {
         const propuesta=fila.propuestaReserva;
         if (!propuesta || !permiteAplicarReserva(propuesta)) return;
@@ -287,6 +310,7 @@
             if (propuesta.tipo==="confirmar") return "La reserva quedará confirmada según Cloudbeds y el Libro.";
             if (propuesta.tipo==="tarifa") return `Tarifa de alojamiento: ${informes.pesos(propuesta.datos.total_actual_esperado)} → ${informes.pesos(propuesta.datos.total_objetivo)}.`;
             return `Cloudbeds #${propuesta.datos.cloudbeds_id} · ${fila.personas} huéspedes · ${informes.pesos(fila.total)} sin abono.` +
+                (propuesta.soloCloudbeds ? " La reserva figura en Cloudbeds y falta en el Libro." : "") +
                 (propuesta.desgloseEstimado ? " El informe sólo trae el total de huéspedes. Se registrarán provisionalmente como adultos." : "");
         };
         const mismaFila = f=>f.resumenReservas && f.id===fila.id && f.cabana===fila.cabana && f.entrada===fila.entrada;
@@ -294,17 +318,6 @@
             const vigente=await analizar([],cliente,null,modelo.documentos);
             if (vigente.autor!==modelo.autor || !permiteAplicarReserva(propuesta)) throw new Error("Cambió la sesión o los permisos.");
             return vigente.filas.find(mismaFila);
-        };
-        const previsualizarTarifa = async datos=>{
-            const {data,error}=await cliente.rpc("haiku_previsualizar_tarifa_cloudbeds_v1",{
-                p_reserva_id:datos.reserva_id,p_estadia_id:datos.estadia_id,p_total_objetivo:datos.total_objetivo
-            });
-            if(error) throw error;
-            if(data?.elegible!==true || Number(data.total_actual)!==datos.total_actual_esperado ||
-                Number(data.total_objetivo)!==datos.total_objetivo || !data.firma_iva) {
-                throw new Error(data?.motivo_bloqueo || "No se pudo verificar la tarifa vigente.");
-            }
-            return data.firma_iva;
         };
         boton.addEventListener("click", async()=>{
             if (guardada) return;
@@ -314,7 +327,7 @@
                 const actual=(await leerVigente())?.propuestaReserva;
                 if (JSON.stringify(actual)!==JSON.stringify(propuesta)) throw new Error("La reserva o su evidencia cambió. Vuelve a comparar los archivos.");
                 const datos=actual.datos;
-                const firma=actual.tipo==="tarifa" ? await previsualizarTarifa(datos) : null;
+                const firma=actual.tipo==="tarifa" ? await previsualizarTarifa(cliente, datos) : null;
                 if (!preparada) {
                     preparada=true;
                     firmaPreparada=firma;
@@ -616,14 +629,27 @@
             const resultados = elemento("div", "haku-cloudbeds-informes__resultados");
             const mas = elemento("button", "haku-cloudbeds-informes__mas", "Mostrar más");
             mas.type = "button";
+            const incorporarTodas = elemento("button", "haku-cloudbeds-informes__principal", "Incorporar todas");
+            incorporarTodas.type = "button";
+            const lote = elemento("section", "haku-cloudbeds-informes__lote");
+            lote.hidden = true;
+            const estadoLote = elemento("p");
+            estadoLote.setAttribute("role", "status");
+            const listaLote = elemento("ul");
+            const confirmarLote = elemento("button", "haku-cloudbeds-informes__principal", "Confirmar incorporación");
+            confirmarLote.type = "button";
+            lote.append(estadoLote, listaLote, confirmarLote);
+            const hayReservas = filas.some(f => f.resumenReservas);
+            if (hayReservas) controles.append(incorporarTodas);
             controles.append(tipos, filtros, conteo);
-            articulo.append(controles, resultados, mas);
+            articulo.append(controles, lote, resultados, mas);
 
             let visibles = [], desde = 0;
             const filasDe = bloque => Array.isArray(bloque) ? bloque : [bloque];
             const puedeIncorporar = f => puedeIncorporarPago(f, modelo);
             const mostradas = new Map();
-            const montadas = new WeakMap(), confirmaciones = new Set();
+            let montadas = new WeakMap(), gruposMontados = new WeakMap();
+            const confirmaciones = new Set();
             const actualizarConteo = () => {
                 const cantidadVisible = visibles.reduce((n,b) => n + mostradas.get(b).length, 0);
                 const cantidadMontada = visibles.slice(0, desde).reduce((n,b) => n + mostradas.get(b).length, 0);
@@ -633,14 +659,22 @@
             const bloquearCierre = (fila, ocupado) => {
                 if (ocupado) confirmaciones.add(fila);
                 else confirmaciones.delete(fila);
-                cerrar.disabled = tipos.disabled = filtros.disabled = confirmaciones.size > 0;
+                cerrar.disabled = tipos.disabled = filtros.disabled = incorporarTodas.disabled = confirmaciones.size > 0;
+                for (const control of resultados.querySelectorAll("button:not([disabled])")) {
+                    if (fila === lote && ocupado) { control.disabled = true; control.dataset.bloqueadoPorLote = ""; }
+                }
+                if (fila === lote && !ocupado) {
+                    for (const control of resultados.querySelectorAll("[data-bloqueado-por-lote]")) {
+                        control.disabled = false;
+                        delete control.dataset.bloqueadoPorLote;
+                    }
+                }
             };
             const montarRegistro = (fila, actualizar, enGrupo = false) => {
                 if (!montadas.has(fila)) montadas.set(fila, montarFila(fila, modelo, cliente, actualizar,
                     ocupado => bloquearCierre(fila, ocupado), enGrupo));
                 return montadas.get(fila);
             };
-            const gruposMontados = new WeakMap();
             function montarGrupo(grupo) {
                 if (!gruposMontados.has(grupo)) {
                     const primera = grupo[0];
@@ -704,6 +738,79 @@
                 mostrarMas();
                 if (!visibles.length) resultados.append(elemento("p", "haku-cloudbeds-informes__vacio", "No hay registros con esos filtros."));
             }
+            let seleccionLote = [];
+            const elegibles = () => filas.filter(f => f.propuestaReserva && permiteAplicarReserva(f.propuestaReserva));
+            const claveLote = f => JSON.stringify([f.id, f.cabana, f.entrada, f.propuestaReserva]);
+            incorporarTodas.addEventListener("click", () => {
+                seleccionLote = elegibles();
+                lote.hidden = false;
+                confirmarLote.hidden = !seleccionLote.length;
+                listaLote.replaceChildren(...seleccionLote.map(f => {
+                    const {tipo, datos, soloCloudbeds, desgloseEstimado} = f.propuestaReserva;
+                    const accion = tipo === "tarifa" ? `Tarifa ${informes.pesos(datos.total_actual_esperado)} → ${informes.pesos(datos.total_objetivo)}` : rotulosReserva[tipo];
+                    return elemento("li", "", partes(f.titular, informes.cab(f.cabana), accion,
+                        soloCloudbeds && "Falta en Libro", desgloseEstimado && "Ocupación sin desglose"));
+                }));
+                estadoLote.textContent = seleccionLote.length
+                    ? `${cantidad(seleccionLote.length, "cambio")} con respaldo para aplicar en Proyecto H. Los demás se pueden revisar en el detalle.`
+                    : "No hay cambios de reserva listos para incorporar. Abre cada diferencia para ver los datos y la evidencia.";
+            });
+            confirmarLote.addEventListener("click", async () => {
+                if (!seleccionLote.length || confirmaciones.size) return;
+                bloquearCierre(lote, true);
+                confirmarLote.disabled = true;
+                const aplicados = [];
+                let recargado = false;
+                try {
+                    const vigente = await analizar([], cliente, null, modelo.documentos);
+                    if (vigente.autor !== modelo.autor) throw new Error("Cambió la sesión. Vuelve a comparar.");
+                    const nuevos = new Map(vigente.filas.filter(f => f.propuestaReserva).map(f => [claveLote(f), f]));
+                    if (seleccionLote.some(f => !nuevos.has(claveLote(f)) || !permiteAplicarReserva(f.propuestaReserva))) {
+                        throw new Error("Cambió una reserva o su respaldo. Vuelve a comparar antes de incorporar.");
+                    }
+                    const propuestas = seleccionLote.map(f => f.propuestaReserva);
+                    const datos = tipo => propuestas.filter(p => p.tipo === tipo).map(p => p.datos);
+                    const tarifas = await Promise.all(datos("tarifa").map(async d => ({...d, firma_iva:await previsualizarTarifa(cliente, d)})));
+                    const crear = datos("crear");
+                    if (crear.length) {
+                        const {data,error} = await cliente.rpc("haiku_crear_lote_listado_cloudbeds_asistente_v2", {p_reservas:crear});
+                        if (error) throw error;
+                        if (Number(data?.cantidad_reservas) !== crear.length) throw new Error("No se pudo confirmar el resultado de las reservas nuevas.");
+                        aplicados.push(...crear);
+                    }
+                    if (tarifas.length) {
+                        const {data,error} = await cliente.rpc("haiku_aplicar_tarifas_cloudbeds_v1", {p_operaciones:tarifas});
+                        if (error) throw error;
+                        if (data?.ok !== true) throw new Error("No se pudo confirmar el ajuste de tarifas.");
+                        aplicados.push(...tarifas);
+                    }
+                    for (const d of datos("confirmar")) {
+                        const {error} = await cliente.rpc("haiku_cambiar_estado_estadia", {...d, p_hora:new Date().toISOString()});
+                        if (error) throw error;
+                        aplicados.push(d);
+                    }
+                    estadoLote.textContent = `${cantidad(aplicados.length, "cambio")} aplicado${aplicados.length === 1 ? "" : "s"} en Proyecto H.`;
+                } catch (error) {
+                    estadoLote.textContent = partes(aplicados.length && `${aplicados.length} cambios aplicados`,
+                        error?.message || "No se pudo completar la incorporación.");
+                } finally {
+                    try {
+                        const despues = await analizar([], cliente, null, modelo.documentos);
+                        if (despues.autor !== modelo.autor) throw new Error();
+                        for (let i = 0; i < filas.length; ++i) Object.assign(filas[i], despues.filas[i]);
+                        montadas = new WeakMap();
+                        gruposMontados = new WeakMap();
+                        filtrar();
+                        recargado = true;
+                    } catch (_) {}
+                    if (aplicados.length) void Promise.resolve(root.haikuSincronizarReservasSupabase?.()).catch(()=>{});
+                    if (!recargado) estadoLote.textContent += " Reabre el informe para consultar el resultado actual.";
+                    seleccionLote = [];
+                    confirmarLote.hidden = true;
+                    confirmarLote.disabled = false;
+                    bloquearCierre(lote, false);
+                }
+            });
             tipos.addEventListener("change", filtrar);
             filtros.addEventListener("change", filtrar);
             mas.addEventListener("click", mostrarMas);

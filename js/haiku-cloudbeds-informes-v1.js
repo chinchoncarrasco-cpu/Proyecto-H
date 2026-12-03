@@ -420,13 +420,16 @@
             return revision(`El texto del Libro indica ${r.nochesTexto} noches y las celdas abarcan ${r.noches}.`, datoEstadia(r), r.origen);
         }
         const distintos = [];
-        if (fila.titular && r.titular && !equivalente(fila.titular, r.titular) &&
-            (seleccion.evidencia === "id" || !variante(fila.titular, r.titular))) distintos.push("titular");
-        if (fila.cabana && r.cabana && !mismaCabana(fila, r)) distintos.push("cabaña");
-        if (fila.entrada && fila.salida && !mismasFechas(fila, r)) distintos.push("fechas");
+        const agregar = (campo, cloudbeds, fuente) => distintos.push({campo, cloudbeds, fuente});
+        if (fila.titular && r.titular && !variante(fila.titular, r.titular)) agregar("titular", fila.titular, r.titular);
+        if (fila.cabana && r.cabana && !mismaCabana(fila, r)) agregar("cabaña", cab(fila.cabana), cab(r.cabana));
+        if (fila.entrada && fila.salida && !mismasFechas(fila, r)) {
+            const rango = x => [dia(x.entrada), dia(x.salida)].filter(Boolean).join(" → ");
+            agregar("fechas", rango(fila), rango(r));
+        }
         const estadoComparable = ["confirmada", "pendiente"].includes(fila.estado) ? r.confirmacion || r.estado : r.estado;
-        if (fila.estado && estadoComparable && fila.estado !== estadoComparable) distintos.push("estado");
-        if (distintos.length) return resultado("dato_distinto", `Difiere ${distintos.join(", ")}.`, datoEstadia(r), r.origen);
+        if (fila.estado && estadoComparable && fila.estado !== estadoComparable) agregar("estado", fila.estado, estadoComparable);
+        if (distintos.length) return {...resultado("dato_distinto", `Difiere ${distintos.map(d => d.campo).join(", ")}.`, datoEstadia(r), r.origen), diferencias: distintos};
         if (!fila.entrada || !fila.salida || !fila.titular || !fila.cabana || !fila.estado || !estadoComparable) {
             return revision("Identifiqué la estadía. Quedan campos sin evidencia suficiente.", datoEstadia(r), r.origen);
         }
@@ -780,35 +783,40 @@
         const resumen = [base.dato, ["total","pagado","saldo"].filter(campo => Number.isSafeInteger(fin[campo]))
             .map(campo => `${campo} ${pesos(fin[campo])}`).join(" · ")].filter(Boolean).join(" · ");
         if (!distintos.length) return {...base,dato:resumen};
-        return resultado(base.estado === "por_verificar" ? base.estado : "dato_distinto",
-            `${base.detalle} Difiere ${distintos.map(([,label])=>label).join(", ")}.`,resumen,base.origen);
+        return {...resultado(base.estado === "por_verificar" ? base.estado : "dato_distinto",
+            `${base.detalle} Difiere ${distintos.map(([,label])=>label).join(", ")}.`,resumen,base.origen),
+            diferencias:[...lista(base.diferencias), ...distintos.map(([campo]) => ({
+                campo, cloudbeds:pesos(fila[campo]), fuente:pesos(fin[campo])
+            }))]};
     }
 
-    function propuestaReserva(fila, p, l, ph, fin, libroFin) {
-        const r=l.fila;
-        if (!fila.id || fila.multiple || fila.tipo!=="reserva" || fila.conflicto || fila.repetida ||
-            !contextoCompleto(fila) || !r || !variante(fila.titular,r.titular) || !mismasFechas(fila,r) ||
-            r.geometriaSegura!==true || r.estado==="cancelada" || fila.fullDay && !r.fullDay ||
-            !["confirmada","pendiente"].includes(fila.estado)) return null;
+    function propuestaReserva(fila, p, l, ph, li, fin, libroFin) {
+        if (!fila.id || fila.multiple || fila.tipo !== "reserva" || fila.conflicto || fila.repetida ||
+            !contextoCompleto(fila) || !["confirmada","pendiente"].includes(fila.estado)) return null;
+        const r = l.fila;
         const origen = fila.origenes[0];
         const seguro = q => q && mismaCabana(fila,q) && mismasFechas(fila,q) && variante(fila.titular,q.titular);
-        const pagadoCorroborado = libroFin && fin && cerca(libroFin.pagado,fila.pagado) && cerca(fin.pagado,fila.pagado);
-        if (ph.estado==="falta" && fila.pagado===0 && fila.devolucion===0 && cerca(fila.saldo,fila.total) && fila.total>0
-            && !libroFin?.pagado && !r.pagos.some(p => p.pago_recibido === true)
-            && Number.isSafeInteger(fila.personas) && fila.personas>0 && !r.reservaLibro.mascotas && !r.fullDay && !fila.fullDay) {
-            const adultos = r.reservaLibro.adultos;
-            const ninos = r.reservaLibro.ninos ?? 0;
-            if (adultos != null && adultos+ninos!==fila.personas) return null;
-            const dias = (Date.parse(fila.salida)-Date.parse(fila.entrada))/86400000;
-            if (dias<1 || dias>90 || fila.total<dias) return null;
-            const tarifas=Object.fromEntries(Array.from({length:dias},(_,i)=>[sumarDias(fila.entrada,i),
-                Math.floor(fila.total/dias)+(i<fila.total%dias?1:0)]));
-            return {tipo:"crear",desgloseEstimado:adultos==null,origen,datos:{
+        const libroCoincide = seguro(r) && r.geometriaSegura === true && !cancelada(r);
+        if (ph.estado === "falta" && (libroCoincide || li.estado === "falta") &&
+            fila.pagado === 0 && fila.devolucion === 0 && cerca(fila.saldo, fila.total) && fila.total > 0 &&
+            !libroFin?.pagado && !r?.pagos.some(p => p.pago_recibido === true) &&
+            Number.isSafeInteger(fila.personas) && fila.personas > 0 && !r?.reservaLibro.mascotas &&
+            !r?.fullDay && !fila.fullDay) {
+            const adultos = r?.reservaLibro.adultos;
+            const ninos = r?.reservaLibro.ninos ?? 0;
+            if (adultos != null && adultos + ninos !== fila.personas) return null;
+            const dias = (Date.parse(fila.salida) - Date.parse(fila.entrada)) / 86400000;
+            if (dias < 1 || dias > 90 || fila.total < dias) return null;
+            const tarifas = Object.fromEntries(Array.from({length:dias}, (_,i) => [sumarDias(fila.entrada,i),
+                Math.floor(fila.total/dias) + (i < fila.total % dias ? 1 : 0)]));
+            return {tipo:"crear", desgloseEstimado:adultos == null, soloCloudbeds:!libroCoincide, origen, datos:{
                 titular_nombre:fila.titular,cabana_numero:fila.cabana,fecha_ingreso:fila.entrada,fecha_salida:fila.salida,
                 adultos:adultos??fila.personas,ninos,tipo_estadia:"alojamiento",estado_reserva:fila.estado,
-                cloudbeds_id:fila.id,tarifas,correo_contacto:r.reservaLibro.correo||null,telefono_contacto:r.reservaLibro.telefono||null
+                cloudbeds_id:fila.id,tarifas,correo_contacto:r?.reservaLibro.correo||null,telefono_contacto:r?.reservaLibro.telefono||null
             }};
         }
+        if (!libroCoincide || fila.fullDay && !r.fullDay) return null;
+        const pagadoCorroborado = libroFin && fin && cerca(libroFin.pagado,fila.pagado) && cerca(fin.pagado,fila.pagado);
         if (!seguro(p.fila)) return null;
         const totalRoom = Number.isSafeInteger(fila.habitacionesNeto) && (cerca(fila.total,fila.habitacionesNeto) ||
             cerca(fila.total,Math.round(fila.habitacionesNeto * 1.19)));
@@ -872,7 +880,7 @@
                 if (fila.resumenReservas && fila.tipo==="reserva") {
                     const fin=financieroProyecto(p.fila,proyecto?.totales);
                     const libroFin=libro?.finanzas ? financieroLibro(l.fila) : null;
-                    propuesta=propuestaReserva(fila,p,l,ph,fin,libroFin);
+                    propuesta=propuestaReserva(fila,p,l,ph,li,fin,libroFin);
                     ph=conFinanzas(fila,ph,fin);
                     li=conFinanzas(fila,li,libroFin);
                 }
