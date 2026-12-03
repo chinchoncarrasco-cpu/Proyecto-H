@@ -1606,6 +1606,24 @@ body:has(> .sites-shell-topbar):has(#seccion-resumen.activa) {
 #seccion-resumen .sites-resumen-dia[data-reserva-estado="checked_out"]::after {
     content: "✓ Salió"; flex: none; font-size: 10px; font-weight: 600; margin-left: auto;
 }
+@media (max-width: 1100px) {
+  #seccion-resumen .sites-resumen-dia[data-reserva-estado="checked_out"] {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-rows: 11px 13px;
+    column-gap: 4px;
+  }
+  #seccion-resumen .sites-resumen-dia[data-reserva-estado="checked_out"] .sites-resumen-dia-etiqueta {
+    grid-column: 1 / -1;
+  }
+  #seccion-resumen .sites-resumen-dia[data-reserva-estado="checked_out"]::after {
+    grid-area: 2 / 2;
+    margin: 0;
+    font-size: 9px;
+    line-height: 13px;
+    white-space: nowrap;
+  }
+}
 #seccion-resumen .sites-resumen-estado-badge[data-estado-visual="salio"] {
     background: #e8e9ed; color: #444953;
 }
