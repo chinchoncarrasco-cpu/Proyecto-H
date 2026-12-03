@@ -1,0 +1,261 @@
+const wordNS = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
+const relacionesNS = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
+
+export function nodo(tag, texto, clase) {
+    const elemento = document.createElement(tag);
+    if (texto != null) elemento.textContent = texto;
+    if (clase) elemento.className = clase;
+    return elemento;
+}
+
+export function boton(texto, accion, clase) {
+    const elemento = nodo("button", texto, clase);
+    elemento.type = "button";
+    elemento.addEventListener("click", accion);
+    return elemento;
+}
+
+let zipListo;
+function cargarZip() {
+    if (window.JSZip) return Promise.resolve(window.JSZip);
+    if (!zipListo) zipListo = new Promise((resolve, reject) => {
+        const script = document.createElement("script");
+        script.src = "https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js";
+        script.onload = () => window.JSZip ? resolve(window.JSZip) : reject(new Error("Lector Word no disponible."));
+        script.onerror = () => reject(new Error("No se pudo cargar el lector Word."));
+        document.head.append(script);
+    }).catch(error => { zipListo = null; throw error; });
+    return zipListo;
+}
+
+function xml(texto) {
+    const arbol = new DOMParser().parseFromString(texto, "application/xml");
+    if (arbol.querySelector("parsererror")) throw new Error("El documento contiene XML inválido.");
+    return arbol;
+}
+
+async function verWord(archivo, host, recursos) {
+    const JSZip = await cargarZip();
+    const paquete = await JSZip.loadAsync(await archivo.arrayBuffer());
+    const documento = paquete.file("word/document.xml");
+    if (!documento) throw new Error("El archivo no contiene un documento Word.");
+    const cuerpo = xml(await documento.async("string")).getElementsByTagNameNS(wordNS, "body")[0];
+    if (!cuerpo) throw new Error("El documento Word no tiene contenido.");
+    const rel = await paquete.file("word/_rels/document.xml.rels")?.async("string");
+    const imagenes = new Map();
+    if (rel) for (const ref of xml(rel).getElementsByTagNameNS("*", "Relationship")) {
+        if (!ref.getAttribute("Type")?.endsWith("/image") || ref.getAttribute("TargetMode") === "External") continue;
+        const destino = new URL(ref.getAttribute("Target"), "https://docx.invalid/word/document.xml");
+        if (destino.origin !== "https://docx.invalid" || !destino.pathname.startsWith("/word/media/")) continue;
+        imagenes.set(ref.getAttribute("Id"), destino.pathname.slice(1));
+    }
+    const mime = { jpg:"image/jpeg", jpeg:"image/jpeg", png:"image/png", webp:"image/webp", gif:"image/gif", bmp:"image/bmp" };
+    const urls = new Map();
+
+    async function imagen(id) {
+        const ruta = imagenes.get(id);
+        const tipo = mime[ruta?.split(".").pop().toLowerCase()];
+        const contenido = ruta && paquete.file(ruta);
+        if (!tipo || !contenido) return null;
+        if (!urls.has(id)) urls.set(id, recursos.url(new Blob([await contenido.async("arraybuffer")], {type:tipo})));
+        const img = nodo("img");
+        img.alt = "Imagen del documento";
+        img.src = urls.get(id);
+        img.loading = "lazy";
+        return img;
+    }
+
+    async function representar(origen, destino) {
+        const nombre = origen.localName;
+        if (nombre === "t") { destino.append(document.createTextNode(origen.textContent)); return; }
+        if (nombre === "br" || nombre === "cr") { destino.append(nodo("br")); return; }
+        if (nombre === "tab") { destino.append(document.createTextNode("\t")); return; }
+        if (nombre === "blip" || nombre === "imagedata") {
+            const img = await imagen(origen.getAttributeNS(relacionesNS, nombre === "blip" ? "embed" : "id"));
+            if (img) destino.append(img);
+            return;
+        }
+        if (["pPr","rPr","tblPr","trPr","tcPr","sectPr","del","instrText"].includes(nombre)) return;
+        const tags = {p:"p", tbl:"table", tr:"tr", tc:"td"};
+        let elemento;
+        if (tags[nombre]) elemento = nodo(tags[nombre]);
+        if (nombre === "r") {
+            const props = [...origen.children].find(hijo => hijo.localName === "rPr");
+            const marca = (tag) => [...(props?.children || [])].some(hijo =>
+                hijo.localName === tag && !["0","false","off"].includes(hijo.getAttributeNS(wordNS, "val")));
+            if (marca("b") || marca("i") || marca("u")) {
+                elemento = nodo("span");
+                if (marca("b")) elemento.style.fontWeight = "700";
+                if (marca("i")) elemento.style.fontStyle = "italic";
+                if (marca("u")) elemento.style.textDecoration = "underline";
+            }
+        }
+        const contenido = elemento || destino;
+        for (const hijo of origen.children) await representar(hijo, contenido);
+        if (elemento) destino.append(elemento);
+    }
+
+    const hoja = nodo("div", null, "fuente-pagina-word");
+    await representar(cuerpo, hoja);
+    if (recursos.activo) host.append(hoja);
+}
+
+async function verExcel(archivo, host, recursos) {
+    const lector = recursos.worker(new Worker(new URL("./supabase-libro-reserva-worker-v1.js", import.meta.url)));
+    const buffer = await archivo.arrayBuffer();
+    let id = 0;
+    function leer(tipo, nombreHoja) {
+        return new Promise((resolve, reject) => {
+            const solicitud = ++id;
+            const limpiar = () => {
+                lector.removeEventListener("message", mensaje);
+                lector.removeEventListener("error", fallo);
+                recursos.signal.removeEventListener("abort", fallo);
+            };
+            const mensaje = ({data}) => {
+                if (data.id !== solicitud) return;
+                limpiar();
+                if (data.ok) resolve(data.resultado);
+                else reject(new Error(data.error));
+            };
+            const fallo = () => { limpiar(); reject(new Error("Lectura Excel interrumpida.")); };
+            if (!recursos.activo) return fallo();
+            recursos.signal.addEventListener("abort", fallo, {once:true});
+            lector.addEventListener("message", mensaje);
+            lector.addEventListener("error", fallo, {once:true});
+            lector.postMessage({id:solicitud,tipo,nombreHoja,buffer});
+        });
+    }
+    const {nombres, hojas} = await leer("indice");
+    const visibles = nombres.filter(nombre => !hojas.find(hoja => hoja.name === nombre)?.Hidden);
+    if (!visibles.length) throw new Error("El archivo no tiene hojas visibles.");
+    const select = nodo("select");
+    select.setAttribute("aria-label", "Hoja de Excel");
+    visibles.forEach(nombre => select.append(nodo("option", nombre)));
+    const controles = nodo("div", null, "fuente-navegar");
+    const tablaHost = nodo("div");
+    const paginacion = nodo("span");
+    const anterior = boton("Filas anteriores", () => mostrar(pagina - 1, bloque));
+    const siguiente = boton("Filas siguientes", () => mostrar(pagina + 1, bloque));
+    const izquierda = boton("Columnas anteriores", () => mostrar(pagina, bloque - 1));
+    const derecha = boton("Columnas siguientes", () => mostrar(pagina, bloque + 1));
+    const navegacion = [anterior,siguiente,izquierda,derecha];
+    controles.append(select, ...navegacion, paginacion);
+    host.append(controles, tablaHost);
+    let pagina, bloque, dato, turno = 0;
+    const porPagina = 100, porBloque = 48;
+    function tituloColumna(columna) {
+        let letras = "";
+        for (let n = columna + 1; n > 0; n = Math.floor((n - 1) / 26)) {
+            letras = String.fromCharCode(65 + (n - 1) % 26) + letras;
+        }
+        return letras;
+    }
+    function mostrar(nuevaPagina, nuevoBloque) {
+        pagina = nuevaPagina;
+        bloque = nuevoBloque;
+        if (!dato?.rango) {
+            navegacion.forEach(control => { control.disabled = true; });
+            paginacion.textContent = "";
+            tablaHost.textContent = "Hoja vacía.";
+            return;
+        }
+        const {s, e} = dato.rango;
+        const inicio = s.r + pagina * porPagina;
+        const fin = Math.min(inicio + porPagina - 1, e.r);
+        const tabla = nodo("table");
+        const filaTitulos = tabla.createTHead().insertRow();
+        filaTitulos.append(nodo("th", "Fila"));
+        const primeraColumna = s.c + bloque * porBloque;
+        const ultimaColumna = Math.min(e.c, primeraColumna + porBloque - 1);
+        const celdas = new Map(dato.celdas.filter(celda =>
+            celda.r >= inicio && celda.r <= fin && celda.c >= primeraColumna && celda.c <= ultimaColumna)
+            .map(celda => [celda.r + ":" + celda.c, celda.valor]));
+        for (let c = primeraColumna; c <= ultimaColumna; c++) filaTitulos.append(nodo("th", tituloColumna(c)));
+        const filas = tabla.createTBody();
+        for (let r = inicio; r <= fin; r++) {
+            const fila = filas.insertRow();
+            fila.append(nodo("th", r + 1));
+            for (let c = primeraColumna; c <= ultimaColumna; c++) fila.insertCell().textContent = celdas.get(r + ":" + c) ?? "";
+        }
+        const columnas = `${tituloColumna(primeraColumna)}–${tituloColumna(ultimaColumna)}`;
+        paginacion.textContent = `Filas ${inicio + 1}–${fin + 1} de ${e.r + 1} · Columnas ${columnas}`;
+        izquierda.hidden = derecha.hidden = e.c - s.c < porBloque;
+        izquierda.disabled = bloque === 0;
+        derecha.disabled = ultimaColumna >= e.c;
+        tablaHost.replaceChildren(tabla);
+        anterior.disabled = pagina === 0;
+        siguiente.disabled = fin >= e.r;
+    }
+    async function cargarHoja() {
+        const solicitud = ++turno;
+        navegacion.forEach(control => { control.disabled = true; });
+        paginacion.textContent = "";
+        tablaHost.textContent = "Leyendo hoja…";
+        try {
+            const datos = await leer("hoja", select.value);
+            if (!recursos.activo || solicitud !== turno) return;
+            dato = datos;
+            mostrar(0, 0);
+        } catch {
+            if (recursos.activo && solicitud === turno) tablaHost.textContent = "No se pudo leer esta hoja.";
+        }
+    }
+    select.addEventListener("change", cargarHoja);
+    await cargarHoja();
+}
+
+async function verPDF(archivo, host, recursos) {
+    const pdfjs = await import("../vendor/pdfjs/pdf.mjs");
+    pdfjs.GlobalWorkerOptions.workerSrc = new URL("../vendor/pdfjs/pdf.worker.mjs", import.meta.url).href;
+    const bytes = await archivo.arrayBuffer();
+    if (!recursos.activo) return;
+    const tarea = pdfjs.getDocument({data:bytes, isEvalSupported:false, useSystemFonts:true});
+    recursos.limpiar(() => tarea.destroy().catch(() => {}));
+    const pdf = await tarea.promise;
+    const controles = nodo("div", null, "fuente-navegar");
+    const lienzo = nodo("canvas");
+    const texto = nodo("pre", "", "fuente-texto");
+    const detalles = nodo("details");
+    detalles.append(nodo("summary", "Texto para seleccionar y copiar"), texto);
+    const cuenta = nodo("span");
+    const anterior = boton("Anterior", () => ver(numero - 1));
+    const siguiente = boton("Siguiente", () => ver(numero + 1));
+    controles.append(anterior, siguiente, cuenta);
+    host.classList.add("fuente-pdf");
+    host.append(controles, lienzo, detalles);
+    let numero = 1;
+    async function ver(pagina) {
+        numero = pagina;
+        cuenta.textContent = `Página ${numero} de ${pdf.numPages}`;
+        anterior.disabled = siguiente.disabled = true;
+        texto.textContent = "Leyendo página…";
+        try {
+            const hoja = await pdf.getPage(pagina);
+            if (!recursos.activo) return;
+            const original = hoja.getViewport({scale:1});
+            const width = Math.max(440, Math.min(1380, host.clientWidth * (window.devicePixelRatio || 1)));
+            const viewport = hoja.getViewport({scale:width / original.width});
+            lienzo.width = Math.ceil(viewport.width);
+            lienzo.height = Math.ceil(viewport.height);
+            await hoja.render({canvasContext:lienzo.getContext("2d"),viewport}).promise;
+            const contenido = await hoja.getTextContent();
+            texto.textContent = contenido.items.map(item => (item.str || "") + (item.hasEOL ? "\n" : " ")).join("").trim()
+                || "Esta página no contiene texto seleccionable.";
+        } catch {
+            if (recursos.activo) texto.textContent = "No se pudo leer esta página.";
+        } finally {
+            if (recursos.activo) {
+                anterior.disabled = numero <= 1;
+                siguiente.disabled = numero >= pdf.numPages;
+            }
+        }
+    }
+    await ver(1);
+}
+
+export async function presentarArchivo(archivo, formato, host, recursos) {
+    if (formato === "docx") return verWord(archivo, host, recursos);
+    if (formato === "xlsx") return verExcel(archivo, host, recursos);
+    return verPDF(archivo, host, recursos);
+}

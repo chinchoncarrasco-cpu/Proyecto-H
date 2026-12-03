@@ -1,0 +1,353 @@
+import { respuestasIniciales } from "./haiku-fuente-textos-v1.js";
+import { nodo, boton, presentarArchivo } from "./haiku-fuente-visores-v1.js";
+
+const seccion = document.getElementById("seccion-fuente-informativa");
+const buscar = selector => seccion.querySelector(selector);
+const vista = buscar(".fuente-vista");
+const entrada = buscar(".fuente-buscar");
+const lista = buscar(".fuente-lista");
+const visor = buscar(".fuente-visor");
+const estado = buscar(".fuente-estado");
+const agregar = buscar("[data-fuente-agregar]");
+const archivos = buscar("[data-fuente-archivos]");
+const dialogo = buscar(".fuente-edicion");
+const formulario = dialogo.querySelector("form");
+const menu = document.querySelector('[data-seccion="fuente-informativa"]');
+const modos = [...seccion.querySelectorAll("[data-fuente-modo]")];
+const canales = [...seccion.querySelectorAll("[data-fuente-canal]")];
+const etiquetas = {whatsapp:"WhatsApp",meta:"Meta",comentarios:"Comentarios de anuncios",publicaciones:"Publicaciones"};
+const formatos = {pdf:"PDF",docx:"Word",xlsx:"Excel"};
+const formatosMime = {
+    pdf:"application/pdf",
+    docx:"application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    xlsx:"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+};
+const imagenes = new Set(["image/jpeg","image/png","image/webp","image/gif"]);
+const formato = archivo => archivo.name.split(".").pop().toLowerCase();
+const identidad = () => window.haikuSesion?.auth?.id;
+const buscarTexto = texto => texto.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
+const mib = 1024 * 1024;
+let usuario, conexion, filas = [], seleccionado, respuestaEditada, recursos;
+let modo = "respuestas", canal = "whatsapp", versionUsuario = 0;
+let estadoTimer;
+
+function mostrarEstado(texto) {
+    clearTimeout(estadoTimer);
+    estado.textContent = texto;
+    estadoTimer = setTimeout(() => { estado.textContent = ""; }, 6500);
+}
+
+function abrirBase() {
+    if (!conexion) conexion = new Promise((resolve, reject) => {
+        const solicitud = indexedDB.open("haiku-fuente-informativa", 1);
+        solicitud.onupgradeneeded = () => {
+            const almacen = solicitud.result.createObjectStore("contenido", {keyPath:["usuario","id"]});
+            almacen.createIndex("usuario","usuario");
+        };
+        solicitud.onsuccess = () => resolve(solicitud.result);
+        solicitud.onerror = () => reject(solicitud.error);
+    }).catch(error => { conexion = null; throw error; });
+    return conexion;
+}
+
+async function operar(modoDB, accion) {
+    const base = await abrirBase();
+    return new Promise((resolve,reject) => {
+        const transaccion = base.transaction("contenido", modoDB);
+        const resultado = accion(transaccion.objectStore("contenido"));
+        transaccion.oncomplete = () => resolve(resultado?.result);
+        transaccion.onabort = () => reject(transaccion.error);
+        transaccion.onerror = () => reject(transaccion.error);
+    });
+}
+
+async function cargar(cuenta = usuario) {
+    const turno = versionUsuario;
+    const datos = await operar("readonly", almacen => almacen.index("usuario").getAll(cuenta));
+    if (turno !== versionUsuario) return false;
+    filas = datos;
+    render();
+    return true;
+}
+
+function contextoVisor() {
+    const abortar = new AbortController();
+    const limpiar = [];
+    return {
+        get activo() { return !abortar.signal.aborted; },
+        signal: abortar.signal,
+        limpiar(accion) { if (this.activo) limpiar.push(accion); else accion(); },
+        url(blob) {
+            const url = URL.createObjectURL(blob);
+            this.limpiar(() => URL.revokeObjectURL(url));
+            return url;
+        },
+        worker(worker) { this.limpiar(() => worker.terminate()); return worker; },
+        cerrar() { abortar.abort(); limpiar.forEach(accion => accion()); },
+    };
+}
+
+function elementos() {
+    const locales = filas.filter(fila => !fila.eliminada && (modo === "documentos" ? fila.archivo : fila.canal === canal));
+    if (modo === "respuestas" && canal === "whatsapp") {
+        const cambios = new Map(filas.map(fila => [fila.id, fila]));
+        const originales = respuestasIniciales.map(fila => cambios.get(fila.id) || fila)
+            .filter(fila => !fila.eliminada);
+        return [...originales, ...locales.filter(fila => !respuestasIniciales.some(r => r.id === fila.id))];
+    }
+    return locales;
+}
+
+function coincidencias() {
+    const consulta = buscarTexto(entrada.value.trim());
+    return elementos().filter(item => buscarTexto([item.titulo,item.texto,item.formato].join(" ")).includes(consulta));
+}
+
+async function copiar(texto) {
+    try {
+        await navigator.clipboard.writeText(texto);
+        mostrarEstado("Texto copiado.");
+    } catch {
+        const auxiliar = nodo("textarea");
+        auxiliar.value = texto;
+        auxiliar.style.position = "fixed";
+        auxiliar.style.opacity = "0";
+        vista.append(auxiliar);
+        auxiliar.select();
+        let copiado = false;
+        try { copiado = document.execCommand("copy"); } catch {}
+        auxiliar.remove();
+        mostrarEstado(copiado ? "Texto copiado." : "Selecciona el texto de la vista y cópialo manualmente.");
+    }
+}
+
+function botonCopiar(item) {
+    const control = boton("", () => copiar(item.texto), "fuente-copia-fila");
+    control.setAttribute("aria-label", "Copiar " + item.titulo);
+    control.title = "Copiar texto";
+    control.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 4H6a2 2 0 0 0-2 2v10"/></svg>';
+    return control;
+}
+
+function mostrarLista(items) {
+    lista.replaceChildren();
+    for (const item of items) {
+        const fila = nodo("div", null, "fuente-fila");
+        const etiqueta = item.archivo ? formatos[item.formato] + " · " + item.titulo : item.titulo;
+        const abrir = boton(etiqueta, () => {
+            seleccionado = item.id;
+            render(items, true);
+            lista.querySelector('[aria-current="true"]')?.focus({preventScroll:true});
+            if (matchMedia("(max-width: 700px)").matches) visor.scrollIntoView({block:"nearest"});
+        });
+        if (item.id === seleccionado) abrir.setAttribute("aria-current", "true");
+        fila.append(abrir);
+        if (item.texto) fila.append(botonCopiar(item));
+        lista.append(fila);
+    }
+    if (!items.length) {
+        const aviso = entrada.value ? "No hay resultados para esa búsqueda."
+            : modo === "documentos" ? "Agrega un PDF, Word (.docx) o Excel (.xlsx)." : "Aún no hay respuestas en este canal.";
+        lista.append(nodo("p", aviso, "fuente-vacia"));
+    }
+}
+
+function descarga(archivo, url, texto) {
+    const enlace = nodo("a", texto, "fuente-descarga");
+    enlace.download = archivo.name;
+    enlace.href = url;
+    return enlace;
+}
+
+async function borrar(item) {
+    if (!window.confirm("¿Quitar «" + item.titulo + "» de este navegador?")) return;
+    const cuenta = usuario;
+    try {
+        if (respuestasIniciales.some(r => r.id === item.id)) {
+            await operar("readwrite", almacen => almacen.put({usuario:cuenta,id:item.id,eliminada:true}));
+        } else {
+            await operar("readwrite", almacen => almacen.delete([cuenta,item.id]));
+        }
+        if (cuenta === usuario && await cargar(cuenta)) mostrarEstado("Elemento retirado.");
+    } catch {
+        mostrarEstado("No se pudo quitar el elemento.");
+    }
+}
+
+function mostrarVisor(item) {
+    recursos?.cerrar();
+    const contexto = recursos = contextoVisor();
+    visor.replaceChildren();
+    if (!item) {
+        visor.append(nodo("p", modo === "documentos" ? "Selecciona un documento para verlo aquí."
+            : "Selecciona una respuesta para ver y copiar el texto.", "fuente-vacia"));
+        return;
+    }
+    const titulo = nodo("div");
+    titulo.append(nodo("span", item.archivo ? formatos[item.formato] : etiquetas[item.canal], "fuente-tipo"), nodo("h3", item.titulo));
+    const acciones = nodo("div", null, "fuente-acciones");
+    const cabecera = nodo("div", null, "fuente-cabecera-visor");
+    cabecera.append(titulo, acciones);
+    visor.append(cabecera);
+    if (item.archivo) {
+        const blob = item.archivo.slice(0, item.archivo.size, formatosMime[item.formato]);
+        acciones.append(descarga(item.archivo, contexto.url(blob), "Descargar"), boton("Quitar", () => borrar(item)));
+        const documento = nodo("div", null, "fuente-documento");
+        documento.tabIndex = 0;
+        documento.setAttribute("role", "region");
+        documento.setAttribute("aria-label", "Contenido del documento");
+        const carga = nodo("p", "Abriendo documento…", "fuente-vacia");
+        documento.append(carga);
+        visor.append(documento);
+        presentarArchivo(blob, item.formato, documento, contexto).then(() => carga.remove()).catch(() => {
+            if (contexto.activo) documento.textContent = "No se pudo mostrar la vista previa. Puedes descargar el archivo desde aquí.";
+        });
+        return;
+    }
+    if (item.texto) {
+        acciones.append(boton("Copiar texto", () => copiar(item.texto), "fuente-primario"));
+        const texto = nodo("pre", item.texto, "fuente-texto");
+        texto.tabIndex = 0;
+        texto.setAttribute("aria-label", "Texto de " + item.titulo);
+        visor.append(texto);
+    }
+    if (item.imagen) {
+        const url = contexto.url(item.imagen);
+        acciones.append(descarga(item.imagen, url, "Descargar imagen"));
+        const imagen = nodo("img", null, "fuente-imagen");
+        imagen.src = url;
+        imagen.alt = "Imagen de " + item.titulo;
+        visor.append(imagen);
+    }
+    acciones.append(boton("Editar", () => editar(item)), boton("Quitar", () => borrar(item)));
+}
+
+function render(items = coincidencias(), forzar = true) {
+    const previo = seleccionado;
+    if (!items.some(item => item.id === seleccionado)) seleccionado = items[0]?.id;
+    mostrarLista(items);
+    if (forzar || previo !== seleccionado) mostrarVisor(items.find(item => item.id === seleccionado));
+}
+
+function seleccionar(modoNuevo, canalNuevo = canal) {
+    modo = modoNuevo;
+    canal = canalNuevo;
+    seleccionado = undefined;
+    entrada.value = "";
+    const docs = modo === "documentos";
+    const etiqueta = docs ? "Buscar documento" : "Buscar respuesta o atajo";
+    entrada.placeholder = etiqueta + "…";
+    entrada.setAttribute("aria-label", etiqueta);
+    buscar(".fuente-canales").hidden = docs;
+    agregar.textContent = docs ? "Agregar archivos" : canal === "publicaciones" ? "Nueva publicación" : "Nueva respuesta";
+    modos.forEach(btn => btn.setAttribute("aria-pressed", String(btn.dataset.fuenteModo === modo)));
+    canales.forEach(btn => btn.setAttribute("aria-pressed", String(btn.dataset.fuenteCanal === canal)));
+    render();
+}
+
+function editar(item) {
+    respuestaEditada = item;
+    formulario.reset();
+    buscar(".fuente-error-edicion").textContent = "";
+    buscar("#fuente-edicion-titulo").textContent = item ? "Editar texto" : agregar.textContent;
+    formulario.elements.titulo.value = item?.titulo ?? "";
+    formulario.elements.texto.value = item?.texto ?? "";
+    buscar(".fuente-borrar-imagen").hidden = !item?.imagen;
+    dialogo.showModal();
+}
+
+formulario.addEventListener("submit", async evento => {
+    evento.preventDefault();
+    const cuenta = usuario;
+    if (!cuenta) return;
+    const campos = formulario.elements;
+    const enviado = campos.imagen.files[0];
+    const imagen = enviado || (!campos.borrarImagen.checked && respuestaEditada?.imagen) || null;
+    const texto = campos.texto.value.trim();
+    const titulo = campos.titulo.value.trim();
+    const error = buscar(".fuente-error-edicion");
+    if (enviado && (!imagenes.has(enviado.type) || enviado.size > 12 * mib)) {
+        error.textContent = "Usa una imagen JPG, PNG, WebP o GIF de hasta 12 MB.";
+        return;
+    }
+    if (!titulo || (!texto && !imagen)) {
+        error.textContent = "Ingresa un título y agrega un texto o una imagen.";
+        return;
+    }
+    const id = respuestaEditada?.id || crypto.randomUUID();
+    const submit = formulario.querySelector('[type="submit"]');
+    submit.disabled = true;
+    try {
+        await operar("readwrite", almacen => almacen.put({usuario:cuenta,id,canal,titulo,texto,imagen}));
+        if (cuenta !== usuario) return;
+        entrada.value = "";
+        seleccionado = id;
+        dialogo.close();
+        if (await cargar(cuenta)) mostrarEstado("Guardado en este navegador.");
+    } catch {
+        error.textContent = "No se pudo guardar. Revisa el espacio disponible del navegador.";
+    } finally {
+        submit.disabled = false;
+    }
+});
+
+archivos.addEventListener("change", async () => {
+    const cuenta = usuario;
+    const elegidos = [...archivos.files];
+    archivos.value = "";
+    if (!cuenta || !elegidos.length) return;
+    const validos = elegidos.filter(archivo => Object.hasOwn(formatos, formato(archivo)) && archivo.size > 0 && archivo.size <= 40 * mib);
+    if (!validos.length) {
+        mostrarEstado("Selecciona PDF, DOCX o XLSX de hasta 40 MB por archivo.");
+        return;
+    }
+    const nuevos = validos.map(archivo => ({
+        usuario:cuenta,
+        id:crypto.randomUUID(),
+        titulo:archivo.name,
+        formato:formato(archivo),
+        archivo,
+    }));
+    try {
+        await operar("readwrite", almacen => nuevos.forEach(item => almacen.add(item)));
+        if (cuenta !== usuario) return;
+        if (modo === "documentos") {
+            entrada.value = "";
+            seleccionado = nuevos[0].id;
+        }
+        if (await cargar(cuenta)) mostrarEstado(`${nuevos.length} archivo(s) guardado(s).` +
+            (nuevos.length < elegidos.length ? " Se omitieron los archivos inválidos o mayores a 40 MB." : ""));
+    } catch {
+        mostrarEstado("No se pudieron guardar los archivos. Revisa el espacio del navegador.");
+    }
+});
+
+function sesion(id) {
+    if (usuario === id) return;
+    ++versionUsuario;
+    usuario = id;
+    filas = [];
+    recursos?.cerrar();
+    visor.replaceChildren();
+    lista.replaceChildren();
+    clearTimeout(estadoTimer);
+    estado.textContent = "";
+    respuestaEditada = undefined;
+    formulario.reset();
+    dialogo.close();
+    menu.hidden = vista.hidden = !id;
+    if (!id) return;
+    seleccionar("respuestas", "whatsapp");
+    cargar(id).catch(() => mostrarEstado("No se pudo abrir el almacenamiento de este navegador."));
+}
+
+agregar.addEventListener("click", () => modo === "documentos" ? archivos.click() : editar());
+buscar("[data-fuente-cancelar]").addEventListener("click", () => dialogo.close());
+entrada.addEventListener("input", () => render(coincidencias(), false));
+modos.forEach(btn => btn.addEventListener("click", () => seleccionar(btn.dataset.fuenteModo)));
+canales.forEach(btn => btn.addEventListener("click", () => seleccionar("respuestas", btn.dataset.fuenteCanal)));
+window.addEventListener("haiku:auth-ready", () => sesion(identidad()));
+window.haikuSupabase?.auth.onAuthStateChange((evento, session) => {
+    if (evento === "SIGNED_OUT" || (usuario && evento === "SIGNED_IN" && session?.user?.id !== usuario)) sesion(null);
+});
+sesion(identidad());
