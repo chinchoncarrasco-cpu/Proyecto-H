@@ -1,5 +1,5 @@
 import { respuestasIniciales } from "./haiku-fuente-textos-v1.js";
-import { nodo, boton, presentarArchivo } from "./haiku-fuente-visores-v1.js";
+import { nodo, boton, presentarArchivo } from "./haiku-fuente-visores-v1.js?v=2";
 
 const seccion = document.getElementById("seccion-fuente-informativa");
 const buscar = selector => seccion.querySelector(selector);
@@ -7,6 +7,10 @@ const vista = buscar(".fuente-vista");
 const entrada = buscar(".fuente-buscar");
 const lista = buscar(".fuente-lista");
 const visor = buscar(".fuente-visor");
+const paneles = buscar(".fuente-paneles");
+const lectura = nodo("dialog", null, "fuente-lectura");
+lectura.setAttribute("aria-labelledby", "fuente-documento-titulo");
+vista.append(lectura);
 const estado = buscar(".fuente-estado");
 const agregar = buscar("[data-fuente-agregar]");
 const archivos = buscar("[data-fuente-archivos]");
@@ -174,7 +178,45 @@ async function borrar(item) {
     }
 }
 
+function ampliarDocumento(ampliar, devolverFoco = true) {
+    if (lectura.open === ampliar) return;
+    const control = visor.querySelector("[data-fuente-ampliar]");
+    const documento = visor.querySelector(".fuente-documento");
+    const tope = documento?.scrollTop;
+    const izquierda = documento?.scrollLeft;
+    const borde = documento?.getBoundingClientRect().top;
+    const parrafo = tope > 0 && [...documento.querySelectorAll(".fuente-pagina-word p")].find(p =>
+        p.getBoundingClientRect().bottom > borde);
+    const distancia = parrafo ? parrafo.getBoundingClientRect().top - borde : 0;
+    if (ampliar) {
+        lectura.append(visor);
+        lectura.showModal();
+    } else {
+        lectura.close();
+        paneles.append(visor);
+    }
+    if (control) {
+        control.textContent = ampliar ? "Salir de pantalla completa" : "Pantalla completa";
+        control.setAttribute("aria-pressed", String(ampliar));
+        if (devolverFoco) control.focus({preventScroll:true});
+    }
+    if (documento) {
+        if (parrafo) {
+            documento.scrollTop += parrafo.getBoundingClientRect().top - documento.getBoundingClientRect().top - distancia;
+        } else {
+            documento.scrollTop = tope;
+        }
+        documento.scrollLeft = izquierda;
+    }
+}
+
+lectura.addEventListener("cancel", evento => {
+    evento.preventDefault();
+    ampliarDocumento(false);
+});
+
 function mostrarVisor(item) {
+    ampliarDocumento(false, false);
     recursos?.cerrar();
     const contexto = recursos = contextoVisor();
     visor.replaceChildren();
@@ -191,14 +233,20 @@ function mostrarVisor(item) {
     visor.append(cabecera);
     if (item.archivo) {
         const blob = item.archivo.slice(0, item.archivo.size, formatosMime[item.formato]);
-        acciones.append(descarga(item.archivo, contexto.url(blob), "Descargar"), boton("Quitar", () => borrar(item)));
+        titulo.querySelector("h3").id = "fuente-documento-titulo";
+        const ampliar = boton("Pantalla completa", () => ampliarDocumento(!lectura.open));
+        ampliar.dataset.fuenteAmpliar = "";
+        ampliar.setAttribute("aria-pressed", "false");
+        acciones.append(ampliar, descarga(item.archivo, contexto.url(blob), "Descargar"), boton("Quitar", () => borrar(item)));
+        const lector = nodo("div", null, "fuente-lector");
         const documento = nodo("div", null, "fuente-documento");
         documento.tabIndex = 0;
         documento.setAttribute("role", "region");
         documento.setAttribute("aria-label", "Contenido del documento");
         const carga = nodo("p", "Abriendo documento…", "fuente-vacia");
         documento.append(carga);
-        visor.append(documento);
+        lector.append(documento);
+        visor.append(lector);
         presentarArchivo(blob, item.formato, documento, contexto).then(() => carga.remove()).catch(() => {
             if (contexto.activo) documento.textContent = "No se pudo mostrar la vista previa. Puedes descargar el archivo desde aquí.";
         });
@@ -327,6 +375,7 @@ function sesion(id) {
     ++versionUsuario;
     usuario = id;
     filas = [];
+    ampliarDocumento(false, false);
     recursos?.cerrar();
     visor.replaceChildren();
     lista.replaceChildren();
