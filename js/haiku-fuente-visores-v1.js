@@ -99,17 +99,29 @@ function inferirNivel(parrafo, texto) {
     return texto === texto.toLocaleUpperCase("es") ? 2 : null;
 }
 
-function agregarIndiceWord(host, titulos) {
-    const indice = nodo("details", null, "fuente-indice-word");
-    indice.open = host.parentElement.clientWidth >= 700;
-    indice.append(nodo("summary", "Índice de títulos"));
+export function desplegableLector(etiqueta) {
+    const menu = nodo("details", null, "fuente-menu-lector");
+    const panel = nodo("div", null, "fuente-menu-contenido");
+    menu.append(nodo("summary", etiqueta), panel);
+    menu.addEventListener("toggle", () => {
+        if (!menu.open) return;
+        for (const otro of menu.parentElement?.querySelectorAll(".fuente-menu-lector[open]") ?? []) {
+            if (otro !== menu) otro.open = false;
+        }
+    });
+    return {menu, panel};
+}
+
+function agregarIndiceWord(host, titulos, acciones) {
+    const {menu:indice, panel} = desplegableLector("Índice de títulos");
+    indice.classList.add("fuente-indice-word");
     const buscar = nodo("input", null, "fuente-buscar");
     buscar.type = "search";
     buscar.placeholder = "Buscar título…";
     buscar.setAttribute("aria-label", "Buscar título");
     const lista = nodo("nav", null, "fuente-titulos-word");
     lista.setAttribute("aria-label", "Títulos del documento");
-    indice.append(buscar, lista);
+    panel.append(buscar, lista);
     const repeticiones = new Map();
     let actual;
 
@@ -121,7 +133,7 @@ function agregarIndiceWord(host, titulos) {
             actual?.removeAttribute("aria-current");
             actual = control;
             actual.setAttribute("aria-current", "location");
-            if (host.parentElement.clientWidth < 700) indice.open = false;
+            indice.open = false;
             host.scrollTop += elemento.getBoundingClientRect().top - host.getBoundingClientRect().top - 8;
             elemento.focus({preventScroll:true});
         });
@@ -140,10 +152,10 @@ function agregarIndiceWord(host, titulos) {
         if (evento.key === "Enter") lista.querySelector("button")?.click();
     });
     filtrar();
-    host.before(indice);
+    acciones.insertBefore(indice, acciones.children[1]);
 }
 
-async function verWord(archivo, host, recursos) {
+async function verWord(archivo, host, recursos, acciones) {
     const JSZip = await cargarZip();
     const paquete = await JSZip.loadAsync(await archivo.arrayBuffer());
     const documento = paquete.file("word/document.xml");
@@ -225,7 +237,7 @@ async function verWord(archivo, host, recursos) {
         elemento.tabIndex = -1;
     }
     host.append(hoja);
-    if (titulos.length) agregarIndiceWord(host, titulos);
+    if (titulos.length) agregarIndiceWord(host, titulos, acciones);
 }
 
 async function verExcel(archivo, host, recursos) {
@@ -382,8 +394,8 @@ async function verPDF(archivo, host, recursos) {
     await ver(1);
 }
 
-export async function presentarArchivo(archivo, formato, host, recursos) {
-    if (formato === "docx") return verWord(archivo, host, recursos);
+export async function presentarArchivo(archivo, formato, host, recursos, acciones) {
+    if (formato === "docx") return verWord(archivo, host, recursos, acciones);
     if (formato === "xlsx") return verExcel(archivo, host, recursos);
     return verPDF(archivo, host, recursos);
 }

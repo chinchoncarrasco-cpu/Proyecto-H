@@ -1,5 +1,5 @@
 import { respuestasIniciales } from "./haiku-fuente-textos-v1.js";
-import { nodo, boton, presentarArchivo } from "./haiku-fuente-visores-v1.js?v=2";
+import { nodo, boton, desplegableLector, presentarArchivo } from "./haiku-fuente-visores-v1.js?v=3";
 
 const seccion = document.getElementById("seccion-fuente-informativa");
 const buscar = selector => seccion.querySelector(selector);
@@ -8,6 +8,9 @@ const entrada = buscar(".fuente-buscar");
 const lista = buscar(".fuente-lista");
 const visor = buscar(".fuente-visor");
 const paneles = buscar(".fuente-paneles");
+const indice = buscar(".fuente-indice");
+const grupoCanales = indice.querySelector(".fuente-canales");
+const selectorArchivos = desplegableLector("Archivos");
 const lectura = nodo("dialog", null, "fuente-lectura");
 lectura.setAttribute("aria-labelledby", "fuente-documento-titulo");
 vista.append(lectura);
@@ -141,7 +144,9 @@ function mostrarLista(items) {
         const abrir = boton(etiqueta, () => {
             seleccionado = item.id;
             render(items, true);
-            lista.querySelector('[aria-current="true"]')?.focus({preventScroll:true});
+            const foco = item.archivo ? selectorArchivos.menu.querySelector("summary")
+                : lista.querySelector('[aria-current="true"]');
+            foco?.focus({preventScroll:true});
             if (matchMedia("(max-width: 700px)").matches) visor.scrollIntoView({block:"nearest"});
         });
         if (item.id === seleccionado) abrir.setAttribute("aria-current", "true");
@@ -180,6 +185,7 @@ async function borrar(item) {
 
 function ampliarDocumento(ampliar, devolverFoco = true) {
     if (lectura.open === ampliar) return;
+    visor.querySelectorAll(".fuente-menu-lector[open]").forEach(menu => { menu.open = false; });
     const control = visor.querySelector("[data-fuente-ampliar]");
     const documento = visor.querySelector(".fuente-documento");
     const tope = documento?.scrollTop;
@@ -215,28 +221,52 @@ lectura.addEventListener("cancel", evento => {
     ampliarDocumento(false);
 });
 
+document.addEventListener("pointerdown", evento => {
+    for (const menu of visor.querySelectorAll(".fuente-menu-lector[open]")) {
+        if (!menu.contains(evento.target)) menu.open = false;
+    }
+});
+
+visor.addEventListener("keydown", evento => {
+    if (evento.key !== "Escape") return;
+    const menu = visor.querySelector(".fuente-menu-lector[open]");
+    if (!menu) return;
+    evento.preventDefault();
+    menu.open = false;
+    menu.querySelector("summary").focus({preventScroll:true});
+});
+
 function mostrarVisor(item) {
-    ampliarDocumento(false, false);
+    if (!item?.archivo) ampliarDocumento(false, false);
     recursos?.cerrar();
     const contexto = recursos = contextoVisor();
     visor.replaceChildren();
+    const acciones = nodo("div", null, "fuente-acciones");
+    const cabecera = nodo("div", null, "fuente-cabecera-visor");
+    if (item) {
+        const titulo = nodo("div");
+        const nombre = nodo("h3", item.titulo);
+        if (item.archivo) nombre.id = "fuente-documento-titulo";
+        titulo.append(nodo("span", item.archivo ? formatos[item.formato] : etiquetas[item.canal], "fuente-tipo"), nombre);
+        cabecera.append(titulo);
+    }
+    if (modo === "documentos") {
+        selectorArchivos.menu.open = false;
+        acciones.append(selectorArchivos.menu);
+    }
+    cabecera.append(acciones);
+    if (item || modo === "documentos") visor.append(cabecera);
     if (!item) {
-        visor.append(nodo("p", modo === "documentos" ? "Selecciona un documento para verlo aquí."
+        visor.append(nodo("p", modo === "documentos" ? "Abre Archivos para agregar o seleccionar un documento."
             : "Selecciona una respuesta para ver y copiar el texto.", "fuente-vacia"));
         return;
     }
-    const titulo = nodo("div");
-    titulo.append(nodo("span", item.archivo ? formatos[item.formato] : etiquetas[item.canal], "fuente-tipo"), nodo("h3", item.titulo));
-    const acciones = nodo("div", null, "fuente-acciones");
-    const cabecera = nodo("div", null, "fuente-cabecera-visor");
-    cabecera.append(titulo, acciones);
-    visor.append(cabecera);
     if (item.archivo) {
         const blob = item.archivo.slice(0, item.archivo.size, formatosMime[item.formato]);
-        titulo.querySelector("h3").id = "fuente-documento-titulo";
-        const ampliar = boton("Pantalla completa", () => ampliarDocumento(!lectura.open));
+        const ampliar = boton(lectura.open ? "Salir de pantalla completa" : "Pantalla completa",
+            () => ampliarDocumento(!lectura.open));
         ampliar.dataset.fuenteAmpliar = "";
-        ampliar.setAttribute("aria-pressed", "false");
+        ampliar.setAttribute("aria-pressed", String(lectura.open));
         acciones.append(ampliar, descarga(item.archivo, contexto.url(blob), "Descargar"), boton("Quitar", () => borrar(item)));
         const lector = nodo("div", null, "fuente-lector");
         const documento = nodo("div", null, "fuente-documento");
@@ -247,7 +277,7 @@ function mostrarVisor(item) {
         documento.append(carga);
         lector.append(documento);
         visor.append(lector);
-        presentarArchivo(blob, item.formato, documento, contexto).then(() => carga.remove()).catch(() => {
+        presentarArchivo(blob, item.formato, documento, contexto, acciones).then(() => carga.remove()).catch(() => {
             if (contexto.activo) documento.textContent = "No se pudo mostrar la vista previa. Puedes descargar el archivo desde aquí.";
         });
         return;
@@ -283,10 +313,13 @@ function seleccionar(modoNuevo, canalNuevo = canal) {
     seleccionado = undefined;
     entrada.value = "";
     const docs = modo === "documentos";
+    paneles.classList.toggle("fuente-paneles-documentos", docs);
+    if (docs) selectorArchivos.panel.append(indice);
+    else paneles.prepend(indice);
     const etiqueta = docs ? "Buscar documento" : "Buscar respuesta o atajo";
     entrada.placeholder = etiqueta + "…";
     entrada.setAttribute("aria-label", etiqueta);
-    buscar(".fuente-canales").hidden = docs;
+    grupoCanales.hidden = docs;
     agregar.textContent = docs ? "Agregar archivos" : canal === "publicaciones" ? "Nueva publicación" : "Nueva respuesta";
     modos.forEach(btn => btn.setAttribute("aria-pressed", String(btn.dataset.fuenteModo === modo)));
     canales.forEach(btn => btn.setAttribute("aria-pressed", String(btn.dataset.fuenteCanal === canal)));
@@ -392,7 +425,11 @@ function sesion(id) {
 
 agregar.addEventListener("click", () => modo === "documentos" ? archivos.click() : editar());
 buscar("[data-fuente-cancelar]").addEventListener("click", () => dialogo.close());
-entrada.addEventListener("input", () => render(coincidencias(), false));
+entrada.addEventListener("input", () => {
+    const items = coincidencias();
+    if (modo === "documentos") mostrarLista(items);
+    else render(items, false);
+});
 modos.forEach(btn => btn.addEventListener("click", () => seleccionar(btn.dataset.fuenteModo)));
 canales.forEach(btn => btn.addEventListener("click", () => seleccionar("respuestas", btn.dataset.fuenteCanal)));
 window.addEventListener("haiku:auth-ready", () => sesion(identidad()));
