@@ -57,6 +57,21 @@ async function htmlPanel(){
    await page.waitForFunction(()=>document.querySelector('.sites-resumen-dia--anterior')?.dataset.resumenDiaAcceso==='true');
    assert.match(await row.locator('.sites-resumen-dia--actual .sites-resumen-dia-valor').innerText(),/Bruno Díaz/);
    assert.equal(await row.locator('.sites-resumen-celda--huesped .sites-resumen-valor').innerText(),'Bruno Díaz');
+   if(width===390){
+    const titular=await row.locator('.sites-resumen-celda--huesped').boundingBox();
+    const boton=row.locator('[data-resumen-expandir]');
+    const detalle=row.locator('.sites-resumen-detalle');
+    const acceso=await boton.boundingBox();
+    assert.ok(acceso.x>=titular.x+titular.width&&acceso.y<titular.y+titular.height,'El detalle comparte la fila del titular');
+    const altura=(await row.boundingBox()).height;
+    assert.ok(altura<=124, 'La tarjeta cerrada sin avisos queda compacta: '+altura);
+    assert.equal(await row.locator('.sites-resumen-celda--huesped .sites-resumen-subvalor').innerText(),'2 adl');
+    await boton.click();
+    assert.equal(await detalle.isVisible(),true,'El botón sigue abriendo el detalle');
+    await boton.click();
+    assert.equal(await detalle.isVisible(),false);
+    console.log('Tarjeta móvil cerrada: '+altura+' px.');
+   }
    for(const tema of ['claro','oscuro']){
     await page.evaluate(t=>document.documentElement.dataset.haikuTema=t,tema);
     const hospedado=page.locator('.sites-resumen-cabana[data-cabana="2"] .sites-resumen-dia--actual');
