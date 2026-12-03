@@ -32,6 +32,61 @@ const comparar = (filas, cambios = {}) => api.comparar(filas, {
     libro: { hojas: [libro], finanzas: true, ...cambios.libro }
 });
 
+const columnasReservas = ["Check-In Date", "Reservation Source", "Reservation Number", "Room Types",
+    "Primary Guest Full Name", "Grand Total", "Reservation Paid Amount", "Refund Issued", "Reservation Balance Due",
+    "Room Revenue Total", "Room Nights", "Guest Count", "Check-Out Date", "Reservation Status", "Rate Plans - Public Names"];
+const filaReserva = [entrada, "Booking.com", id, "Cabaña Loft Clásica 4", titular, 160000, 80000, 0, 80000,
+    160000, 2, 2, salida, "Confirmed", "Base Rate"];
+const exportarReservas = (...filas) => api.parsearXLSX(
+    [{hoja:"Sheet1", primeraFila:1, filas:[columnasReservas, ...filas]}], "Reservas.xlsx");
+
+test("El XLSX de reservas compara las tres fuentes con tolerancia de 6 pesos y conserva los recibos", () => {
+    const [r] = api.preparar([exportarReservas(filaReserva)]);
+    assert.deepEqual([r.total, r.pagado, r.saldo, r.cabana, r.personas], [160000, 80000, 80000, 4, 2]);
+    assert.equal(r.origenes[0].fila, 2);
+    const comprobantes = {...libro, reservas:[{...libro.reservas[0], cobertura_pagos:true, pagos:[{
+        tipo_movimiento:"alojamiento", clasificacion_financiera:"pago_real", estado_pago:"registrado_en_libro",
+        moneda:"CLP", monto:80000, origen:{hoja:"Nov26", celda:"A8"}
+    }]}]};
+    const compararMonto = delta => comparar([r], {
+        proyecto:{totales:new Map([["r", {total_alojamiento:160000+delta, pagado_alojamiento:80000, saldo_alojamiento:80000+delta}]])},
+        libro:{hojas:[comprobantes]}
+    })[0];
+    assert.equal(compararMonto(6).proyecto.estado, "coincide");
+    assert.equal(compararMonto(6).propuestaReserva, null);
+    assert.equal(compararMonto(7).proyecto.estado, "dato_distinto");
+    assert.equal(compararMonto(7).propuestaReserva.tipo, "tarifa");
+    assert.ok(!compararMonto(7).pagoIncorporable);
+    assert.equal(comprobantes.reservas[0].pagos[0].monto, 80000);
+
+    const sinAbono = filaReserva.map((v, i) => i === 6 ? 0 : i === 8 ? 160000 : v);
+    const [nueva] = api.preparar([exportarReservas(sinAbono)]);
+    const destinoVacio = {proyecto:{reservas:[]}};
+    assert.deepEqual(comparar([nueva], destinoVacio)[0].propuestaReserva.datos.tarifas, {[entrada]:80000, [diaPago]:80000});
+    assert.equal(comparar([nueva], {...destinoVacio, libro:{hojas:[comprobantes]}})[0].propuestaReserva, null);
+    const conflitivas = api.preparar([exportarReservas(filaReserva, sinAbono)]);
+    assert.ok(conflitivas.every(f => f.conflicto));
+    assert.ok(comparar(conflitivas, destinoVacio).every(f => !f.propuestaReserva));
+});
+
+test("El XLSX reconoce grupos y Full Day sin aplicar cambios individuales", () => {
+    const grupo = filaReserva.map((v, i) => i === 3 ? "Cabaña Loft Clásica 4, Cabaña Dos Ambientes (7), Cabaña Mini Loft(C10)"
+        : i === 10 ? 6 : v);
+    const asc = [estadia, {...estadia, titular:"Alex Vera", cabana:7}, {...estadia, titular:"Francisca Rojas", cabana:10}];
+    const [g] = comparar(api.preparar([exportarReservas(grupo)]), {proyecto:{reservas:asc}});
+    assert.deepEqual(g.cabanas, [4, 7, 10]);
+    assert.match(g.proyecto.detalle, /montos del grupo completo/);
+    assert.ok(!g.propuestaReserva);
+
+    const full = filaReserva.map((v, i) => ({10:1,12:diaPago,13:"Checked Out",14:"Full Day"})[i] ?? v);
+    const [f] = comparar(api.preparar([exportarReservas(full)]), {
+        proyecto:{reservas:[{...estadia, fullDay:true, salida:entrada, estado:"checked_out"}]}
+    });
+    assert.equal(f.fullDay, true);
+    assert.equal(f.proyecto.estado, "coincide");
+    assert.equal(f.propuestaReserva, null);
+});
+
 test("Transacciones conserva la fila física y separa registro, servicio y comprobante", () => {
     const d = xlsx(fila("Tarjeta de Debito - Pago Registrada", "9000", 0, 30000), ["Fecha de la transacción", "01/11/2026 - 12/11/2026"]);
     assert.equal(d.filas.length, 1);

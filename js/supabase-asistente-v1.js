@@ -1702,7 +1702,7 @@
             return;
         }
         if (!archivos.length || archivos.some(a => a.formato === "imagen")) {
-            agregarMensaje("asistente", "Adjunta PDF de Reservas o Notas, o XLSX de Transacciones o Cancelaciones para comparar con Proyecto H y el Libro.");
+            agregarMensaje("asistente", "Adjunta PDF de Reservas o Notas, o XLSX de Reservas por canal de reserva y origen, Transacciones o Cancelaciones para comparar con Proyecto H y el Libro.");
             return;
         }
         procesando = true;

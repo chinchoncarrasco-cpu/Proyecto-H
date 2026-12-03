@@ -223,8 +223,9 @@
                 ]},
             {titulo:"Comparar tarifas con un PDF de Cloudbeds",detalle:"Adjunta el PDF del listado. Haku cruza importes y estadías y prepara los ajustes compatibles.",
                 atajo:"consultar-documento",rotulo:"Adjuntar PDF"},
-            {titulo:"Informes Cloudbeds",detalle:"Adjunta uno o varios PDF de Reservas o Notas y XLSX de Transacciones o Cancelaciones. Haku compara los datos con Proyecto H y el Libro.",
+            {titulo:"Informes Cloudbeds",detalle:"Adjunta PDF de Reservas o Notas, o XLSX de Reservas por canal de reserva y origen, Transacciones o Cancelaciones. En Cloudbeds, exporta el XLSX con Solo los detalles. Haku compara con Proyecto H y el Libro y permite confirmar las acciones respaldadas.",
                 ejemplos:[
+                    adjuntar("Adjuntar reservas XLSX", "Haku, compara este informe de reservas de Cloudbeds con el Libro y Proyecto H", "informes-cloudbeds"),
                     adjuntar("Adjuntar transacciones", "Haku, revisa las transacciones de Cloudbeds", "informes-cloudbeds")
                 ],atajo:"informes-cloudbeds",rotulo:"Adjuntar informes"},
             {titulo:"Ingresos Manager",detalle:"Abre la guía operativa de ingreso de pagos en Manager.",atajo:"ingresos-manager",rotulo:"Abrir guía"},
