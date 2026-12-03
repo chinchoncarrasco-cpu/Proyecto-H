@@ -1102,20 +1102,37 @@ body:has(> .sites-shell-topbar):has(#seccion-resumen.activa) {
 
 @media (max-width: 780px) {
   #seccion-resumen .sites-resumen-lista { grid-template-columns: minmax(0, 1fr); }
-  #seccion-resumen .sites-resumen-cabana { padding: 12px; border-right: 0; }
-  #seccion-resumen .sites-resumen-fila { gap: 7px 10px; }
-  #seccion-resumen .sites-resumen-celda--huesped { margin-left: 0; }
+  #seccion-resumen .sites-resumen-cabana { padding: 8px 12px; border-right: 0; }
+  #seccion-resumen .sites-resumen-fila {
+    grid-template-columns: repeat(2, minmax(0, 1fr)) minmax(78px, auto);
+    gap: 4px 8px;
+  }
+  #seccion-resumen :is(.sites-resumen-celda--cabana, .sites-resumen-celda--huesped) { grid-column: 1 / 3; }
+  #seccion-resumen .sites-resumen-celda--estado { grid-column: 3; align-self: center; }
+  #seccion-resumen .sites-resumen-celda { margin-left: 0; }
+  #seccion-resumen .sites-resumen-celda--final { display: contents; }
+  #seccion-resumen .sites-resumen-celda--final > :is(.sites-resumen-valor, .sites-resumen-subvalor) { display: none; }
+  #seccion-resumen .sites-resumen-expandir {
+    grid-column: 3;
+    grid-row: 2;
+    place-self: center end;
+    min-height: 28px;
+    margin: 0;
+  }
+  #seccion-resumen .sites-resumen-celda--aseo { grid-area: 3 / 1; }
+  #seccion-resumen .sites-resumen-celda--servicios { grid-area: 3 / 2; }
+  #seccion-resumen .sites-resumen-celda--cobros { grid-area: 3 / 3; }
+  #seccion-resumen :is(.sites-resumen-celda--aseo, .sites-resumen-celda--servicios):not([data-resumen-info="true"]),
+  #seccion-resumen .sites-resumen-celda--cobros:not(:has([data-cobro-visual])) { display: none; }
   #seccion-resumen .sites-resumen-celda--huesped .sites-resumen-valor { font-size: 13px; }
   #seccion-resumen .sites-resumen-celda--huesped .sites-resumen-subvalor { margin-top: 2px; }
+  #seccion-resumen .sites-resumen-flujo { margin-top: 4px; }
   #seccion-resumen .sites-resumen-detalle { gap: 10px 12px; }
   #seccion-resumen .summary-aseo-fields { gap: 5px; }
-  #seccion-resumen .sites-resumen-expandir { min-height: 34px; }
 }
 
 @media (max-width: 420px) {
   #seccion-resumen .sites-resumen-fila { column-gap: 5px; }
-  #seccion-resumen .sites-resumen-celda--final { max-width: 105px; }
-  #seccion-resumen .sites-resumen-celda--final .sites-resumen-subvalor { line-height: 1.2; }
   #seccion-resumen .sites-resumen-estado-badge { font-size: 10px; }
   #seccion-resumen .sites-resumen-expandir { font-size: 11px; }
   #seccion-resumen .sites-resumen-accion { padding: 4px 6px; }

@@ -361,10 +361,10 @@
         texto(aseo?.querySelector(".sites-resumen-valor"), [responsable, horaAseo].filter(Boolean).join(" · ") || "—");
         texto(fila.querySelector(".sites-resumen-aseo-resumen"),
             [responsable, horaAseo].filter(Boolean).join(" · ") || "Sin datos de aseo");
-        texto(aseo?.querySelector(".sites-resumen-subvalor"),
-            estado.startsWith("sale") && horaSalida ? `Salida · ${horaSalida}` :
-                ["libre-ingresa", "sale-ingresa"].includes(estado) && horaIngreso ?
-                    `Ingreso · ${horaIngreso}` : "—");
+        const horarioAseo = estado.startsWith("sale") && horaSalida ? `Salida · ${horaSalida}` :
+            ["libre-ingresa", "sale-ingresa"].includes(estado) && horaIngreso ? `Ingreso · ${horaIngreso}` : "";
+        texto(aseo?.querySelector(".sites-resumen-subvalor"), horarioAseo || "—");
+        if (aseo?.dataset) aseo.dataset.resumenInfo = String(Boolean(responsable || horaAseo || horarioAseo));
 
         const servicios = fila.querySelector(".sites-resumen-celda--servicios");
         const listaServicios = String(campo(fila, "servicio")?.value || "").trim()
@@ -374,6 +374,7 @@
             listaServicios[0] || "Sin servicios");
         if (chip) chip.dataset.vacio = String(listaServicios.length === 0);
         const notas = obtenerNotas(fila);
+        if (servicios?.dataset) servicios.dataset.resumenInfo = String(Boolean(listaServicios.length || notas.length));
         listaLectura(fila.querySelector(".sites-resumen-detalle-servicios"),
             listaServicios.map(servicioParaLectura), "Sin servicios");
         listaLectura(fila.querySelector(".sites-resumen-detalle-notas"), notas, "Sin notas");
