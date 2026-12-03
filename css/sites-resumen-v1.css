@@ -1364,7 +1364,9 @@ body:has(> .sites-shell-topbar):has(#seccion-resumen.activa) {
 #sites-resumen-reserva-drawer .sites-resumen-drawer-footer .sites-resumen-drawer-primary { margin-left: auto; }
 #sites-resumen-reserva-drawer .rd-top { padding: 15px 0 13px; }
 #sites-resumen-reserva-drawer .rd-topline { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 12px; }
+#sites-resumen-reserva-drawer .rd-references { display: grid; gap: 3px; min-width: 0; overflow-wrap: anywhere; }
 #sites-resumen-reserva-drawer .rd-reference { color: #567565; font-size: 12px; font-weight: 690; font-variant-numeric: tabular-nums; }
+#sites-resumen-reserva-drawer .rd-cloudbeds-reference { color: var(--cereza-secundario); font-size: 11px; font-variant-numeric: tabular-nums; }
 #sites-resumen-reserva-drawer .rd-status { display: inline-flex; align-items: center; gap: 5px; padding: 4px 8px; border-radius: 4px; background: #e8f3ec; color: #276447; font-size: 11px; font-weight: 730; white-space: nowrap; }
 #sites-resumen-reserva-drawer .rd-status[data-reserva-estado="pendiente"] { background: var(--haiku-reserva-pendiente-fondo); color: var(--haiku-reserva-pendiente-texto); }
 #sites-resumen-reserva-drawer .rd-status[data-reserva-estado="confirmada"] { background: var(--haiku-reserva-confirmada-fondo); color: var(--haiku-reserva-confirmada-texto); }

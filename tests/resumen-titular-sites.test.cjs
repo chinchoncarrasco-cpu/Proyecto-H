@@ -106,17 +106,17 @@ function renderProyectado({ numero, estado, operacion, datos = {},
     return item;
 }
 
-test("CAB 1: ingreso de Yerko conserva código y ocupación bajo el titular sin segundo RPC", () => {
+test("CAB 1: muestra adultos, niños, mascotas y noches bajo el titular sin segundo RPC", () => {
     const item = renderProyectado({ numero: 1, estado: "libre-ingresa",
         operacion: { ingreso_reserva_id: ids.yerko,
             ingreso_estadia_id: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
             ingreso_titular: "Yerko Baeza" },
         datos: { reservaId: ids.yerko, codigoHaiku: "H-20260912-01-2C1B4D",
-            titular: "", adultos: 2, ninos: 1 } });
+            titular: "", adultos: 2, ninos: 1, mascotas: 1, noches: 2 } });
     assert.equal(item.elemento.dataset.resumenTitularReservaId, ids.yerko);
     assert.equal(item.elemento.dataset.resumenTitular, "Yerko Baeza");
     assert.equal(item.principal.textContent, "Yerko Baeza");
-    assert.equal(item.secundario.textContent, "H-20260912-01-2C1B4D · 2 adultos · 1 niño");
+    assert.equal(item.secundario.textContent, "2 adl · 1 kid · 1 pet · 2 noches");
     assert.equal(item.hoy.textContent, "Ingresa · Yerko Baeza");
 });
 
@@ -124,10 +124,17 @@ test("CAB 2: ingreso de Yervic usa el titular del UUID de la fila", () => {
     const item = renderProyectado({ numero: 2, estado: "libre-ingresa",
         operacion: { ingreso_reserva_id: ids.yervic, ingreso_titular: "Yervic Enrique" },
         datos: { reservaId: ids.yervic, codigoHaiku: "H-20260912-02-8AEB49",
-            titular: "", adultos: 2 } });
+            titular: "", adultos: 2, noches: 1 } });
     assert.equal(item.principal.textContent, "Yervic Enrique");
-    assert.equal(item.secundario.textContent, "H-20260912-02-8AEB49 · 2 adultos");
+    assert.equal(item.secundario.textContent, "2 adl · 1 noche");
     assert.equal(item.hoy.textContent, "Ingresa · Yervic Enrique");
+});
+
+test("un Full Day muestra el tipo de estadía junto a la ocupación", () => {
+    const item = renderProyectado({ numero: 2, estado: "fullday",
+        operacion: { fullday_reserva_id: ids.yervic, fullday_titular: "Yervic Enrique" },
+        datos: { reservaId: ids.yervic, adultos: 2, noches: 0 } });
+    assert.equal(item.secundario.textContent, "2 adl · Full Day");
 });
 
 test("continúa: titular y reserva siguen unidos en la fecha seleccionada", () => {
@@ -194,7 +201,7 @@ test("UUID local viejo no contamina el titular, código ni ocupación de la rese
         /Nombre viejo|H-VIEJO|4 adultos/);
 });
 
-test("un titular proyectado de otro UUID no desplaza el código de la reserva visible", () => {
+test("un titular proyectado de otro UUID deja el marcador sin mostrar un código", () => {
     const item = fila("libre-ingresa", { numero: 8, id: ids.yervic,
         titularDOM: "Nombre viejo" });
     item.elemento.dataset.resumenTitular = "Nombre viejo";
@@ -204,7 +211,8 @@ test("un titular proyectado de otro UUID no desplaza el código de la reserva vi
     } } } } });
     api.resumenFila(item.elemento, fecha);
     api.pintarFlujo(item.elemento, fecha);
-    assert.equal(item.principal.textContent, "H-PRUEBA-CAB8");
+    assert.equal(item.principal.textContent, "Sin titular");
+    assert.equal(item.secundario.textContent, "2 adl");
     assert.equal(item.hoy.textContent, "Ingresa");
     assert.doesNotMatch(`${item.principal.textContent} ${item.hoy.textContent}`, /Nombre viejo/);
 });
@@ -225,7 +233,7 @@ test("un titular proyectado para ayer no se usa en el día seleccionado", () => 
     assert.doesNotMatch(`${item.principal.textContent} ${item.hoy.textContent}`, /Nombre de ayer/);
 });
 
-test("CAB 1: el titular del RPC que alimenta HOY lidera y código/ocupación quedan secundarios", async () => {
+test("CAB 1: el titular del RPC lleva sólo la ocupación como dato secundario", async () => {
     const datos = { "2026-09-23": { cabanas: { "1": {
         reservaId: "reserva-yerko", codigoHaiku: "H-20260912-01-2C1B4D",
         titular: "", adultos: 2, ninos: 1
@@ -238,18 +246,17 @@ test("CAB 1: el titular del RPC que alimenta HOY lidera y código/ocupación que
             : [], error: null }) });
 
     api.resumenFila(item.elemento, "2026-09-23");
-    assert.equal(item.principal.textContent, "H-20260912-01-2C1B4D",
-        "el código es fallback mientras llega el RPC");
+    assert.equal(item.principal.textContent, "Sin titular");
     api.cargarHistorial("2026-09-23");
     await new Promise(resolve => setImmediate(resolve));
     assert.equal(item.principal.textContent, "Yerko Baeza");
-    assert.equal(item.secundario.textContent, "H-20260912-01-2C1B4D · 2 adultos · 1 niño");
+    assert.equal(item.secundario.textContent, "2 adl · 1 kid");
     api.cargarHistorial("2026-09-23");
     assert.equal(llamadas.filter(([, fecha]) => fecha === "2026-09-23").length, 1,
         "una sola lectura RPC de HOY queda cacheada entre repintados");
 });
 
-test("reserva con titular ausente muestra su código real y no repite el código", async () => {
+test("reserva con titular ausente conserva la ocupación y oculta el código", async () => {
     const datos = { "2026-09-23": { cabanas: { "1": {
         reservaId: "reserva-sin-nombre", codigoHaiku: "H-SIN-NOMBRE", adultos: 2
     } } } };
@@ -262,8 +269,8 @@ test("reserva con titular ausente muestra su código real y no repite el código
     api.cargarHistorial("2026-09-23");
     await new Promise(resolve => setImmediate(resolve));
     api.resumenFila(item.elemento, "2026-09-23");
-    assert.equal(item.principal.textContent, "H-SIN-NOMBRE");
-    assert.equal(item.secundario.textContent, "2 adultos");
+    assert.equal(item.principal.textContent, "Sin titular");
+    assert.equal(item.secundario.textContent, "2 adl");
 });
 
 test("sin reserva muestra vacío aunque persista un nombre anterior en DOM o caché", () => {
