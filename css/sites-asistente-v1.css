@@ -488,6 +488,36 @@ html .haku-guia-imagen.haku-guia-imagen--manager[open]::backdrop { background: r
 }
 .haiku-asistente-root .haiku-asistente-panel .haiku-asistente-rapidas-lista button:hover { border-color: var(--cereza-linea-fuerte); background: var(--cereza-verde-fondo); }
 
+.haiku-asistente-root .haiku-asistente-rama-guia {
+    grid-column: 1 / -1;
+    min-width: 0;
+}
+.haiku-asistente-root .haiku-asistente-rama-guia > button {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+}
+.haiku-asistente-root .haiku-asistente-rama-guia > button::after {
+    content: "";
+    width: 6px;
+    height: 6px;
+    margin-inline-end: 3px;
+    border: solid currentColor;
+    border-width: 0 1px 1px 0;
+    transform: translateY(-2px) rotate(45deg);
+}
+.haiku-asistente-root .haiku-asistente-rama-guia > button[aria-expanded="true"]::after {
+    transform: translateY(2px) rotate(225deg);
+}
+.haiku-asistente-root .haiku-asistente-guias:not([hidden]) {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(116px, 1fr));
+    gap: 6px;
+    padding: 6px 0 0 10px;
+    border-inline-start: 1px solid var(--cereza-linea);
+}
+
 .haiku-asistente-root .haiku-asistente-panel .haiku-asistente-compositor {
     display: block;
     flex: 0 0 auto !important;

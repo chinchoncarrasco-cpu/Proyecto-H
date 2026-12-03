@@ -2,7 +2,7 @@
 (function(root){
     'use strict';
     if(root.HAIKU_GUIAS_OPERATIVAS_V1)return;
-    const fuentes={manager:'INGRESOS MANAGER.docx',reservas:'PROCESO DE RESERVAS.docx'};
+    const fuentes={manager:'INGRESOS MANAGER.docx',reservas:'PROCESO DE RESERVAS.docx',pagos:'PROCESO DE RESERVAS.docx'};
     const paso=(titulo,items,datos=[],nota='',recortes)=>({titulo,items,datos,nota,...(recortes&&{recortes})});
     const fechaBancoDDMMAA='Fecha del banco en formato DDMMAA';
     const numeroTarjeta='Último dígito del año del cobro + código de autorización + mes (2 dígitos). Conserva los ceros del código; sustituye cada letra por 0.';
@@ -261,6 +261,16 @@
             'Para otros ingresos de alojamiento en efectivo, confirma con administración qué regla corresponde aplicar.'
         ],[],conflictoEfectivo)]},
         'reserva-completa':{grupo:'reservas',nombre:'Procesar una reserva completa',resumen:'Del correo inicial a la confirmación',pasos:[]},
+        'reserva-proyecto':{grupo:'reservas',nombre:'Crear reserva en Proyecto H',resumen:'Prepararla y confirmarla en Haku',fuente:'Ayuda de Proyecto H',pasos:[
+            paso('Preparar la reserva en Haku',[
+                'En Acciones rápidas pulsa Preparar reserva y escribe los datos de la estadía.',
+                'Indica titular, cabaña, fechas, adultos, niños, mascotas y un contacto. Para Full Day, usa la misma fecha de entrada y salida.'
+            ]),
+            paso('Revisar y confirmar la reserva',[
+                'Comprueba en la vista previa el titular, la cabaña, las fechas, la cantidad de huéspedes y la tarifa.',
+                'Confirma la creación y verifica que la reserva aparezca en el calendario de Proyecto H.'
+            ])
+        ]},
         'reserva-libro':{grupo:'reservas',nombre:'Registrar datos en el Libro',resumen:'Huésped, estadía, solicitudes y color',pasos:[correoInicial,libro]},
         'reserva-correo':{grupo:'reservas',nombre:'Enviar correo de pre-reserva',resumen:'Destinatario, plantilla y adjuntos',pasos:[correoPrereserva]},
         ...Object.fromEntries(Object.entries(medios).map(([id,m])=>['reserva-'+id,{grupo:'reservas',nombre:'Procesar pago '+m.nombre,resumen:'Verificación y registro en el Libro',pasos:m.pasos}])),
@@ -271,10 +281,23 @@
             'Transferencia, Booking o Airbnb con comprobante: Confirmación de pago.',
             'Usa la plantilla general, personaliza los datos y adjunta políticas, normativas y contrato de mascotas.',
             'Verifica etiquetas; retira de Recibidos sólo las reservas pagadas y confirmadas.'
-        ])]}
+        ])]},
+        'pago-proyecto':{grupo:'pagos',nombre:'Registrar pago en Proyecto H',resumen:'Abono, comprobante y saldo',fuente:'Ayuda de Proyecto H',pasos:[
+            paso('Identificar la reserva y el pago',[
+                'Abre la reserva y comprueba titular, cabaña y fechas. Usa el ID si hay coincidencias de nombre.',
+                'Verifica el monto recibido y revisa los abonos de la reserva para evitar duplicar el comprobante.'
+            ]),
+            paso('Registrar el abono en Haku',[
+                'Escribe «Haku, ingresa este pago» e incluye el titular, la cabaña, la fecha, el monto, el medio y la referencia. Adjunta el comprobante si lo tienes.',
+                'Revisa que la vista previa corresponda a la reserva y al importe recibido. Confirma el registro y comprueba el nuevo saldo.'
+            ])
+        ]},
+        ...Object.fromEntries(Object.entries(medios).map(([id,m])=>['pago-'+id,{grupo:'pagos',nombre:m.nombre,resumen:'Verificación y registro en el Libro',pasos:m.pasos}])),
+        'pago-cloudbeds':{grupo:'pagos',nombre:'Registrar pago en Cloudbeds',resumen:'Folio → Añadir pago',pasos:cloudbeds}
     };
     const grupos={manager:{nombre:'Ingresos Manager',descripcion:'Elige qué necesitas hacer en Manager.'},
-        reservas:{nombre:'Proceso de reservas',descripcion:'Sigue el proceso completo o elige una etapa.'}};
+        reservas:{nombre:'Proceso de reservas',descripcion:'Sigue el proceso completo o elige una etapa.'},
+        pagos:{nombre:'Recibir pago',descripcion:'Elige dónde registrar el pago o revisa los pasos para cada medio.'}};
     // Capturas recortadas y aplanadas: sólo controles; nunca los originales con datos de huéspedes.
     const raizImagenes=root.document?.currentScript?.src?new URL('../assets/guias/',root.document.currentScript.src).href:'assets/guias/';
     const captura=(archivo,titulo,alt,ancho,alto)=>({archivo,titulo,alt,ancho,alto});
@@ -684,7 +707,7 @@
                     }
                 }
                 if(p.nota)nodo(cuerpo,'p','haku-guia__nota',p.nota);
-                const imagenes=s.grupo==='reservas'?imagenesDe(p):[];
+                const imagenes=s.grupo==='manager'?[]:imagenesDe(p);
                 if(imagenes.length){
                     const galeria=nodo(cuerpo,'div','haku-guia__capturas'+(imagenes.length>1?' haku-guia__capturas--varias':''));
                     imagenes.forEach((ref,index)=>{
