@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="es">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width,initial-scale=1">
+    <meta name="referrer" content="no-referrer">
+    <meta name="robots" content="noindex,nofollow">
+    <title>Fuente Informativa · Haku</title>
+    <script src="js/haiku-tema-v1.js"></script>
+    <link rel="stylesheet" href="css/haiku-paleta-v1.css">
+    <link rel="stylesheet" href="css/supabase-bloqueo-privacidad-v1.css">
+    <link rel="stylesheet" href="css/haiku-fuente-informativa-v1.css">
+    <style>
+        * { box-sizing: border-box; }
+        [hidden] { display: none !important; }
+        body { margin: 0; padding: 12px; font: 14px/1.4 system-ui, sans-serif; background: var(--cereza-lienzo, var(--cereza-superficie)); color: var(--cereza-texto); }
+        body .haiku-usuario-chip { display: none; }
+        #fuente-acceso { padding: 12px; border: 1px solid var(--cereza-linea); border-radius: 10px; background: var(--cereza-superficie); }
+        #fuente-acceso p { margin: 0; }
+        #fuente-acceso button { margin-top: 10px; min-height: 36px; }
+    </style>
+    <script defer src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <script defer src="js/supabase-client.js"></script>
+    <script defer src="js/supabase-auth.js"></script>
+</head>
+<body>
+    <main id="fuente-contenido">
+        <div id="fuente-acceso">
+            <p role="status">Abriendo Fuente Informativa…</p>
+            <button type="button" hidden>Cambiar cuenta de Proyecto H</button>
+        </div>
+    </main>
+    <script type="module">
+        const contenedor = document.getElementById("fuente-contenido");
+        const estado = document.querySelector("#fuente-acceso p");
+        try {
+            const respuesta = await fetch("index.html", {cache:"no-cache"});
+            if (!respuesta.ok) throw Error();
+            const html = new DOMParser().parseFromString(await respuesta.text(), "text/html");
+            const fuente = html.getElementById("seccion-fuente-informativa");
+            if (!fuente || !window.haikuSupabase) throw Error();
+            contenedor.append(fuente);
+            await import("./js/haiku-fuente-informativa-v1.js");
+        } catch {
+            estado.textContent = "No se pudo abrir Fuente Informativa. Comprueba tu conexión y recarga.";
+        }
+    </script>
+</body>
+</html>
