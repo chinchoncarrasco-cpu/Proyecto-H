@@ -1,0 +1,95 @@
+#seccion-fuente-informativa {
+    color: var(--cereza-texto);
+    font-family: var(--sites-shell-font, system-ui);
+    container-type: inline-size;
+}
+#seccion-fuente-informativa [hidden] { display: none !important; }
+.fuente-vista { padding: clamp(10px, 2cqw, 24px); min-width: 0; }
+.fuente-encabezado { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 16px; margin-bottom: 12px; }
+.fuente-encabezado h2 { margin: 0; font-size: clamp(22px, 3cqw, 28px); line-height: 1.18; }
+.fuente-dispositivo, .fuente-vacia { margin: 0; color: var(--cereza-secundario); font-size: 12px; }
+.fuente-modos, .fuente-canales, .fuente-acciones { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.fuente-modos { margin-bottom: 10px; }
+#seccion-fuente-informativa button, .fuente-descarga {
+    appearance: none;
+    display: inline-flex; align-items: center; justify-content: center;
+    min-height: 35px; max-width: 100%; padding: 5px 10px; margin: 0;
+    border: 1px solid var(--cereza-linea-fuerte); border-radius: 8px;
+    background: var(--cereza-relieve); color: var(--cereza-texto);
+    font: 600 13px/1.25 var(--sites-shell-font, system-ui);
+    text-decoration: none; text-align: center; cursor: pointer;
+}
+#seccion-fuente-informativa button:hover, .fuente-descarga:hover { border-color: var(--cereza-acento); }
+#seccion-fuente-informativa button[aria-pressed="true"], #seccion-fuente-informativa button[aria-current="true"] {
+    background: var(--cereza-seleccion); color: var(--cereza-acento);
+    border-color: color-mix(in srgb, var(--cereza-acento) 40%, var(--cereza-linea));
+}
+#seccion-fuente-informativa .fuente-primario { color: var(--cereza-sobre-primario); background: var(--cereza-primario); border-color: var(--cereza-primario); }
+#seccion-fuente-informativa :focus-visible { outline: 2px solid var(--cereza-acento); outline-offset: 2px; }
+#seccion-fuente-informativa button:disabled { opacity: .55; cursor: default; }
+.fuente-paneles { display: grid; grid-template-columns: clamp(240px, 30%, 350px) minmax(0, 1fr); gap: 12px; align-items: start; }
+.fuente-panel {
+    min-width: 0; padding: 12px;
+    border: 1px solid var(--cereza-linea); border-radius: 12px;
+    background: var(--cereza-superficie);
+}
+.fuente-indice { display: grid; gap: 9px; }
+.fuente-canales button { font-size: 12px !important; }
+.fuente-buscar, .fuente-edicion input:not([type="checkbox"]), .fuente-edicion textarea, .fuente-navegar select {
+    box-sizing: border-box; min-height: 35px; width: 100%; min-width: 0;
+    padding: 6px 9px; border: 1px solid var(--cereza-linea-fuerte); border-radius: 8px;
+    font: inherit; background: var(--cereza-relieve); color: var(--cereza-texto);
+}
+.fuente-buscar { font-size: 13px; }
+.fuente-lista { display: grid; gap: 5px; max-height: min(48vh, 390px); overflow: auto; scrollbar-width: thin; }
+.fuente-fila { min-width: 0; display: flex; gap: 5px; }
+#seccion-fuente-informativa .fuente-fila button:first-child { flex: 1; justify-content: start; text-align: left; overflow-wrap: anywhere; }
+#seccion-fuente-informativa .fuente-copia-fila { width: 36px; padding: 6px; flex: none; }
+.fuente-copia-fila svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.65; }
+.fuente-agregar { justify-self: start; }
+.fuente-cabecera-visor { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 8px; }
+.fuente-cabecera-visor h3 { margin: 0; font-size: 17px; overflow-wrap: anywhere; }
+.fuente-tipo { display: block; margin-bottom: 3px; color: var(--cereza-dorado); font-size: 11px; font-weight: 700; }
+.fuente-texto {
+    margin: 0; width: 100%; box-sizing: border-box; padding: 12px;
+    background: var(--cereza-relieve); color: var(--cereza-texto);
+    border: 1px solid var(--cereza-linea); border-radius: 8px;
+    font: 14px/1.5 var(--sites-shell-font, system-ui);
+    white-space: pre-wrap; overflow-wrap: anywhere; user-select: text;
+}
+.fuente-imagen { display: block; max-width: 100%; max-height: 420px; border-radius: 8px; margin-top: 8px; object-fit: contain; }
+.fuente-documento { max-height: min(65vh, 640px); overflow: auto; scrollbar-width: thin; }
+.fuente-pagina-word {
+    padding: clamp(12px, 3cqw, 24px); border-radius: 8px;
+    background: #fffdfb; color: #2c2329; font: 14px/1.5 var(--sites-shell-font, system-ui);
+    overflow-wrap: anywhere; user-select: text;
+}
+.fuente-pagina-word p { margin: 0 0 8px; white-space: pre-wrap; }
+.fuente-pagina-word img { display: block; max-width: 100%; height: auto; margin: 7px 0; }
+.fuente-documento table { border-collapse: collapse; font-size: 13px; }
+.fuente-documento :is(td,th) { border: 1px solid var(--cereza-linea-fuerte); padding: 4px 7px; vertical-align: top; }
+.fuente-documento th { background: var(--cereza-relieve); font-weight: 650; color: var(--cereza-texto); }
+.fuente-navegar { display: flex; gap: 7px; align-items: center; flex-wrap: wrap; margin: 0 0 8px; font-size: 12px; }
+.fuente-navegar select { width: auto; max-width: 100%; }
+.fuente-pdf canvas { display: block; width: 100%; height: auto; background: white; }
+.fuente-pdf details { margin-top: 7px; }
+.fuente-pdf summary { cursor: pointer; padding: 6px 0; }
+.fuente-estado { margin: 0; font-size: 12px; font-weight: 650; color: var(--cereza-acento); }
+.fuente-edicion {
+    width: min(620px, calc(100% - 24px)); max-height: 90vh; padding: 16px;
+    color: var(--cereza-texto); background: var(--cereza-superficie);
+    border: 1px solid var(--cereza-linea-fuerte); border-radius: 12px;
+}
+.fuente-edicion::backdrop { background: #171117ad; }
+.fuente-edicion form, .fuente-edicion label { display: grid; gap: 6px; }
+.fuente-edicion form { gap: 10px; }
+.fuente-edicion h3, .fuente-error-edicion { margin: 0; }
+.fuente-edicion .fuente-borrar-imagen { display: flex; align-items: center; }
+.fuente-edicion textarea { resize: vertical; }
+.fuente-edicion .fuente-acciones { justify-content: end; }
+@container (max-width: 660px) {
+    .fuente-paneles { grid-template-columns: minmax(0, 1fr); gap: 8px; }
+    .fuente-panel { padding: 9px; }
+    .fuente-lista { max-height: 170px; }
+    .fuente-visor .fuente-texto { max-height: 52svh; overflow: auto; scrollbar-width: thin; }
+}
