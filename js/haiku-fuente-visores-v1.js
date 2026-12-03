@@ -34,6 +34,115 @@ function xml(texto) {
     return arbol;
 }
 
+const hijoWord = (elemento, nombre) => [...(elemento?.children || [])].find(hijo =>
+    hijo.namespaceURI === wordNS && hijo.localName === nombre);
+const atributoWord = (elemento, nombre = "val") => elemento?.getAttributeNS(wordNS, nombre) ?? null;
+const normalizarTitulo = texto => texto.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
+function formatoWord(props, tag) {
+    const marca = hijoWord(props, tag);
+    return marca && !["0","false","off","none"].includes(atributoWord(marca));
+}
+
+function esquemaWord(estilosXml) {
+    const estilos = new Map();
+    if (estilosXml) {
+        for (const estilo of xml(estilosXml).getElementsByTagNameNS(wordNS, "style")) {
+            if (atributoWord(estilo, "type") === "paragraph") estilos.set(atributoWord(estilo, "styleId"), estilo);
+        }
+    }
+
+    function nivel(props) {
+        const valor = atributoWord(hijoWord(props, "outlineLvl"));
+        return /^[0-9]$/.test(valor ?? "") ? Number(valor) + 1 : null;
+    }
+
+    return parrafo => {
+        const props = hijoWord(parrafo, "pPr");
+        const directo = nivel(props);
+        if (directo != null) return directo;
+        let id = atributoWord(hijoWord(props, "pStyle"));
+        const vistos = new Set();
+        while (id && !vistos.has(id)) {
+            vistos.add(id);
+            const estilo = estilos.get(id);
+            const heredado = nivel(hijoWord(estilo, "pPr"));
+            if (heredado != null) return heredado;
+            const nombre = atributoWord(hijoWord(estilo, "name")) ?? "";
+            for (const candidato of [id, nombre]) {
+                const clave = normalizarTitulo(candidato.trim());
+                const encabezado = clave.match(/^(?:heading|titulo|encabezado)\s*([1-9])$/);
+                if (encabezado) return Number(encabezado[1]);
+                if (clave === "title" || clave === "titulo") return 1;
+            }
+            id = atributoWord(hijoWord(estilo, "basedOn"));
+        }
+        return null;
+    };
+}
+
+function inferirNivel(parrafo, texto) {
+    if (texto.length > 140) return null;
+    if (/^paso\s+\d+\b/i.test(texto)) return 1;
+    const palabras = texto.match(/\p{L}{2,}/gu) || [];
+    if (palabras.length < 2 || !/\p{Lu}/u.test(texto)) return null;
+    const tramos = [...parrafo.getElementsByTagNameNS(wordNS, "r")].filter(r =>
+        [...r.getElementsByTagNameNS(wordNS, "t")].some(t => t.textContent.trim()));
+    if (!tramos.length || !tramos.every(r => {
+        const formato = hijoWord(r, "rPr");
+        return formatoWord(formato, "b") || formatoWord(formato, "u");
+    })) return null;
+    const negritaSubrayada = tramos.every(r => {
+        const formato = hijoWord(r, "rPr");
+        return formatoWord(formato, "b") && formatoWord(formato, "u");
+    });
+    if (negritaSubrayada) return 1;
+    return texto === texto.toLocaleUpperCase("es") ? 2 : null;
+}
+
+function agregarIndiceWord(host, titulos) {
+    const indice = nodo("details", null, "fuente-indice-word");
+    indice.open = host.parentElement.clientWidth >= 700;
+    indice.append(nodo("summary", "Índice de títulos"));
+    const buscar = nodo("input", null, "fuente-buscar");
+    buscar.type = "search";
+    buscar.placeholder = "Buscar título…";
+    buscar.setAttribute("aria-label", "Buscar título");
+    const lista = nodo("nav", null, "fuente-titulos-word");
+    lista.setAttribute("aria-label", "Títulos del documento");
+    indice.append(buscar, lista);
+    const repeticiones = new Map();
+    let actual;
+
+    const filas = titulos.map(({elemento, texto, nivel}) => {
+        const clave = normalizarTitulo(texto);
+        const n = (repeticiones.get(clave) ?? 0) + 1;
+        repeticiones.set(clave, n);
+        const control = boton(n > 1 ? `${texto} (${n})` : texto, () => {
+            actual?.removeAttribute("aria-current");
+            actual = control;
+            actual.setAttribute("aria-current", "location");
+            if (host.parentElement.clientWidth < 700) indice.open = false;
+            host.scrollTop += elemento.getBoundingClientRect().top - host.getBoundingClientRect().top - 8;
+            elemento.focus({preventScroll:true});
+        });
+        control.style.setProperty("--fuente-nivel", Math.min(nivel - 1, 3));
+        return {clave, control};
+    });
+
+    function filtrar() {
+        const consulta = normalizarTitulo(buscar.value.trim());
+        const resultados = filas.filter(fila => fila.clave.includes(consulta));
+        lista.replaceChildren(...resultados.map(fila => fila.control));
+        if (!resultados.length) lista.append(nodo("p", "Sin títulos para esa búsqueda.", "fuente-vacia"));
+    }
+    buscar.addEventListener("input", filtrar);
+    buscar.addEventListener("keydown", evento => {
+        if (evento.key === "Enter") lista.querySelector("button")?.click();
+    });
+    filtrar();
+    host.before(indice);
+}
+
 async function verWord(archivo, host, recursos) {
     const JSZip = await cargarZip();
     const paquete = await JSZip.loadAsync(await archivo.arrayBuffer());
@@ -41,6 +150,8 @@ async function verWord(archivo, host, recursos) {
     if (!documento) throw new Error("El archivo no contiene un documento Word.");
     const cuerpo = xml(await documento.async("string")).getElementsByTagNameNS(wordNS, "body")[0];
     if (!cuerpo) throw new Error("El documento Word no tiene contenido.");
+    const leerNivel = esquemaWord(await paquete.file("word/styles.xml")?.async("string"));
+    const parrafos = [];
     const rel = await paquete.file("word/_rels/document.xml.rels")?.async("string");
     const imagenes = new Map();
     if (rel) for (const ref of xml(rel).getElementsByTagNameNS("*", "Relationship")) {
@@ -80,24 +191,41 @@ async function verWord(archivo, host, recursos) {
         let elemento;
         if (tags[nombre]) elemento = nodo(tags[nombre]);
         if (nombre === "r") {
-            const props = [...origen.children].find(hijo => hijo.localName === "rPr");
-            const marca = (tag) => [...(props?.children || [])].some(hijo =>
-                hijo.localName === tag && !["0","false","off"].includes(hijo.getAttributeNS(wordNS, "val")));
-            if (marca("b") || marca("i") || marca("u")) {
+            const props = hijoWord(origen, "rPr");
+            const negrita = formatoWord(props, "b"), cursiva = formatoWord(props, "i"), subrayado = formatoWord(props, "u");
+            if (negrita || cursiva || subrayado) {
                 elemento = nodo("span");
-                if (marca("b")) elemento.style.fontWeight = "700";
-                if (marca("i")) elemento.style.fontStyle = "italic";
-                if (marca("u")) elemento.style.textDecoration = "underline";
+                if (negrita) elemento.style.fontWeight = "700";
+                if (cursiva) elemento.style.fontStyle = "italic";
+                if (subrayado) elemento.style.textDecoration = "underline";
             }
         }
         const contenido = elemento || destino;
         for (const hijo of origen.children) await representar(hijo, contenido);
         if (elemento) destino.append(elemento);
+        if (nombre === "p") {
+            const texto = elemento.textContent.replace(/\s+/g, " ").trim();
+            if (texto) parrafos.push({origen, elemento, texto, nivel:leerNivel(origen)});
+        }
     }
 
     const hoja = nodo("div", null, "fuente-pagina-word");
     await representar(cuerpo, hoja);
-    if (recursos.activo) host.append(hoja);
+    if (!recursos.activo) return;
+    let titulos = parrafos.filter(p => p.nivel != null && p.nivel <= 9);
+    if (!titulos.length) {
+        titulos = parrafos.filter(p => p.nivel == null && !p.elemento.closest("td"))
+            .map(p => ({...p,nivel:inferirNivel(p.origen, p.texto)}))
+            .filter(p => p.nivel != null);
+    }
+    for (const {elemento, nivel} of titulos) {
+        elemento.classList.add("fuente-titulo-word");
+        elemento.setAttribute("role", "heading");
+        elemento.setAttribute("aria-level", String(nivel + 3));
+        elemento.tabIndex = -1;
+    }
+    host.append(hoja);
+    if (titulos.length) agregarIndiceWord(host, titulos);
 }
 
 async function verExcel(archivo, host, recursos) {
