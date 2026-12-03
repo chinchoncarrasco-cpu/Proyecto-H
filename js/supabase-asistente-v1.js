@@ -19,6 +19,12 @@
     const ACEPTAR_IMAGENES = "image/png,image/jpeg,image/webp";
     const ACEPTAR_INFORMES = "application/pdf,.pdf," + MIME_XLSX + ",.xlsx";
 
+    const GRUPOS_GUIA = new Map([
+        ["ingresos-manager", "manager"],
+        ["proceso-reservas", "reservas"],
+        ["recibir-pago", "pagos"]
+    ]);
+
     const adjuntos = [];
     let selectorInformes = false;
     let modoInformes = false;
@@ -71,8 +77,14 @@
                         <button type="button" data-haiku-accion-rapida="preparar-reserva">Preparar reserva</button>
                         <button type="button" data-haiku-accion-rapida="consultar-documento">Cloudbeds · Tarifas</button>
                         <button type="button" data-haiku-accion-rapida="informes-cloudbeds">Informes Cloudbeds</button>
-                        <button type="button" data-haiku-accion-rapida="ingresos-manager">Ingresos Manager</button>
-                        <button type="button" data-haiku-accion-rapida="proceso-reservas">Proceso de reservas</button>
+                        <div class="haiku-asistente-rama-guia">
+                            <button type="button" id="haiku-asistente-guia" aria-expanded="false" aria-controls="haiku-asistente-guias">Guía</button>
+                            <div id="haiku-asistente-guias" class="haiku-asistente-guias" hidden>
+                                <button type="button" data-haiku-accion-rapida="ingresos-manager">Ingresos Manager</button>
+                                <button type="button" data-haiku-accion-rapida="proceso-reservas">Generar reserva</button>
+                                <button type="button" data-haiku-accion-rapida="recibir-pago">Recibir pago</button>
+                            </div>
+                        </div>
                         <button type="button" data-haiku-accion-rapida="tareas-hoy">Tareas de hoy</button>
                         <button type="button" data-haiku-accion-rapida="actualizacion">Información de actualización</button>
                         <button type="button" data-haiku-accion-rapida="libro">Comparar Libro mes actual con Proyecto H</button>
@@ -122,6 +134,8 @@
     const adjuntosWrap = root.querySelector("#haiku-asistente-adjuntos");
     const enviar = root.querySelector("#haiku-asistente-enviar");
     const rapidas = root.querySelector("#haiku-asistente-rapidas");
+    const botonGuia = root.querySelector("#haiku-asistente-guia");
+    const opcionesGuia = root.querySelector("#haiku-asistente-guias");
     const botonesRapidos = [...root.querySelectorAll("[data-haiku-accion-rapida]")];
     let focoAnterior = null;
 
@@ -279,7 +293,7 @@
         adjuntar.disabled = ocupado;
         campo.disabled = ocupado;
         botonesRapidos.forEach(botonRapido => {
-            botonRapido.disabled = ocupado && !['ingresos-manager','proceso-reservas'].includes(botonRapido.dataset.haikuAccionRapida);
+            botonRapido.disabled = ocupado && !GRUPOS_GUIA.has(botonRapido.dataset.haikuAccionRapida);
         });
         const informes = usarInformes(campo.value);
         enviar.textContent = procesando ? "Analizando…" : informes ? "Comparar" : "Enviar";
@@ -404,8 +418,9 @@
     }
 
     function ejecutarAccionRapida(accion) {
-        if (accion === 'ingresos-manager' || accion === 'proceso-reservas') {
-            mostrarGuia(accion === 'ingresos-manager' ? 'manager' : 'reservas');
+        const grupoGuia = GRUPOS_GUIA.get(accion);
+        if (grupoGuia) {
+            mostrarGuia(grupoGuia);
             return;
         }
         if (estaOcupado()) return;
@@ -1865,6 +1880,11 @@
             evento.preventDefault();
             cerrarPanel();
         }
+    });
+    botonGuia.addEventListener("click", () => {
+        const abrir = opcionesGuia.hidden;
+        opcionesGuia.hidden = !abrir;
+        botonGuia.setAttribute("aria-expanded", String(abrir));
     });
     botonesRapidos.forEach(botonRapido => {
         botonRapido.addEventListener("click", () => ejecutarAccionRapida(botonRapido.dataset.haikuAccionRapida));

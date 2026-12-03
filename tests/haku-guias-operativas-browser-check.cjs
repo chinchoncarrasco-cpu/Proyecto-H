@@ -78,7 +78,22 @@ const server=http.createServer((req,res)=>{
         await page.goto(`http://127.0.0.1:${server.address().port}/`);
         await page.locator('#haiku-asistente-boton').click();
         const input=page.locator('#haiku-asistente-texto'),rapidas=page.locator('#haiku-asistente-rapidas');
-        const accion=async id=>{if(!await rapidas.evaluate(e=>e.open))await rapidas.locator('summary').click();await rapidas.locator(`[data-haiku-accion-rapida="${id}"]`).click();};
+        const ramaGuia=rapidas.getByRole('button',{name:'Guía',exact:true});
+        const submenu=rapidas.locator('#haiku-asistente-guias');
+        const accion=async id=>{
+            if(!await rapidas.evaluate(e=>e.open))await rapidas.locator('summary').click();
+            const boton=rapidas.locator(`[data-haiku-accion-rapida="${id}"]`);
+            if(await boton.locator('xpath=..').getAttribute('id')==='haiku-asistente-guias'&&!await submenu.isVisible()){
+                await ramaGuia.click();
+            }
+            await boton.click();
+        };
+        await rapidas.locator('summary').click();
+        assert.equal(await ramaGuia.getAttribute('aria-expanded'),'false');
+        assert.equal(await submenu.isVisible(),false);
+        await ramaGuia.click();
+        assert.equal(await ramaGuia.getAttribute('aria-expanded'),'true');
+        assert.deepEqual(await submenu.getByRole('button').allTextContents(),['Ingresos Manager','Generar reserva','Recibir pago']);
         await input.fill('Mi consulta de reserva pendiente');
         await page.locator('#haiku-asistente-archivos').setInputFiles({name:'captura-sintetica.png',mimeType:'image/png',buffer:Buffer.from([137,80,78,71,13,10,26,10])});
         await accion('ingresos-manager');
@@ -274,11 +289,31 @@ const server=http.createServer((req,res)=>{
         await page.waitForFunction(()=>__pending.length===1);
         await accion('proceso-reservas');
         const reservas=page.locator('.haku-guia-operativa[data-haku-guia-grupo="reservas"]');
+        await reservas.getByRole('button',{name:'Crear reserva en Proyecto H',exact:true}).click();
+        assert.match(await reservas.innerText(),/Preparar la reserva en Haku/);
+        await reservas.getByRole('button',{name:'← Opciones',exact:true}).click();
         await reservas.getByRole('button',{name:/^Procesar una reserva completa/}).click();
         for(let i=0;i<3;i++)await reservas.getByRole('button',{name:'Siguiente',exact:true}).click();
         assert.equal(await reservas.locator('.haku-guia__medios button').count(),6);
         await reservas.getByRole('button',{name:'WebPay',exact:true}).click();
         assert.match(await reservas.innerText(),/Comprobar el aviso WebPay/);
+        await page.evaluate(()=>{
+            document.documentElement.dataset.hakuMobileAssistant='1';
+            document.documentElement.classList.add('haku-mobile-assistant-ready');
+        });
+        await accion('recibir-pago');
+        const pagos=page.locator('.haku-guia-operativa[data-haku-guia-grupo="pagos"]');
+        await pagos.getByRole('button',{name:'Registrar pago en Proyecto H',exact:true}).click();
+        await pagos.getByRole('button',{name:'Siguiente',exact:true}).click();
+        assert.match(await pagos.innerText(),/ingresa este pago/);
+        await pagos.getByRole('button',{name:'← Opciones',exact:true}).click();
+        await pagos.getByRole('button',{name:'Registrar pago en Cloudbeds',exact:true}).click();
+        await pagos.getByRole('button',{name:'Ampliar captura: Añadir pago',exact:true}).waitFor();
+        assert.equal(await pagos.evaluate(el=>el.scrollWidth<=el.clientWidth+1),true);
+        await page.evaluate(()=>{
+            delete document.documentElement.dataset.hakuMobileAssistant;
+            document.documentElement.classList.remove('haku-mobile-assistant-ready');
+        });
         assert.equal(await page.evaluate(()=>__pending.length),1,'la consulta no se cancela');
         assert.equal(await page.evaluate(()=>__calls.length),1,'guías sin invocar otro análisis');
         await page.evaluate(()=>__pending.shift()({data:null,error:{message:'Consulta de prueba completada'}}));
