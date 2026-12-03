@@ -69,6 +69,7 @@ async function htmlPanel(){
     assert.equal(await ingreso.evaluate(e=>getComputedStyle(e).backgroundColor),colors[0]);
     assert.doesNotMatch(await ingreso.evaluate(e=>getComputedStyle(e,'::after').content),/Salió/);
     assert.equal(await checkout.evaluate(e=>getComputedStyle(e,'::after').content),'"✓ Salió"');
+    if(width===390)assert.equal(Math.round((await row.locator('.sites-resumen-flujo').boundingBox()).height),34,'La salida conserva la altura de la franja móvil');
     assert.equal(await page.locator('.sites-resumen-cabana[data-cabana="3"] .sites-resumen-estado-badge').innerText(),'Ya salió');
     const fallos=await page.evaluate(contraste);
     assert.deepEqual(fallos.filter(f=>/sites-resumen-dia|sites-resumen-estado-badge/.test(f.element)),[],`${width} ${tema}: contraste`);
