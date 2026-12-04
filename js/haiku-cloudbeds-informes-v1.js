@@ -777,7 +777,7 @@
         if (!comprobantes.length) return null;
         const total = comprobantes.every(p => Number.isSafeInteger(p.monto) && p.monto > 0)
             ? comprobantes.reduce((n,p)=>n+p.monto,0) : null;
-        return {comprobantes,total,coincidePagado:cerca(total,fila.pagado)};
+        return {comprobantes,total,coincidePagado:cerca(total,fila.pagado),reservaLibro:raw,tramos:lista(raw.tramos_mensuales)};
     }
 
     function financieroLibro(reserva) {
@@ -866,7 +866,8 @@
 
     function comparar(filas, { proyecto, libro }) {
         const hojas = libro?.hojas || [];
-        const reservasLibro = hojas.flatMap(h => lista(h.reservas)).map(filaLibro);
+        const originalesLibro = hojas.flatMap(h => lista(h.reservas));
+        const reservasLibro = (root.HAIKU_LIBRO_SEMANTICA?.consolidarEstadiasMensuales?.(originalesLibro) || originalesLibro).map(filaLibro);
         const reservasProyecto = proyecto?.reservas || [];
         const compararFila = fila => {
             const p = elegirEstadia(fila, reservasProyecto, true);
@@ -959,7 +960,7 @@
             const destino = general ? null : p.fila && { reservaId: p.fila.reservaId,
                 estadiaId: p.fila.estadiaId, cabana: p.fila.cabana, fecha: p.fila.entrada };
             return { ...fila, titular: fila.titular || (p.evidencia === "id" ? p.fila.titular : null),
-                proyecto: ph, libro: li, destino, comprobantesLibro: libro?.finanzas ? comprobantesReservaLibro(fila,l.fila) : null,
+                proyecto: ph, libro: li, destino, continuidadLibroPendiente:Boolean(l.fila?.reservaLibro.continuidad_mensual_por_revisar), comprobantesLibro: libro?.finanzas ? comprobantesReservaLibro(fila,l.fila) : null,
                 propuestaReserva: propuesta, pagoIncorporable: pagoIncorporable(fila, p.fila, l.fila, destino, ph, li, alojamiento) };
         };
         return filas.map(compararFila);

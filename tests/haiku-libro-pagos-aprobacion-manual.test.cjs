@@ -840,3 +840,16 @@ test('sin capacidad, otra categoría o duplicado del día no habilitan excepció
   medio_pago:'transferencia',fecha_pago:FECHA+'T00:00:00Z',tipo_movimiento:'pago',estado:'confirmado'});
  assert.equal(itemPago(await duplicado.preparar())?.manualPago,null);
 });
+
+test('el puente de informes abre sólo pagos del Libro y no escribe al abrir',async()=>{
+    const h=entorno({conServicios:false});
+    const out=new El('div'),context={structuredClone,HAIKU_LIBRO_SEMANTICA:S,HAIKU_LIBRO_PAGOS_DESTINOS_V1:D,
+        haikuSupabase:h.db,HAIKU_LIBRO_RESERVA_V1:{estado:()=>({generacion:1})},haikuTienePermiso:()=>true,
+        document:{createElement:t=>new El(t),querySelector:()=>null},addEventListener(){},
+        Option:function(t,v){const e=new El('option');e.textContent=t;e.value=v;return e;}};
+    vm.runInNewContext(fs.readFileSync(require.resolve('../js/haiku-libro-consultas-v1.js'),'utf8'),context);
+    const result=await context.HAIKU_LIBRO_CONSULTAS.abrirPagosEstructurados(out,{reservas:[h.r],generacion:1});
+    assert.equal(result.q.solo_pagos,true);
+    assert.equal(out.querySelectorAll('button').some(b=>b.textContent==='Preparar incorporación'),true);
+    assert.equal(h.llamadas.some(x=>/^haiku_(registrar|incorporar|libro_registrar)/.test(x.nombre||'')),false);
+});

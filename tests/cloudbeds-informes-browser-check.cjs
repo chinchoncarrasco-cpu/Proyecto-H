@@ -286,6 +286,8 @@ async function prepararLote(page, tema, total = 3, soloUltima = false) {
             await confirmarSeleccion.click();
             await informe.getByText("1 cambio aplicado en Proyecto H.",{exact:true}).waitFor();
             assert.deepEqual(await page.evaluate(()=>escriturasLote[0].args.p_reservas.map(r=>r.cloudbeds_id)),["9000000000001"],"sólo se incorpora la reserva marcada y preparada");
+            assert.match(await lote.innerText(),/Aplicado · Titular uno/);
+            assert.doesNotMatch(await lote.innerText(),/Requiere revisión/,'el recibo final no conserva la lista anterior como si todos se hubieran aplicado');
             assert.equal(await incorporarSeleccion.isDisabled(),true);
 
             await prepararLote(page, tema);
@@ -395,7 +397,9 @@ async function prepararLote(page, tema, total = 3, soloUltima = false) {
                 const p={monto:10000,fecha:"2026-12-03",medio:null,concepto:"Late Check-out",origen:{hoja:"Dic26",celda:"G74:J74"},pendientes:["Medio sin especificar"]};
                 const fila={tipo:"reserva",resumenReservas:true,titular:"Ignacio",cabana:10,cabanas:[10],id:"prueba-libro",entrada:"2026-12-02",salida:"2026-12-03",estado:"checked_out",origenes:[],
                     proyecto:{estado:"dato_distinto",diferencias:[{campo:"pagado",cloudbeds:"CLP $159.726",fuente:"CLP $149.726"}]},libro:{estado:"coincide",detalle:"Titular y fechas"},
-                    comprobantesLibro:{comprobantes:[p],total:10000,coincidePagado:false}};
+                    comprobantesLibro:{comprobantes:[p],total:10000,coincidePagado:false,reservaLibro:{id:"libro-ignacio",titular:"Ignacio",fecha_checkin:"2026-12-02",fecha_checkout:"2026-12-03"}}};
+                window.revisionesLibro=[];
+                window.HAIKU_LIBRO_CONSULTAS.abrirPagosEstructurados=async(out,opciones)=>{window.revisionesLibro.push(opciones);out.textContent="Revisión vigente de pagos del Libro";};
                 await HAIKU_ASISTENTE_CLOUDBEDS_INFORMES_V1.montar(document.querySelector("#informe"),{filas:[fila],documentos:[],errores:[],hojas:[],proyectoDisponible:true});
             });
             assert.equal(await informe.getByText("Comprobantes localizados en el Libro · Revisar detalle",{exact:true}).isVisible(),true);
@@ -405,6 +409,11 @@ async function prepararLote(page, tema, total = 3, soloUltima = false) {
             assert.equal(await informe.getByText("Medio sin especificar",{exact:true}).first().isVisible(),true);
             assert.equal(await tarjetaLibro.evaluate(e=>e.open),true);
             assert.match(await tarjetaLibro.innerText(),/Late Check-out[\s\S]*Dic26/);
+            await informe.getByRole("button",{name:"Revisar pagos del Libro",exact:true}).click();
+            assert.equal(await page.getByText("Revisión vigente de pagos del Libro",{exact:true}).isVisible(),true);
+            assert.equal(await page.evaluate(()=>revisionesLibro[0].reservas[0].id),"libro-ignacio");
+            await page.getByRole("button",{name:"Cerrar revisión del Libro",exact:true}).click();
+            assert.equal(await page.getByText("Revisión vigente de pagos del Libro",{exact:true}).count(),0);
             assert.deepEqual(errores, []);
             await page.close();
             console.log("Cloudbeds · navegación comprobada a "+width+" px en tema "+tema);

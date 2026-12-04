@@ -523,3 +523,28 @@ test("El informe de reservas consulta los comprobantes del Libro sin convertir e
     assert.equal(deduplicado.comprobantesLibro.total,90000,"no suma dos veces la misma celda");
     assert.equal(comparar([r],{libro:{finanzas:false,hojas:[lr]}})[0].comprobantesLibro,null,"respeta el acceso a datos financieros");
 });
+
+test("Une Dic26 con Ene27 y conserva el comprobante en el bloque del check-in", () => {
+    const v=[...filaReserva]; Object.assign(v,{0:"2026-12-31",3:"Cabaña 9",4:"Rodrigo Leiva Mendoza",5:360000,6:180000,8:180000,9:360000,12:"2027-01-02"});
+    const [r]=api.preparar([exportarReservas(v)]);
+    const pago={tipo_movimiento:"alojamiento",clasificacion_financiera:"pago_real",estado_pago:"registrado_en_libro",pago_recibido:true,moneda:"CLP",monto:180000,
+        fecha_bloque:"2026-12-31",fecha_comprobante:"2026-12-04",medio_pago:"transferencia",origen:{hoja:"Dic26",celda:"DS66:DV66"}};
+    const tramo={...libro.reservas[0],tipo_estadia:"alojamiento",titular:"Rodrigo Leiva Mendoza",cabana:9,noches:1,noches_texto:2,
+        texto_original:"Rodrigo Leiva Mendoza // 2 noches",cobertura_pagos:true};
+    const dic={...tramo,id:"dic-r",fecha_checkin:"2026-12-31",fecha_checkout:"2027-01-01",coordenadas_origen:{hoja:"Dic26",celda:"DS11"},pagos:[pago]};
+    const ene={...tramo,id:"ene-r",fecha_checkin:"2027-01-01",fecha_checkout:"2027-01-02",coordenadas_origen:{hoja:"Ene27",celda:"C11"},pagos:[]};
+    const h=x=>({hoja:x.coordenadas_origen.hoja,reservas:[x],fechas:[x.fecha_checkin],cobertura:{geometria:true,pagos:true}});
+    const resultado=comparar([r],{proyecto:{reservas:[]},libro:{hojas:[h(dic),h(ene)]}})[0];
+    assert.equal(resultado.libro.estado,"coincide");
+    assert.equal(resultado.continuidadLibroPendiente,false);
+    assert.equal(resultado.comprobantesLibro.reservaLibro.fecha_checkout,"2027-01-02");
+    assert.equal(resultado.comprobantesLibro.tramos.length,2);
+    assert.equal(resultado.comprobantesLibro.total,180000);
+    assert.equal(resultado.comprobantesLibro.comprobantes[0].fecha,"2026-12-04","no cambia la fecha real del comprobante por la del check-in");
+    assert.equal(resultado.comprobantesLibro.comprobantes[0].origen.hoja,"Dic26");
+    assert.equal(dic.fecha_checkout,"2027-01-01","no muta el tramo original del Libro");
+    const incompleta=comparar([r],{libro:{hojas:[h(dic)]}})[0];
+    assert.equal(incompleta.continuidadLibroPendiente,true);
+    const ajena=comparar([r],{libro:{hojas:[h(dic),h({...ene,titular:"Otro huésped"})]}})[0];
+    assert.equal(ajena.comprobantesLibro,null,"no une a otro titular para completar fechas");
+});

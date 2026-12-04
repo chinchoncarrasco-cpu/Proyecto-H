@@ -7901,6 +7901,18 @@
         result.comparacion = comparacion;
         return result;
     }
+    async function abrirPagosEstructurados(out, {reservas, generacion}) {
+        if (!Array.isArray(reservas) || !reservas.length) throw new Error('No hay comprobantes del Libro para revisar.');
+        const registros = structuredClone(reservas);
+        const normalizadas = registros.map(normalizarReservaComparacion);
+        const result = await revalidarEntradaEstructurada({
+            [ENTRADA_ESTRUCTURADA]:true, reservas:registros, generacion,
+            q:{desde:normalizadas.map(r=>r.fecha_checkin).filter(Boolean).sort()[0],
+                hasta:normalizadas.map(r=>r.fecha_checkout).filter(Boolean).sort().at(-1), solo_pagos:true}
+        });
+        renderizarComparacion(out, result);
+        return result;
+    }
     async function abrirComparacionEstructurada(out, {reservas, generacion}) {
         if (!Array.isArray(reservas) || !reservas.length) throw new Error('No hay registros actuales para preparar.');
         const registros = structuredClone(reservas);
@@ -8112,7 +8124,7 @@
     let ocupado = false;
     const apiConsultas = Object.freeze({ interpretar, consultar, compararSistema, respuesta, renderizarVersiones, crearPlanIncorporacion, prepararIncorporacion, serializarIncorporacion, confirmarIncorporacion });
     root.HAIKU_LIBRO_CONSULTAS = Object.freeze({...apiConsultas,procesando:()=>ocupado,crearMotorLectura,modeloPresentacionComparacion,revalidarCambiosDetectados,
-        abrirComparacionEstructurada, abrirPreparacionComparacion, abrirPagosRegistrados, compararAbonosAviso, prepararPagoInformeCloudbeds, reanudarComparacionHistorica,
+        abrirComparacionEstructurada, abrirPagosEstructurados, abrirPreparacionComparacion, abrirPagosRegistrados, compararAbonosAviso, prepararPagoInformeCloudbeds, reanudarComparacionHistorica,
         resolverAprobacionManualPago, catalogoManualPago, verificadorFuenteConsulta,
         separarObservacionesLibro,unirObservacionesLibro,actualizacionReservaLibro,serviciosRetiradosLibro,
         detallarCambioLibro,renderizarCambiosLibro,comprobarCambioServicioLibro,prepararCambioDatosEnLinea});
