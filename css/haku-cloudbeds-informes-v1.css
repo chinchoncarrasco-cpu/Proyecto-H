@@ -130,3 +130,24 @@
 @media (any-pointer: coarse) {
     .haku-cloudbeds-informes :is(button, select, summary) { min-height: 44px; }
 }
+
+/* Selection stays accessible while browsing long reservation comparisons. */
+.haku-cloudbeds-informes__controles--reservas {
+    position: sticky; top: 0; z-index: 2;
+    background: var(--informe-superficie);
+    box-shadow: 0 2px 0 var(--informe-borde);
+}
+.haku-cloudbeds-informes__fila > summary.haku-cloudbeds-informes__reserva-seleccion {
+    position: relative; padding-left: 48px;
+}
+.haku-cloudbeds-informes__casilla {
+    position: absolute; left: 12px; top: 8px;
+    width: 18px; height: 18px; margin: 0;
+    accent-color: var(--informe-diferencia); cursor: pointer;
+}
+.haku-cloudbeds-informes__casilla:disabled { cursor: default; opacity: .5; }
+.haku-cloudbeds-informes__casilla:focus-visible { outline: 2px solid var(--informe-diferencia); outline-offset: 3px; }
+
+.haku-cloudbeds-informes .haku-cloudbeds-informes__fila > summary.haku-cloudbeds-informes__reserva-seleccion::before {
+    left: 34px;
+}
