@@ -14,6 +14,22 @@
         'rut_documento', 'correo', 'telefono', 'notas_importantes', 'pagos_pendientes', 'servicios'];
     const listas = new Set(['notas_importantes', 'pagos_pendientes', 'servicios']);
     const numeros = new Set(['cabana', 'noches', 'adultos', 'ninos', 'mascotas']);
+    const hoyChile = () => new Intl.DateTimeFormat('sv-SE',{timeZone:'America/Santiago',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
+    const fechaValida = f => typeof f === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(f) && Number.isFinite(Date.parse(f)) && new Date(f).toISOString().slice(0,10) === f;
+    const enVentana = (fecha, ventana) => fechaValida(fecha) && fecha >= ventana.desde && fecha <= ventana.hasta;
+    function ventanaActualizacion(referencia) {
+        if (!fechaValida(referencia)) throw new Error('Fecha de referencia no válida.');
+        const [year,month,day] = referencia.split('-').map(Number);
+        const ultimoDia = new Date(Date.UTC(year,month+2,0)).getUTCDate();
+        return {desde:new Date(Date.UTC(year,month-1,day-14)).toISOString().slice(0,10),
+            hasta:new Date(Date.UTC(year,month+1,Math.min(day,ultimoDia))).toISOString().slice(0,10)};
+    }
+    function reservaEnVentana(reserva, ventana) {
+        if (!reserva) return false;
+        const {fecha_checkin:entrada,fecha_checkout:salida} = reserva;
+        return enVentana(entrada,ventana) || enVentana(salida,ventana) ||
+            fechaValida(entrada) && fechaValida(salida) && entrada < ventana.desde && salida > ventana.hasta;
+    }
     function canon(campo, valor, tipoDocumento) {
         if (campo === 'servicios') return valor.map(s => JSON.stringify([
             texto(s.concepto), s.pendiente ?? null, s.cortesia ?? null, s.fecha_servicio ?? s.fecha ?? null,
@@ -66,7 +82,6 @@
     }
     function validarSegmento(r) {
         const avisos = [];
-        const fechaValida = f => typeof f === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(f) && Number.isFinite(Date.parse(f)) && new Date(f).toISOString().slice(0,10) === f;
         const agregar = codigo => avisos.push({codigo, fecha_checkin:r.fecha_checkin ?? null, fecha_checkout:r.fecha_checkout ?? null,
             noches:r.noches ?? null, origen:copia(r.coordenadas_origen || {hoja:r.hoja ?? null,celda:r.id ?? null})});
         if (!fechaValida(r.fecha_checkin) || !fechaValida(r.fecha_checkout)) agregar('fechas_no_validas');
@@ -226,7 +241,7 @@
     }
     // Entradas: arrays de hojas semánticas completas. null anterior = no hay línea base.
     // Sin fechas de ejecución: la función pura devuelve lo mismo para los mismos datos.
-    function comparar(anterior, actual) {
+    function comparar(anterior, actual, {ventana} = {}) {
         if (anterior == null) return salida('sin_linea_base');
         const out = salida('ok');
         if (!Array.isArray(anterior) || !Array.isArray(actual)) {
@@ -346,12 +361,28 @@
             confirmadas.push({tipo:'cancelacion_confirmada',anterior:x.anterior,evidencia:copia(candidatos[0])}); return false;
         });
         if (confirmadas.length) { out.cancelaciones_confirmadas=confirmadas; out.resumen.cancelaciones_confirmadas=confirmadas.length; }
+        if (ventana) {
+            const enRango = reserva => reservaEnVentana(reserva,ventana);
+            const ids = new Set([...prev,...next].filter(enRango).map(r=>r.id));
+            for (const k of ['nuevas','modificadas','ya_no_aparecen','cancelaciones_confirmadas'])
+                if (out[k]) out[k] = out[k].filter(x=>enRango(x.anterior)||enRango(x.actual));
+            out.ambiguas = out.ambiguas.filter(x=>x.anteriores.some(enRango)||x.actuales.some(enRango));
+            out.continuidades = out.continuidades.filter(x=>enVentana(x.evidencia.fecha_enlace,ventana));
+            out.advertencias = out.advertencias.filter(a=>{
+                if (a.fecha_ingreso) return enVentana(a.fecha_ingreso,ventana);
+                if (a.validacion?.length) return ids.has(a.segmento) || a.validacion.some(v=>v.fecha_checkin==null && v.fecha_checkout==null);
+                if (a.anterior || a.actual) return ids.has(a.anterior) || ids.has(a.actual);
+                const mes = mesHoja(a.hoja);
+                return !mes || mes >= ventana.desde.slice(0,7) && mes <= ventana.hasta.slice(0,7);
+            });
+        }
         const abonos = detectarAbonos(anterior, actual, next, out);
-        if (abonos.length) out.abonos = abonos;
+        const abonosVisibles = ventana ? abonos.filter(({pago})=>enVentana(pago.fecha_comprobante || pago.fecha_bloque,ventana)) : abonos;
+        if (abonosVisibles.length) out.abonos = abonosVisibles;
         return finalizar(out);
     }
     function planificarHojas(anterior, actual, fechaReferencia) {
-        if (!/^\d{4}-\d{2}-\d{2}$/.test(fechaReferencia) || !Number.isFinite(Date.parse(fechaReferencia)) || new Date(fechaReferencia).toISOString().slice(0,10) !== fechaReferencia) throw new Error('Fecha de referencia no válida.');
+        if (!fechaValida(fechaReferencia)) throw new Error('Fecha de referencia no válida.');
         const [year,month] = fechaReferencia.split('-').map(Number);
         const desde = new Date(Date.UTC(year,month-2,1)).toISOString().slice(0,7);
         if (![1,2].includes(anterior.version_huella) || ![1,2].includes(actual.version_huella) || !Array.isArray(anterior.nombres) || !Array.isArray(actual.nombres) ||
@@ -390,11 +421,13 @@
             hojas_historicas_omitidas:historicas.length, hojas_desconocidas_omitidas:nombres.filter(h => !mesHoja(h) && !seleccionadas.includes(h))};
     }
     async function compararUltimasVersiones({libro = root.HAIKU_LIBRO_RESERVA_V1, periodo, alDetectar,
-        fechaReferencia = new Intl.DateTimeFormat('sv-SE',{timeZone:'America/Santiago',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date())} = {}) {
+        fechaReferencia = hoyChile(), ventanaOperativa = false} = {}) {
         const generado_en = new Date().toISOString();
-        const error = motivo => ({...salida('no_comparable'), generado_en, advertencias: [{motivo}]});
-        if (!libro?.consultarHuellas || !libro?.consultarIndice) return error('El lector no expone índices y huellas de ambas versiones.');
+        let ventana;
+        const error = motivo => ({...salida('no_comparable'), generado_en, ventana, advertencias: [{motivo}]});
         try {
+            if (ventanaOperativa) ventana = ventanaActualizacion(fechaReferencia);
+            if (!libro?.consultarHuellas || !libro?.consultarIndice) return error('El lector no expone índices y huellas de ambas versiones.');
             if (libro.crearLectura) libro = await libro.crearLectura();
             await libro.listo();
             const generacion = libro.estado().generacion;
@@ -402,8 +435,9 @@
             const indiceActual = await libro.consultarIndice('actual'); comprobar();
             const indiceAnterior = await libro.consultarIndice('anterior'); comprobar();
             const libro_actual={generacion};
-            if (!indiceAnterior) return {...salida('sin_linea_base'), generado_en,libro_actual};
-            const alcance = seleccionarHojas(indiceAnterior,indiceActual,fechaReferencia,periodo);
+            if (!indiceAnterior) return {...salida('sin_linea_base'), generado_en,libro_actual,ventana};
+            const meses = ventana ? {desde:ventana.desde.slice(0,7),hasta:ventana.hasta.slice(0,7)} : periodo;
+            const alcance = seleccionarHojas(indiceAnterior,indiceActual,fechaReferencia,meses);
             const huellas = async (indice, version) => {
                 const nombres = alcance.seleccionadas.filter(h => indice.nombres.includes(h));
                 const resultado = nombres.length ? await libro.consultarHuellas(version,nombres) : {version_huella:1,nombres:[],huellas:{}};
@@ -415,7 +449,7 @@
             const diagnostico = {...planificarHojas(previo,siguiente,fechaReferencia),...alcance};
             diagnostico.hojas_totales = alcance.hojas_totales_libro;
             diagnostico.hojas_cambiadas = [...diagnostico.hojas_cambiadas_operacionales,...diagnostico.hojas_especiales_modificadas];
-            if (diagnostico.hojas_cambiadas.length) alDetectar?.(generacion);
+            if (diagnostico.hojas_cambiadas.length && !ventana) alDetectar?.(generacion);
             const seleccionadas = diagnostico.hojas_cambiadas_operacionales;
             const leer = async (indice, version, seleccion=seleccionadas) => {
                 if (!Array.isArray(indice?.nombres) || !indice.nombres.length) throw new Error('Índice de hojas no disponible.');
@@ -441,7 +475,8 @@
             const anterior = await leer(indiceAnterior, 'anterior');
             const actual = await leer(indiceActual, 'actual'); comprobar();
             const disponibles=[...new Set([...indiceAnterior.nombres,...indiceActual.nombres])];
-            const vecinas=semantica.hojasContiguasParaReservas([...anterior,...actual].flatMap(h=>h.reservas||[]),disponibles)
+            const tramos=[...anterior,...actual].flatMap(h=>h.reservas||[]);
+            const vecinas=semantica.hojasContiguasParaReservas(ventana ? tramos.filter(r=>reservaEnVentana(r,ventana)) : tramos,disponibles)
                 .filter(h=>!seleccionadas.includes(h));
             if (vecinas.length) {
                 const delLibroActual = await leer(indiceActual, 'actual', vecinas);
@@ -461,11 +496,12 @@
             const fuera = [...diagnostico.hojas_historicas_modificadas,...diagnostico.hojas_especiales_modificadas,...diagnostico.hojas_huella_no_disponible];
             // Un traslado desde/hacia una hoja excluida no es una alta/baja segura.
             if (fuera.length) anterior.push({hoja:'alcance_operacional',cobertura:{geometria:false},advertencias:fuera});
-            const resultado = comparar(anterior,actual);
+            const resultado = comparar(anterior,actual,{ventana});
             for (const hoja of diagnostico.hojas_historicas_modificadas) resultado.advertencias.push({hoja,tipo:'hoja_historica_modificada'});
             for (const hoja of diagnostico.hojas_especiales_modificadas) resultado.advertencias.push({hoja,tipo:'hoja_especial_modificada'});
             for (const hoja of diagnostico.hojas_huella_no_disponible) resultado.advertencias.push({hoja,tipo:'huella_no_disponible'});
-            return {...resultado, generado_en, diagnostico,libro_actual};
+            if (ventana && (resultado.estado !== 'sin_cambios' || resultado.advertencias.length)) alDetectar?.(generacion);
+            return {...resultado, generado_en, diagnostico,libro_actual,ventana};
         } catch (e) { return error(String(e.message || e)); }
     }
     // Un mismo detalle serializable para comparación mensual, accesos rápidos,
@@ -481,7 +517,7 @@
         return {campo:cambio.campo,antes:copia(antes),despues:copia(despues),agregados,retirados,
             tipo:lista&&!agregados.length&&retirados.length?'retirado':lista&&agregados.length&&!retirados.length?'agregado':'modificado'};
     }
-    const api = Object.freeze({comparar, compararUltimasVersiones, detallarCambio, validarSegmento, planificarHojas, seleccionarHojas, mesHoja, HOJAS_ESPECIALES_VIGILADAS, evidenciaCancelacion});
+    const api = Object.freeze({comparar, compararUltimasVersiones, detallarCambio, validarSegmento, planificarHojas, seleccionarHojas, mesHoja, HOJAS_ESPECIALES_VIGILADAS, evidenciaCancelacion, hoyChile, reservaEnVentana, ventanaActualizacion});
     root.HAIKU_LIBRO_DIFERENCIAS_V1 = api;
     if (typeof module !== 'undefined') module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);

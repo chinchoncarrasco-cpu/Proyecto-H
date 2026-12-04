@@ -107,6 +107,7 @@
         if (resumenReal) html += `<div class="haku-actualizacion-sites__mensaje">${escapar(resumenReal)}</div>`;
         html += '<section class="haku-actualizacion-sites__tarjeta"><header class="haku-actualizacion-sites__tarjeta-head"><div><span>LIBRO · ACTUALIZACIÓN</span><strong>Qué cambió en el Libro</strong></div><span class="haku-actualizacion-sites__chip">Sin guardar cambios</span></header>';
         const aviso = text => {html += `<p class="haku-libro-aviso">${escapar(text)}</p>`;};
+        if (r.ventana) aviso(`Período revisado del ${fecha(r.ventana.desde)} al ${fecha(r.ventana.hasta)}.`);
         if (r.estado === 'sin_linea_base') {
             aviso('Esta es la primera versión del Libro que reviso. Cuando llegue una nueva actualización, podré mostrarte qué cambió.');
             return html + '</section></article>';
@@ -441,31 +442,36 @@
         if(pendientes.revisionServicios?.reservas?.length)html+='<button type="button" class="haku-actualizacion-sites__boton" data-haku-revisar-servicios>Revisar servicios y notas</button>';
         return html+'</div></section>';
     }
-    function crearCache(comparar, generacion) {
-        let cache, pendiente, pendienteGeneracion, pendienteRevision, revision = 0;
+    function crearCache(comparar, generacion, diaActual = () => undefined) {
+        let cache, pendiente, pendienteGeneracion, pendienteRevision, pendienteDia, revision = 0;
         return {
             invalidar() { revision++; cache = undefined; },
             async obtener() {
-                const g = generacion(), rev = revision;
+                const g = generacion(), rev = revision, dia = diaActual();
                 if (pendiente) {
-                    if (pendienteGeneracion === g && pendienteRevision === rev) return pendiente;
+                    if (pendienteGeneracion === g && pendienteRevision === rev && pendienteDia === dia) return pendiente;
                     // Una generación nueva espera la anterior, pero nunca reutiliza su resultado.
                     try { await pendiente; } catch (_) {}
                     return this.obtener();
                 }
-                if (g != null && cache?.generacion === g) return cache.resultado;
-                pendienteGeneracion = g; pendienteRevision = rev;
-                pendiente = Promise.resolve().then(comparar).then(resultado => {
+                if (g != null && cache?.generacion === g && cache.dia === dia) return cache.resultado;
+                pendienteGeneracion = g; pendienteRevision = rev; pendienteDia = dia;
+                pendiente = Promise.resolve().then(()=>comparar(dia)).then(resultado => {
                     const origen = resultado.libro_actual?.generacion ?? g;
                     generacionesResultado.set(resultado, origen);
                     // El solicitante termina su lectura; una versión antigua nunca
                     // se reutiliza como vigente ni habilita las acciones de escritura.
-                    if (rev === revision && origen === generacion() && origen != null && ['ok','sin_cambios','sin_linea_base','parcial'].includes(resultado.estado)) cache = {generacion:origen,resultado};
+                    if (rev === revision && origen === generacion() && dia === diaActual() && origen != null && ['ok','sin_cambios','sin_linea_base','parcial'].includes(resultado.estado)) cache = {generacion:origen,dia,resultado};
                     return resultado;
                 });
                 try { return await pendiente; } finally { pendiente = undefined; }
             }
         };
+    }
+    function cambiosEnVentana(cambios, ventana) {
+        if (!ventana) return cambios;
+        const enRango = root.HAIKU_LIBRO_DIFERENCIAS_V1.reservaEnVentana;
+        return cambios.filter(x=>enRango(x.actual,ventana)||enRango(x.anterior,ventana));
     }
     function crearCachePendientes(dependencias = {}) {
         let cache, fuente, pendiente, revision = 0;
@@ -498,19 +504,22 @@
                     const cierres=await leerCierresCancelacion();
                     validar(g);
                     let registro=fusionarHistorialCambios(previo,resultado,origen);
-                    const cerrados=registro.cambios.filter(x=>cierres.has(firmaAvisoCancelacion(x)));
+                    const ventana=resultado.ventana;
+                    const cerrados=cambiosEnVentana(registro.cambios.filter(x=>cierres.has(firmaAvisoCancelacion(x))),ventana);
                     registro.cambios=sinAvisosCerrados(registro.cambios,cierres);
                     if(!soloAviso&&JSON.stringify(registro.cambios)!==JSON.stringify(lista(previo.cambios)))await guardar(registro);
                     validar(g);
                     // Las etapas del mismo aviso comparten las celdas ya cotejadas.
                     // Los resultados de Proyecto H se vuelven a comprobar tras cada guardado.
+                    const cambios=cambiosEnVentana(registro.cambios,ventana);
                     const version=dependencias.reutilizarFuente&&root.HAIKU_LIBRO_RESERVA_V1?.estado?.().version;
-                    const firma=version&&contexto?JSON.stringify(registro.cambios):null;
+                    const firma=version&&contexto?JSON.stringify([cambios,ventana]):null;
                     let vigentes;
                     if(firma&&fuente?.contexto===contexto&&fuente.generacion===g&&fuente.version===version&&fuente.firma===firma){
                         vigentes=structuredClone(fuente.vigentes);
                     }else{
-                        vigentes=contexto?await contexto.actualizarDesdeLibro(registro.cambios):registro.cambios;
+                        vigentes=contexto?await contexto.actualizarDesdeLibro(cambios,undefined,{ventana}):cambios;
+                        vigentes=cambiosEnVentana(vigentes,ventana);
                         validar(g);
                         if(firma&&rev===revision&&root.HAIKU_LIBRO_RESERVA_V1?.estado?.().version===version){
                             fuente={contexto,generacion:g,version,firma,vigentes:structuredClone(vigentes)};
@@ -540,7 +549,7 @@
                             ...cerrados.map(x=>({...x,motivo:'aviso_cancelacion_cerrado'}))];
                     }
                     const porId=new Map(lista(resultadoPendientes.items).map(x=>[x.id,x]));
-                    Object.defineProperty(resultadoPendientes,'registrosAviso',{configurable:true,value:[...vigentes,...reemplazos]
+                    Object.defineProperty(resultadoPendientes,'registrosAviso',{configurable:true,value:cambiosEnVentana([...vigentes,...reemplazos],ventana)
                         .filter(x=>!resueltos.has(x.id)).map(x=>porId.get(x.id)||x)});
                     resultadoPendientes.generacion=g;
                     if(resultadoPendientes.reservas?.length)Object.defineProperty(resultadoPendientes,'preparacion',{value:{
@@ -896,9 +905,9 @@
         const origen=generacionInforme(resultado);
         try{
             const cierres=await leerCierresCancelacion();
-            if(registroLeido.has(resultado))return sinAvisosCerrados(registroLeido.get(resultado),cierres);
+            if(registroLeido.has(resultado))return cambiosEnVentana(sinAvisosCerrados(registroLeido.get(resultado),cierres),resultado.ventana);
             const registro=await root.HAIKU_LIBRO_RESERVA_V1?.leerCambiosDetectados?.();
-            return sinAvisosCerrados(fusionarHistorialCambios(registro,resultado,origen).cambios,cierres);
+            return cambiosEnVentana(sinAvisosCerrados(fusionarHistorialCambios(registro,resultado,origen).cambios,cierres),resultado.ventana);
         }catch(_){return extraerCambiosDetectados(resultado,origen);}
     }
     async function obtenerResultadoAviso(opciones) {
@@ -921,7 +930,7 @@
             if(seleccion.size){
                 // El guardado comprueba las estadías elegidas. La lista conserva
                 // los ingresos pendientes de las demás estadías ya cotejadas.
-                const informe={generado_en:aviso.generado_en,libro_actual:{...aviso.libro_actual,generacion:generacionInforme(resultado)}};
+                const informe={generado_en:aviso.generado_en,ventana:aviso.ventana,libro_actual:{...aviso.libro_actual,generacion:generacionInforme(resultado)}};
                 for(const campo of ['nuevas','modificadas','cancelaciones_confirmadas','ya_no_aparecen'])
                     informe[campo]=aviso[campo].filter(x=>seleccion.has(claveReservaAviso(x.actual||x.anterior)));
                 alcancesIncorporacion.set(aviso,{informe,pendientesFuera:porRevisar.filter(x=>!seleccion.has(x.clave))});
@@ -944,19 +953,24 @@
         if (!campo || !enviar || !mensajes) return false;
         instalado = true;
         const generacion = () => root.HAIKU_LIBRO_RESERVA_V1?.estado().generacion;
+        const diaActual = () => root.HAIKU_LIBRO_DIFERENCIAS_V1?.hoyChile?.();
         const observadores = new Set(), observadoresCambios = new Set();
-        let generacionDetectada, generacionConCambios;
+        let generacionDetectada, generacionConCambios, diaDetectado;
         observarDeteccion = (informar, soloCambiosNuevos) => {
             const avisar = () => { try { informar(); } catch (_) { /* El aviso visual es independiente de la lectura. */ } };
             const grupo = soloCambiosNuevos ? observadoresCambios : observadores;
             const detectada = soloCambiosNuevos ? generacionConCambios : generacionDetectada;
             grupo.add(avisar);
-            if (detectada != null && detectada === generacion()) avisar();
+            if (detectada != null && detectada === generacion() && diaDetectado === diaActual()) avisar();
             return () => grupo.delete(avisar);
         };
-        const cache = crearCache(async()=> {
+        const cache = crearCache(async fechaReferencia=> {
             if (!root.HAIKU_LIBRO_DIFERENCIAS_V1) throw new Error('El comparador del Libro todavía no está disponible.');
-            const resultado=await root.HAIKU_LIBRO_DIFERENCIAS_V1.compararUltimasVersiones({alDetectar(g) {
+            if (diaDetectado !== fechaReferencia) {
+                diaDetectado = fechaReferencia;
+                generacionDetectada = generacionConCambios = undefined;
+            }
+            const resultado=await root.HAIKU_LIBRO_DIFERENCIAS_V1.compararUltimasVersiones({fechaReferencia,ventanaOperativa:true,alDetectar(g) {
                 if (g !== generacion() || g === generacionDetectada) return;
                 generacionDetectada = g;
                 for (const avisar of observadores) avisar();
@@ -977,7 +991,7 @@
                 }
             }catch(error){console.warn('HAIKU · No se pudo conservar el historial local de cambios:',error);}
             return resultado;
-        },generacion);
+        },generacion,diaActual);
         cacheCompartida = cache;
         const cachePendientes=cachePendientesCompartida=crearCachePendientes({consultarHistorialYFinanzas:false,reutilizarFuente:true});
         root.addEventListener('haiku:libro-cambio',()=>{
