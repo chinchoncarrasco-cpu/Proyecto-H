@@ -2,6 +2,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const vm = require('node:vm');
+require('../js/haiku-libro-diferencias-v1.js');
 const A = require('../js/supabase-asistente-libro-actualizacion-v1.js');
 const resultado = extra => ({estado:'ok',nuevas:[],modificadas:[],ya_no_aparecen:[],ambiguas:[],continuidades:[],advertencias:[],no_comparables:[],...extra});
 const reserva = {titular:'Persona Prueba',cabana:8,fecha_checkin:'2026-09-11',fecha_checkout:'2026-09-13',noches:2};
@@ -54,6 +55,12 @@ test('contenido del Libro se escapa; no inyecta HTML',()=>{
 test('cache reutiliza generación y vuelve a comparar al cambiarla',async()=>{
     let llamadas=0,g=1;const c=A.crearCache(async()=>{llamadas++;return resultado();},()=>g);
     await c.obtener();await c.obtener();assert.equal(llamadas,1);g++;await c.obtener();assert.equal(llamadas,2);
+});
+test('el informe vuelve a calcular el rango al cambiar el día aunque el Libro no haya cambiado',async()=>{
+    let dia='2026-12-04';const comparaciones=[];
+    const c=A.crearCache(async fecha=>{comparaciones.push(fecha);return resultado();},()=>1,()=>dia);
+    await c.obtener();await c.obtener();dia='2026-12-05';await c.obtener();
+    assert.deepEqual(comparaciones,['2026-12-04','2026-12-05']);
 });
 test('cache termina la consulta en vuelo, conserva su resultado y no lo reutiliza tras invalidar',async()=>{
     let llamadas=0,resolver;const c=A.crearCache(()=>{llamadas++;return new Promise(r=>resolver=r);},()=>1);
@@ -316,6 +323,23 @@ test('cache histórica no relee XLSX y Revalidar sólo repite la consulta focal'
     await cache.obtener(resultadoInforme,{revalidar:true});
     assert.deepEqual([lecturas,guardados,revalidaciones],[2,0,2]);
     g=8;await assert.rejects(cache.obtener(resultadoInforme),/Libro cambió/);
+});
+
+test('el informe revalida sólo pendientes del rango y mantiene los demás en el historial',async()=>{
+    const antigua={...reserva,titular:'Persona Anterior',fecha_checkin:'2026-11-05',fecha_checkout:'2026-11-06'};
+    const vigente={...reserva,titular:'Persona Vigente',fecha_checkin:'2026-12-10',fecha_checkout:'2026-12-11'};
+    const futura={...reserva,titular:'Persona Futura',fecha_checkin:'2027-02-05',fecha_checkout:'2027-02-06'};
+    let historial=A.fusionarHistorialCambios(null,{nuevas:[antigua,vigente,futura].map(actual=>({actual}))},2);
+    const ventana={desde:'2026-11-20',hasta:'2027-02-04'};
+    const cache=A.crearCachePendientes({generacion:()=>3,leer:async()=>historial,guardar:async x=>{historial=x;},
+        contexto:{actualizarDesdeLibro:async(cambios,_,opciones)=>{
+            assert.deepEqual(opciones.ventana,ventana);
+            assert.deepEqual(cambios.map(x=>x.actual.titular),[vigente.titular]);return cambios;
+        },enriquecer:async items=>items},
+        revalidarCambios:async cambios=>({items:[],resueltos:cambios.map(x=>x.id)})});
+    const pendientes=await cache.obtener(resultado({libro_actual:{generacion:3},ventana}));
+    assert.equal(pendientes.resueltos.length,1);
+    assert.deepEqual(historial.cambios.map(x=>x.actual.titular),[antigua.titular,futura.titular]);
 });
 
 test('un fallo focal conserva el historial y permite reintentar',async()=>{

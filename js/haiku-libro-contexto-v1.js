@@ -55,7 +55,7 @@
         }
         return cambios;
     }
-    async function actualizarDesdeLibro(registros,libro=root.HAIKU_LIBRO_RESERVA_V1,{periodo}={}){
+    async function actualizarDesdeLibro(registros,libro=root.HAIKU_LIBRO_RESERVA_V1,{periodo,ventana}={}){
         if(!registros.length)return [];
         const sinFuente=x=>({...x,fuente_vigente:{estado:'no_disponible',motivo:
             `No pude leer de forma completa la hoja ${hoja(x.actual||x.anterior)||'de esta reserva'}. Conserva el caso para revisión.`}});
@@ -98,10 +98,11 @@
                     (x.fecha_checkin===r.fecha_checkin||x.fecha_checkout===r.fecha_checkout)));
         });
         if(sinUbicacion){
+            const meses=ventana?{desde:ventana.desde.slice(0,7),hasta:ventana.hasta.slice(0,7)}:periodo;
             const otras=[...disponibles].filter(h=>{
-                if(!periodo)return /^(ene|feb|mar|abr|may|jun|jul|ago|sep|oct|nov|dic)\s*\d{2,4}$/i.test(h);
+                if(!meses)return /^(ene|feb|mar|abr|may|jun|jul|ago|sep|oct|nov|dic)\s*\d{2,4}$/i.test(h);
                 const mes=root.HAIKU_LIBRO_DIFERENCIAS_V1?.mesHoja(h);
-                return mes&&mes>=periodo.desde&&mes<=periodo.hasta;
+                return mes&&mes>=meses.desde&&mes<=meses.hasta;
             });
             await leerHojas(otras);
         }

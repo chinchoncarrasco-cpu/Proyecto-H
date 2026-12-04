@@ -13,6 +13,52 @@ const freeze = v => { if(v && typeof v === 'object') { Object.values(v).forEach(
 const abono = (extra = {}) => ({monto:40000, moneda:'CLP', medio_pago:'webpay', titular:'Ana Pérez', cabana:5,
     fecha_bloque:'2026-09-03', fecha_comprobante:'2026-09-02', tipo_movimiento:'alojamiento', concepto:'CAB 5',
     pago_recibido:true, estado_pago:'registrado_en_libro', codigo_autorizacion:'WEB123', origen:{hoja:'Sep26',celda:'B50:E50'}, ...extra});
+
+test('ventana móvil de 14 días y dos meses calendario, incluso al cambiar de año', () => {
+    assert.deepEqual(D.ventanaActualizacion('2026-12-04'), {desde:'2026-11-20',hasta:'2027-02-04'});
+    assert.deepEqual(D.ventanaActualizacion('2027-12-31'), {desde:'2027-12-17',hasta:'2028-02-29'});
+    assert.deepEqual(D.ventanaActualizacion('2026-12-31'), {desde:'2026-12-17',hasta:'2027-02-28'});
+});
+
+test('actualización acotada conserva los límites, los traslados y los abonos del período', () => {
+    const ventana = {desde:'2026-09-03',hasta:'2026-11-17'};
+    const antigua = row({id:'Sep26!A1',fecha_checkin:'2026-09-01',fecha_checkout:'2026-09-02'});
+    const traslado = {...antigua,fecha_checkin:'2026-09-04',fecha_checkout:'2026-09-05'};
+    const antiguaDistinta = {...antigua,id:'Sep26!A2',titular:'Beatriz Mora',rut_documento:null,correo:null,telefono:null,cabana:4};
+    const enLimite = {...antiguaDistinta,id:'Nov26!A5',titular:'Catalina Ruiz',cabana:3,tipo_estadia:'full_day',noches:0,
+        fecha_checkin:'2026-11-17',fecha_checkout:'2026-11-17'};
+    const lejana = {...enLimite,id:'Nov26!B5',titular:'Diego Ortiz',cabana:2,fecha_checkin:'2026-11-18',fecha_checkout:'2026-11-18'};
+    const pagoAntiguo = abono();
+    const pagoVigente = abono({fecha_comprobante:'2026-09-03',codigo_autorizacion:'WEB555',origen:{hoja:'Sep26',celda:'B55'}});
+    const r = D.comparar([sheet([antigua])], [sheet([traslado,antiguaDistinta,enLimite,lejana],{pagos:[pagoAntiguo,pagoVigente]})],{ventana});
+    assert.deepEqual(r.modificadas.map(x=>x.actual.id),[traslado.id]);
+    assert.deepEqual(r.nuevas.map(x=>x.actual.id),[enLimite.id]);
+    assert.equal(r.resumen.nuevas,1);
+    assert.deepEqual(r.abonos.map(x=>x.pago.codigo_autorizacion),['WEB555']);
+    assert.ok(D.reservaEnVentana({fecha_checkin:'2026-09-02',fecha_checkout:'2026-09-03'},ventana));
+    assert.ok(D.reservaEnVentana({fecha_checkin:'2026-08-30',fecha_checkout:'2026-12-01'},ventana));
+});
+
+test('el informe móvil sólo revisa las hojas del rango y omite un aviso por cambios fuera de los días exactos', async () => {
+    const nombres=['Oct26','Nov26','Dic26','Ene27','Feb27','Mar27','REAGENDAR'];
+    const rangos=[],lecturas=[];
+    const libro={listo:async()=>{},estado:()=>({generacion:1}),consultarIndice:async()=>({nombres}),
+        consultarHuellas:async(version,hojas)=>{
+            rangos.push(hojas);
+            return {version_huella:2,nombres:hojas,huellas:Object.fromEntries(hojas.map(h=>[h,{sha256:h==='Nov26'?version:h}]))};
+        },
+        consultarHoja:async(hoja,version)=>{
+            lecturas.push([hoja,version]);
+            const fuera=row({id:'Nov26!A1',hoja:'Nov26',fecha_checkin:'2026-11-05',fecha_checkout:'2026-11-06'});
+            return sheet(version==='actual'?[fuera]:[],{hoja,fechas:['2026-11-05','2026-11-06']});
+        }};
+    const r=await D.compararUltimasVersiones({libro,fechaReferencia:'2026-12-04',ventanaOperativa:true,
+        alDetectar:()=>assert.fail('Un cambio antiguo no debe anunciarse')});
+    assert.deepEqual(r.ventana,{desde:'2026-11-20',hasta:'2027-02-04'});
+    assert.deepEqual(rangos,[['Dic26','Ene27','Feb27','Nov26'],['Dic26','Ene27','Feb27','Nov26']]);
+    assert.deepEqual(lecturas,[['Nov26','anterior'],['Nov26','actual']]);
+    assert.equal(r.estado,'sin_cambios');
+});
 test('un abono recibido se muestra en la reserva nueva incluso si figuraba antes como anticipo', () => {
     const pago = abono(), reserva = row({pagos:[pago]});
     for (const pagos of [[], [pago]]) {
