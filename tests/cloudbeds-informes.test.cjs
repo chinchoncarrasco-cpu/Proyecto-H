@@ -549,7 +549,7 @@ test("Une Dic26 con Ene27 y conserva el comprobante en el bloque del check-in", 
     assert.equal(ajena.comprobantesLibro,null,"no une a otro titular para completar fechas");
 });
 
-test("Usa el importe exacto del Libro ante diferencias de hasta 6 pesos en reservas pagadas", () => {
+test("Usa el importe exacto del Libro con un peso de diferencia por noche", () => {
     const pago={tipo_movimiento:"alojamiento",clasificacion_financiera:"pago_real",estado_pago:"registrado_en_libro",pago_recibido:true,moneda:"CLP",monto:180000,
         fecha_comprobante:entrada,medio_pago:"transferencia",origen:{hoja:"Nov26",celda:"AB31"}};
     const lr={...libro,reservas:[{...libro.reservas[0],cobertura_pagos:true,pagos:[pago]}]};
@@ -560,12 +560,12 @@ test("Usa el importe exacto del Libro ante diferencias de hasta 6 pesos en reser
             libro:{hojas:[{...lr,reservas:[{...lr.reservas[0],...cambios}]}]}});
         return {r,f};
     };
-    for(const delta of [-6,-1,1,2,6]) {
+    for(const delta of [-2,-1,1,2]) {
         const {r,f}=prueba(delta);assert.equal(r.total,180000);assert.equal(r.pagado,180000);assert.equal(r.saldo,0);
         assert.equal(r.proyecto.estado,"coincide");assert.equal(r.redondeosLibro[0].cloudbeds,180000+delta);
         assert.equal(f.pagado,180000+delta,"no modifica el informe original");
     }
-    assert.equal(prueba(7).r.pagado,180007);
+    assert.equal(prueba(3).r.pagado,180003);
     assert.equal(prueba(1,{pagos:[{...pago,medio_pago:null}]}).r.pagado,180001,"no corrige a partir de un comprobante incompleto");
     assert.equal(prueba(1,{pagos:[{...pago,pago_recibido:null,estado_pago:"por_confirmar"}]}).r.pagado,180001);
 });
@@ -579,12 +579,12 @@ test("El pago de transacciones usa el monto del mismo voucher del Libro, sin inv
         const [r]=comparar([f],{proyecto:{pagosDisponibles:true},libro:{hojas:[{...libro,reservas:[{...libro.reservas[0],titular,pagos:[pago],advertencias:[]}],pagos:[pago]}]}});
         return {r,f};
     };
-    for(const delta of [1,6,-6]) {
+    for(const delta of [1,2,-2]) {
         const {r,f}=prueba(delta);assert.equal(r.credito,180000);assert.equal(r.libro.estado,"coincide");
         assert.equal(r.pagoIncorporable.comprobanteCloudbeds.credito,180000);assert.equal(r.redondeosLibro[0].cloudbeds,180000+delta);
         assert.equal(f.credito,180000+delta);
     }
-    assert.equal(prueba(7).r.pagoIncorporable,null);
+    assert.equal(prueba(3).r.pagoIncorporable,null);
     assert.equal(prueba(1,{...p,codigo_autorizacion:"otro"}).r.credito,180001);
 });
 
@@ -596,4 +596,20 @@ test("Ajustar un abono por el Libro no redondea el precio completo de una reserv
     const [r]=comparar([f],{libro:{hojas:[{...libro,reservas:[{...libro.reservas[0],cobertura_pagos:true,pagos:[pago]}]}]}});
     assert.equal(r.total,180000);assert.equal(r.pagado,90000);assert.equal(r.saldo,90000);
     assert.equal(r.redondeosLibro.some(c=>c.campo==='total'),false);
+});
+
+test("La desviación se acumula por noche en ambos sentidos, incluso por encima de seis noches", () => {
+    for (const noches of [1,2,6,8]) for (const signo of [-1,1]) {
+        const checkout=new Date(Date.parse(entrada)+noches*86400000).toISOString().slice(0,10);
+        const totalLibro=180000*noches,totalCloudbeds=totalLibro+signo*noches;
+        const v=[...filaReserva];Object.assign(v,{5:totalCloudbeds,6:totalCloudbeds,8:0,9:totalCloudbeds,10:noches,12:checkout});
+        const [f]=api.preparar([exportarReservas(v)]);
+        const pago={tipo_movimiento:"alojamiento",clasificacion_financiera:"pago_real",estado_pago:"registrado_en_libro",pago_recibido:true,moneda:"CLP",monto:totalLibro,
+            fecha_comprobante:entrada,medio_pago:"transferencia",origen:{hoja:"Nov26",celda:"AB31"}};
+        const l={...libro,reservas:[{...libro.reservas[0],fecha_checkout:checkout,noches,noches_texto:noches,cobertura_pagos:true,pagos:[pago]}]};
+        const [r]=comparar([f],{libro:{hojas:[l]}});
+        assert.equal(r.pagado,totalLibro,`${noches} noches con ${signo} peso por noche`);
+        assert.equal(r.total,totalLibro);
+        assert.equal(r.redondeosLibro[0].cloudbeds,totalCloudbeds);
+    }
 });

@@ -603,7 +603,7 @@
             const cuerpo = elemento("div", "haku-cloudbeds-informes__detalle");
             if (fila.redondeosLibro?.length) {
                 const aviso = elemento("p", "haku-cloudbeds-informes__redondeo");
-                aviso.textContent = "Importe corregido según el Libro (hasta $6): " + fila.redondeosLibro.map(c =>
+                aviso.textContent = "Importe corregido según el Libro (hasta $1 por noche): " + fila.redondeosLibro.map(c =>
                     `${c.campo} · Cloudbeds ${informes.pesos(c.cloudbeds)} · Se usará ${informes.pesos(c.libro)}`).join("; ") + ".";
                 cuerpo.append(aviso);
             }

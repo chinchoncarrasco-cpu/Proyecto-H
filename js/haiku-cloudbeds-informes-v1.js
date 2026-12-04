@@ -538,7 +538,7 @@
         const [p] = candidatos;
         if (!p.origen?.celda || p.origen.hoja !== reserva.coordenadas_origen?.hoja ||
             Number(p.cabana) !== fila.cabana || p.fecha_bloque !== fila.entrada || p.fecha_comprobante !== c.fecha ||
-            !cerca(p.monto, fila.credito) || p.moneda !== "CLP" || p.pago_recibido !== true || p.estado_pago !== "registrado_en_libro" ||
+            !redondeoCompatible(fila,p.monto,fila.credito) || p.moneda !== "CLP" || p.pago_recibido !== true || p.estado_pago !== "registrado_en_libro" ||
             p.fecha_comprobante_variable || p.transaccion_distribuida || p.conflicto_distribucion ||
             ["dudoso", "nota_financiera"].includes(p.clasificacion_financiera) ||
             p.bove && c.bove && refCanon(p.bove) !== refCanon(c.bove)) return null;
@@ -780,10 +780,21 @@
         return {comprobantes,total,coincidePagado:cerca(total,fila.pagado),reservaLibro:raw,tramos:lista(raw.tramos_mensuales)};
     }
 
+    function margenRedondeoEstadia(fila) {
+        if (fila.multiple || !fila.entrada || !fila.salida) return 0;
+        const noches = (Date.parse(fila.salida) - Date.parse(fila.entrada)) / 86400000;
+        if (fila.fullDay && noches === 0) return 1;
+        if (!Number.isSafeInteger(noches) || noches < 1 || noches > 90 ||
+            fila.noches != null && Number(fila.noches) !== noches) return 0;
+        return noches;
+    }
+    const redondeoCompatible = (fila, a, b) => Number.isSafeInteger(a) && Number.isSafeInteger(b) &&
+        Math.abs(a-b) <= margenRedondeoEstadia(fila);
+
     function ajustarResumenConLibro(fila, reserva) {
         const respaldo = comprobantesReservaLibro(fila, reserva);
         if (!respaldo || reserva.reservaLibro.cobertura_pagos !== true || lista(reserva.reservaLibro.advertencias).length ||
-            lista(reserva.reservaLibro.advertencias_validacion).length || reserva.reservaLibro.continuidad_mensual_por_revisar || !respaldo.coincidePagado ||
+            lista(reserva.reservaLibro.advertencias_validacion).length || reserva.reservaLibro.continuidad_mensual_por_revisar || !redondeoCompatible(fila,fila.pagado,respaldo.total) ||
             respaldo.comprobantes.some(p => p.pendientes.length || !p.origen?.hoja || !p.origen?.celda) ||
             !Number.isSafeInteger(fila.pagado) || fila.pagado === respaldo.total) return fila;
         const cambios = [{campo:"pagado",cloudbeds:fila.pagado,libro:respaldo.total}];
@@ -791,7 +802,7 @@
         // Sólo una reserva totalmente pagada y exclusivamente de alojamiento
         // permite corroborar también el total con los comprobantes completos.
         if (fila.saldo === 0 && fila.devolucion === 0 && fila.total === fila.pagado &&
-            respaldo.comprobantes.every(p => p.tipo === "alojamiento") && cerca(fila.total,respaldo.total)) {
+            respaldo.comprobantes.every(p => p.tipo === "alojamiento") && redondeoCompatible(fila,fila.total,respaldo.total)) {
             ajustada.total = respaldo.total;
             cambios.push({campo:"total",cloudbeds:fila.total,libro:respaldo.total});
         } else if (Number.isSafeInteger(fila.total) && Number.isSafeInteger(fila.saldo) &&
@@ -809,7 +820,7 @@
             const v = pagoLibro(p,p === alojamiento ? p.medio_pago : null);
             return v.vigente && v.moneda === "CLP" && v.fecha === fila.comprobante.fecha &&
                 mismoMedio(v.medio,medioComprobante(fila)) && mismaReferencia({...fila.comprobante,medio:fila.medio},v) &&
-                cerca(v.importe,fila.credito) && p.origen?.hoja && p.origen?.celda && !p.transaccion_distribuida && !p.conflicto_distribucion;
+                redondeoCompatible(fila,v.importe,fila.credito) && p.origen?.hoja && p.origen?.celda && !p.transaccion_distribuida && !p.conflicto_distribucion;
         });
         if (candidatos.length !== 1 || candidatos[0].monto === fila.credito) return fila;
         return {...fila,credito:candidatos[0].monto,redondeosLibro:[{campo:"pago",cloudbeds:fila.credito,libro:candidatos[0].monto}],origenRedondeo:[candidatos[0].origen]};
