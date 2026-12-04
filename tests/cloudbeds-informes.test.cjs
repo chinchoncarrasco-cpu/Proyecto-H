@@ -397,7 +397,7 @@ test("El anticipo de alojamiento revalida tres lecturas y confirma el comprobant
         fecha_comprobante:fecha, medio_pago:"credito", codigo_autorizacion:"012031", folio:null, bovtar:null, texto_original:nota };
     const reservaLibro = { ...libro.reservas[0], id:"libro", titular, tipo_estadia:"alojamiento",
         pagos:[p], pagos_sin_asociacion:[], advertencias:[] };
-    const [movimiento] = pagar(fila("Webpay - Pago Registrada", "9000", 0, monto, {13:nota}));
+    const [movimiento] = pagar(fila("Webpay - Pago Registrada", "9000", 0, monto + 1, {13:nota}));
     const [filaLista] = comparar([movimiento], {proyecto:{pagosDisponibles:true},
         libro:{hojas:[{...libro,reservas:[reservaLibro],pagos:[p]}]}});
     const cargo = {cargo_id:"c",reserva_id:"r",estadia_id:"e",tipo_cargo:"alojamiento",estado:"activo",
@@ -547,4 +547,53 @@ test("Une Dic26 con Ene27 y conserva el comprobante en el bloque del check-in", 
     assert.equal(incompleta.continuidadLibroPendiente,true);
     const ajena=comparar([r],{libro:{hojas:[h(dic),h({...ene,titular:"Otro huésped"})]}})[0];
     assert.equal(ajena.comprobantesLibro,null,"no une a otro titular para completar fechas");
+});
+
+test("Usa el importe exacto del Libro ante diferencias de hasta 6 pesos en reservas pagadas", () => {
+    const pago={tipo_movimiento:"alojamiento",clasificacion_financiera:"pago_real",estado_pago:"registrado_en_libro",pago_recibido:true,moneda:"CLP",monto:180000,
+        fecha_comprobante:entrada,medio_pago:"transferencia",origen:{hoja:"Nov26",celda:"AB31"}};
+    const lr={...libro,reservas:[{...libro.reservas[0],cobertura_pagos:true,pagos:[pago]}]};
+    const prueba=(delta,cambios={})=>{
+        const v=[...filaReserva];Object.assign(v,{5:180000+delta,6:180000+delta,8:0,9:180000+delta});
+        const [f]=api.preparar([exportarReservas(v)]);
+        const [r]=comparar([f],{proyecto:{totales:new Map([["r",{total_alojamiento:180000,pagado_alojamiento:180000,saldo_alojamiento:0}]])},
+            libro:{hojas:[{...lr,reservas:[{...lr.reservas[0],...cambios}]}]}});
+        return {r,f};
+    };
+    for(const delta of [-6,-1,1,2,6]) {
+        const {r,f}=prueba(delta);assert.equal(r.total,180000);assert.equal(r.pagado,180000);assert.equal(r.saldo,0);
+        assert.equal(r.proyecto.estado,"coincide");assert.equal(r.redondeosLibro[0].cloudbeds,180000+delta);
+        assert.equal(f.pagado,180000+delta,"no modifica el informe original");
+    }
+    assert.equal(prueba(7).r.pagado,180007);
+    assert.equal(prueba(1,{pagos:[{...pago,medio_pago:null}]}).r.pagado,180001,"no corrige a partir de un comprobante incompleto");
+    assert.equal(prueba(1,{pagos:[{...pago,pago_recibido:null,estado_pago:"por_confirmar"}]}).r.pagado,180001);
+});
+
+test("El pago de transacciones usa el monto del mismo voucher del Libro, sin inventar referencias", () => {
+    const nota="08-11-2026 Elena Rojas Vera // Cod Aut 012031 // CREDITO";
+    const p={...pagoLibro,monto:180000,moneda:"CLP",tipo_movimiento:"alojamiento",concepto:"cab4/2noches",fecha_comprobante:diaPago,
+        medio_pago:"credito",codigo_autorizacion:"012031",folio:null,bovtar:null,texto_original:nota};
+    const prueba=(delta,pago=p)=>{
+        const [f]=pagar(fila("Webpay - Pago Registrada","9000",0,180000+delta,{13:nota}));
+        const [r]=comparar([f],{proyecto:{pagosDisponibles:true},libro:{hojas:[{...libro,reservas:[{...libro.reservas[0],titular,pagos:[pago],advertencias:[]}],pagos:[pago]}]}});
+        return {r,f};
+    };
+    for(const delta of [1,6,-6]) {
+        const {r,f}=prueba(delta);assert.equal(r.credito,180000);assert.equal(r.libro.estado,"coincide");
+        assert.equal(r.pagoIncorporable.comprobanteCloudbeds.credito,180000);assert.equal(r.redondeosLibro[0].cloudbeds,180000+delta);
+        assert.equal(f.credito,180000+delta);
+    }
+    assert.equal(prueba(7).r.pagoIncorporable,null);
+    assert.equal(prueba(1,{...p,codigo_autorizacion:"otro"}).r.credito,180001);
+});
+
+test("Ajustar un abono por el Libro no redondea el precio completo de una reserva parcial", () => {
+    const v=[...filaReserva];Object.assign(v,{5:180000,6:90001,8:89999,9:180000});
+    const [f]=api.preparar([exportarReservas(v)]);
+    const pago={tipo_movimiento:"alojamiento",clasificacion_financiera:"pago_real",estado_pago:"registrado_en_libro",pago_recibido:true,moneda:"CLP",monto:90000,
+        fecha_comprobante:entrada,medio_pago:"transferencia",origen:{hoja:"Nov26",celda:"AB31"}};
+    const [r]=comparar([f],{libro:{hojas:[{...libro,reservas:[{...libro.reservas[0],cobertura_pagos:true,pagos:[pago]}]}]}});
+    assert.equal(r.total,180000);assert.equal(r.pagado,90000);assert.equal(r.saldo,90000);
+    assert.equal(r.redondeosLibro.some(c=>c.campo==='total'),false);
 });

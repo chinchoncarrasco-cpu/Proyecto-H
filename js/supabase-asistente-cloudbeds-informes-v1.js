@@ -504,6 +504,7 @@
                 if (preparacion.registrado) { registrarResultado(false); return; }
                 const importe = informes.pesos(fila.credito);
                 const datos = elemento("div", "haku-cloudbeds-informes__pago-datos");
+                if (fila.redondeosLibro?.length) datos.append(elemento("small", "", "Se usa el importe del comprobante del Libro. Cloudbeds: " + informes.pesos(fila.redondeosLibro[0].cloudbeds) + "."));
                 datos.append(elemento("strong", "", importe), elemento("small", "",
                     partes(preparacion.medio || informes.medioComprobante(fila), informes.dia(fila.comprobante.fecha))));
                 const destinos = elemento("ul", "haku-cloudbeds-informes__pago-destinos");
@@ -600,6 +601,12 @@
         function mostrarDetalle() {
             if (detalle.childElementCount > 1) return;
             const cuerpo = elemento("div", "haku-cloudbeds-informes__detalle");
+            if (fila.redondeosLibro?.length) {
+                const aviso = elemento("p", "haku-cloudbeds-informes__redondeo");
+                aviso.textContent = "Importe corregido según el Libro (hasta $6): " + fila.redondeosLibro.map(c =>
+                    `${c.campo} · Cloudbeds ${informes.pesos(c.cloudbeds)} · Se usará ${informes.pesos(c.libro)}`).join("; ") + ".";
+                cuerpo.append(aviso);
+            }
             const evidencia = elemento("div", "haku-cloudbeds-informes__evidencia");
             const fechas = [informes.dia(fila.entrada), informes.dia(fila.salida)].filter(Boolean).join(" → ");
             evidencia.append(elemento("strong", "", partes("Cloudbeds", fila.id && `Reserva #${fila.id}`, fechas)));
@@ -1023,8 +1030,11 @@
                 listaLote.replaceChildren(...seleccionLote.map(f => {
                     const {tipo, datos, soloCloudbeds, desgloseEstimado} = f.propuestaReserva;
                     const accion = tipo === "tarifa" ? `Tarifa ${informes.pesos(datos.total_actual_esperado)} → ${informes.pesos(datos.total_objetivo)}` : rotulosReserva[tipo];
-                    return elemento("li", "", partes(f.titular, informes.cab(f.cabana), accion,
+                    const item = elemento("li", "", partes(f.titular, informes.cab(f.cabana), accion,
                         soloCloudbeds && "Falta en Libro", desgloseEstimado && "Ocupación sin desglose"));
+                    if (f.redondeosLibro?.length) item.append(elemento("small", "", "Importe según Libro: " + f.redondeosLibro.map(c =>
+                        `${c.campo} ${informes.pesos(c.cloudbeds)} → ${informes.pesos(c.libro)}`).join("; ")));
+                    return item;
                 }));
                 for (const f of pendientes) {
                     const item = elemento("li", "haku-cloudbeds-informes__pendiente");

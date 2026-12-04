@@ -538,7 +538,7 @@
         const [p] = candidatos;
         if (!p.origen?.celda || p.origen.hoja !== reserva.coordenadas_origen?.hoja ||
             Number(p.cabana) !== fila.cabana || p.fecha_bloque !== fila.entrada || p.fecha_comprobante !== c.fecha ||
-            p.monto !== fila.credito || p.moneda !== "CLP" || p.pago_recibido !== true || p.estado_pago !== "registrado_en_libro" ||
+            !cerca(p.monto, fila.credito) || p.moneda !== "CLP" || p.pago_recibido !== true || p.estado_pago !== "registrado_en_libro" ||
             p.fecha_comprobante_variable || p.transaccion_distribuida || p.conflicto_distribucion ||
             ["dudoso", "nota_financiera"].includes(p.clasificacion_financiera) ||
             p.bove && c.bove && refCanon(p.bove) !== refCanon(c.bove)) return null;
@@ -780,6 +780,41 @@
         return {comprobantes,total,coincidePagado:cerca(total,fila.pagado),reservaLibro:raw,tramos:lista(raw.tramos_mensuales)};
     }
 
+    function ajustarResumenConLibro(fila, reserva) {
+        const respaldo = comprobantesReservaLibro(fila, reserva);
+        if (!respaldo || reserva.reservaLibro.cobertura_pagos !== true || lista(reserva.reservaLibro.advertencias).length ||
+            lista(reserva.reservaLibro.advertencias_validacion).length || reserva.reservaLibro.continuidad_mensual_por_revisar || !respaldo.coincidePagado ||
+            respaldo.comprobantes.some(p => p.pendientes.length || !p.origen?.hoja || !p.origen?.celda) ||
+            !Number.isSafeInteger(fila.pagado) || fila.pagado === respaldo.total) return fila;
+        const cambios = [{campo:"pagado",cloudbeds:fila.pagado,libro:respaldo.total}];
+        const ajustada = {...fila,pagado:respaldo.total};
+        // Sólo una reserva totalmente pagada y exclusivamente de alojamiento
+        // permite corroborar también el total con los comprobantes completos.
+        if (fila.saldo === 0 && fila.devolucion === 0 && fila.total === fila.pagado &&
+            respaldo.comprobantes.every(p => p.tipo === "alojamiento") && cerca(fila.total,respaldo.total)) {
+            ajustada.total = respaldo.total;
+            cambios.push({campo:"total",cloudbeds:fila.total,libro:respaldo.total});
+        } else if (Number.isSafeInteger(fila.total) && Number.isSafeInteger(fila.saldo) &&
+            fila.total - fila.pagado === fila.saldo) {
+            ajustada.saldo = fila.total - respaldo.total;
+            if (ajustada.saldo !== fila.saldo) cambios.push({campo:"saldo",cloudbeds:fila.saldo,libro:ajustada.saldo});
+        }
+        return {...ajustada,redondeosLibro:cambios,origenRedondeo:respaldo.comprobantes.map(p=>p.origen)};
+    }
+
+    function ajustarPagoConLibro(fila, pagos, alojamiento) {
+        if (fila.tipo !== "pago" || fila.conflicto || fila.repetida || fila.posibleReversa || fila.comprobanteCompartido ||
+            fila.mediosNotaDistintos || medioContradictorio(fila) || !fila.comprobante.fecha) return fila;
+        const candidatos = pagos.filter(p => {
+            const v = pagoLibro(p,p === alojamiento ? p.medio_pago : null);
+            return v.vigente && v.moneda === "CLP" && v.fecha === fila.comprobante.fecha &&
+                mismoMedio(v.medio,medioComprobante(fila)) && mismaReferencia({...fila.comprobante,medio:fila.medio},v) &&
+                cerca(v.importe,fila.credito) && p.origen?.hoja && p.origen?.celda && !p.transaccion_distribuida && !p.conflicto_distribucion;
+        });
+        if (candidatos.length !== 1 || candidatos[0].monto === fila.credito) return fila;
+        return {...fila,credito:candidatos[0].monto,redondeosLibro:[{campo:"pago",cloudbeds:fila.credito,libro:candidatos[0].monto}],origenRedondeo:[candidatos[0].origen]};
+    }
+
     function financieroLibro(reserva) {
         if (!reserva || reserva.reservaLibro?.cobertura_pagos !== true) return null;
         const pagos = reserva.pagos.filter(p => p.tipo_movimiento === "alojamiento" && p.clasificacion_financiera === "pago_real" &&
@@ -869,7 +904,8 @@
         const originalesLibro = hojas.flatMap(h => lista(h.reservas));
         const reservasLibro = (root.HAIKU_LIBRO_SEMANTICA?.consolidarEstadiasMensuales?.(originalesLibro) || originalesLibro).map(filaLibro);
         const reservasProyecto = proyecto?.reservas || [];
-        const compararFila = fila => {
+        const compararFila = original => {
+            let fila = original;
             const p = elegirEstadia(fila, reservasProyecto, true);
             const l = elegirEstadia(fila, reservasLibro, false);
             const noProyecto = revision("Proyecto H no está disponible para esta consulta.");
@@ -906,6 +942,7 @@
                             : resultado("falta", "No encontré esta estadía en las hojas del Libro revisadas."));
                 }
                 if (fila.resumenReservas && fila.tipo==="reserva") {
+                    if (libro?.finanzas) fila = ajustarResumenConLibro(fila,l.fila);
                     const fin=financieroProyecto(p.fila,proyecto?.totales);
                     const libroFin=libro?.finanzas ? financieroLibro(l.fila) : null;
                     propuesta=propuestaReserva(fila,p,l,ph,li,fin,libroFin);
@@ -932,6 +969,7 @@
                     ]));
                     alojamiento = libro?.finanzas ? cotejarPagoAlojamiento(fila, l.fila?.reservaLibro) : null;
                     if (alojamiento) porCelda.set(alojamiento.origen.hoja + "!" + alojamiento.origen.celda, alojamiento);
+                    if (libro?.finanzas) fila = ajustarPagoConLibro(fila,[...porCelda.values()],alojamiento);
                     const dudaComprobante = fila.comprobanteCompartido
                         ? revision(fila.posibleReversa
                             ? "Hay una anulación o reembolso compatible y más de un pago usa este comprobante."
