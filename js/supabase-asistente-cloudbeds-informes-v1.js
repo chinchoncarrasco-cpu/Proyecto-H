@@ -301,6 +301,35 @@
         return fila.proyecto.detalle || "Falta comprobar la identidad, las fechas o el respaldo del cambio. Abre el detalle de la reserva.";
     }
 
+    function resumenCambioReserva(fila) {
+        const propuesta = fila.propuestaReserva;
+        const listo = propuesta && permiteAplicarReserva(propuesta);
+        const bloque = elemento("span", "haku-cloudbeds-informes__cambio");
+        bloque.classList.toggle("is-lista", Boolean(listo));
+        if (listo && propuesta.tipo === "tarifa") {
+            const montos = elemento("span", "haku-cloudbeds-informes__montos");
+            for (const [nombre, valor] of [["Actual en Haku", propuesta.datos.total_actual_esperado], ["Según Cloudbeds", propuesta.datos.total_objetivo]]) {
+                const dato = elemento("span");
+                dato.append(elemento("small", "", nombre), elemento("strong", "", informes.pesos(valor)));
+                montos.append(dato);
+            }
+            bloque.append(montos);
+        } else if (listo) {
+            bloque.append(elemento("span", "", propuesta.tipo === "crear" ? "Lista para incorporar reserva" : "Lista para confirmar reserva"));
+        } else if (fila.proyecto.estado !== "coincide") {
+            let motivo = "Revisar identidad y respaldo";
+            const campos = (fila.proyecto.diferencias || []).map(d => d.campo);
+            if (propuesta) motivo = "Falta permiso para aplicar el cambio";
+            else if (fila.conflicto || fila.repetida) motivo = "Revisar filas contradictorias o repetidas";
+            else if (fila.multiple) motivo = "Revisar desglose por cabaña";
+            else if (campos.includes("estado")) motivo = "Revisar diferencia de estado";
+            else if (campos.includes("pagado") || campos.includes("saldo") || fila.proyecto.estado === "falta" && fila.pagado > 0) motivo = "Falta el detalle de los comprobantes";
+            else if (fila.fullDay) motivo = "Revisar datos de Full Day";
+            bloque.append(elemento("span", "", motivo));
+        }
+        return bloque;
+    }
+
     async function previsualizarTarifa(cliente, datos) {
         const {data,error}=await cliente.rpc("haiku_previsualizar_tarifa_cloudbeds_v1",{
             p_reserva_id:datos.reserva_id,p_estadia_id:datos.estadia_id,p_total_objetivo:datos.total_objetivo
@@ -484,21 +513,30 @@
 
     function montarFila(fila, modelo, cliente, actualizarConteo, bloquearCierre, enGrupo) {
         const detalle = elemento("details", "haku-cloudbeds-informes__fila");
+        if (fila.resumenReservas) detalle.classList.add("haku-cloudbeds-informes__tarjeta-reserva");
         const resumen = elemento("summary", "");
         const identidad = elemento("span", "haku-cloudbeds-informes__identidad");
         identidad.append(elemento("strong", "", enGrupo ? partes(informes.titulos[fila.tipo], informes.pesos(fila.credito || fila.debito)) :
-            partes(informes.titulos[fila.tipo], fila.titular || (fila.id ? `#${fila.id}` : "Sin reserva"),
+            partes(fila.resumenReservas ? null : informes.titulos[fila.tipo], fila.titular || (fila.id ? `#${fila.id}` : "Sin reserva"),
             informes.cab(fila.cabana) || fila.cabanas?.map(informes.cab).join(", "))),
             elemento("small", "", enGrupo ? partes(informes.dia(fila.comprobante.fecha || fila.registradoEn),
                 informes.medioComprobante(fila)) : partes(fila.tipo !== "reserva" && fila.entrada && `IN ${informes.dia(fila.entrada)}`, resumenFila(fila))));
         const indicadores = elemento("span", "haku-cloudbeds-informes__indicadores");
         resumen.append(identidad, indicadores);
-        const actualizarIndicadores = () => indicadores.replaceChildren(...[["Proyecto H", fila.proyecto], ["Libro", fila.libro]].map(([nombre, r]) => {
+        let cambio;
+        if (fila.resumenReservas) {
+            cambio = resumenCambioReserva(fila);
+            resumen.append(cambio, elemento("span", "haku-cloudbeds-informes__ver-detalles", "Ver detalles"));
+        }
+        const actualizarIndicadores = () => {
+            if (cambio) { const nuevo = resumenCambioReserva(fila); cambio.replaceWith(nuevo); cambio = nuevo; }
+            indicadores.replaceChildren(...[["Proyecto H", fila.proyecto], ["Libro", fila.libro]].map(([nombre, r]) => {
             const corto = nombre === "Proyecto H" ? "H" : "Libro";
             const rotulo = nombre === "Proyecto H" && puedeIncorporarPago(fila, modelo) ? "Por incorporar" : etiqueta(nombre, r);
             return elemento("span", `haku-cloudbeds-informes__indicador is-${r.estado}`,
                 r.estado === "falta" ? rotulo : `${corto} · ${rotulo}`);
         }));
+        };
         actualizarIndicadores();
         detalle.append(resumen);
         function mostrarDetalle() {
@@ -608,7 +646,7 @@
         const articulo = elemento("div", "haku-cloudbeds-informes");
         const cabecera = elemento("header", "");
         const titulo = elemento("div", "");
-        titulo.append(elemento("h2", "", "Informes Cloudbeds"),
+        titulo.append(elemento("h2", "", filas.some(f => f.resumenReservas) ? "Cambios en reservas" : "Informes Cloudbeds"),
             elemento("small", "", partes(cantidad(documentos.length, "archivo"), cantidad(filas.length, "registro"))));
         const cerrar = elemento("button", "", "×");
         cerrar.type = "button";
@@ -646,7 +684,7 @@
             const resultados = elemento("div", "haku-cloudbeds-informes__resultados");
             const mas = elemento("button", "haku-cloudbeds-informes__mas", "Mostrar más");
             mas.type = "button";
-            const incorporarTodas = elemento("button", "haku-cloudbeds-informes__principal", "Incorporar todos los seleccionados");
+            const incorporarTodas = elemento("button", "haku-cloudbeds-informes__principal", "Revisar incorporación (0)");
             const seleccionarTodas = elemento("button", "", "Seleccionar todas las diferencias");
             seleccionarTodas.type = "button";
             const desmarcarTodas = elemento("button", "", "Desmarcar todas");
@@ -665,10 +703,15 @@
             const hayReservas = filas.some(f => f.resumenReservas);
             if (hayReservas) {
                 controles.classList.add("haku-cloudbeds-informes__controles--reservas");
-                controles.append(incorporarTodas, seleccionarTodas, desmarcarTodas, estadoSeleccion);
+                articulo.classList.add("haku-cloudbeds-informes--compacto");
+                tipos.hidden = filas.every(f => f.resumenReservas);
+                controles.append(seleccionarTodas, desmarcarTodas);
             }
             controles.append(tipos, filtros, conteo);
-            articulo.append(controles, lote, resultados, mas);
+            const pieSeleccion = elemento("div", "haku-cloudbeds-informes__pie-seleccion");
+            if (hayReservas) pieSeleccion.append(estadoSeleccion, incorporarTodas);
+            articulo.append(controles, resultados, mas, lote);
+            if (hayReservas) articulo.append(pieSeleccion);
 
             let visibles = [], desde = 0;
             const filasDe = bloque => Array.isArray(bloque) ? bloque : [bloque];
@@ -677,6 +720,23 @@
             let montadas = new WeakMap(), gruposMontados = new WeakMap();
             const confirmaciones = new Set(), seleccionadas = new Set(), casillas = new Map();
             const elegible = f => Boolean(f.propuestaReserva && permiteAplicarReserva(f.propuestaReserva));
+            let vistaReserva = "todos";
+            const pendiente = f => f.resumenReservas && !elegible(f) && (diferencias(f) || dudas(f));
+            const porVista = f => vistaReserva === "todos" || (vistaReserva === "listas" ? elegible(f) : pendiente(f));
+            const pestanas = elemento("div", "haku-cloudbeds-informes__pestanas");
+            const botonesVista = new Map();
+            if (hayReservas) {
+                pestanas.setAttribute("role", "group");
+                pestanas.setAttribute("aria-label", "Estado de incorporación");
+                for (const [valor, nombre] of [["todos", "Todas"], ["listas", "Listas"], ["revision", "Por revisar"]]) {
+                    const boton = elemento("button");
+                    boton.type = "button";
+                    boton.addEventListener("click", () => { vistaReserva = valor; filtrar(); });
+                    botonesVista.set(valor, {boton, nombre});
+                    pestanas.append(boton);
+                }
+                controles.before(pestanas);
+            }
             const seleccionable = f => Boolean(f.resumenReservas && (f.propuestaReserva || ["dato_distinto", "falta", "por_verificar"].includes(f.proyecto.estado)));
             function actualizarSeleccion() {
                 for (const f of seleccionadas) if (!seleccionable(f)) seleccionadas.delete(f);
@@ -685,6 +745,13 @@
                     input.disabled = !seleccionable(f) || confirmaciones.size > 0;
                 }
                 const disponibles = filas.filter(elegible).length;
+                incorporarTodas.textContent = `Revisar incorporación (${seleccionadas.size})`;
+                for (const [valor, {boton, nombre}] of botonesVista) {
+                    const cuenta = filas.filter(f => valor === "todos" || (valor === "listas" ? elegible(f) : pendiente(f))).length;
+                    boton.textContent = `${nombre} · ${cuenta}`;
+                    boton.setAttribute("aria-pressed", String(vistaReserva === valor));
+                    boton.disabled = confirmaciones.size > 0;
+                }
                 incorporarTodas.disabled = !seleccionadas.size || confirmaciones.size > 0;
                 desmarcarTodas.disabled = !seleccionadas.size || confirmaciones.size > 0;
                 seleccionarTodas.disabled = !filas.some(seleccionable) || confirmaciones.size > 0;
@@ -692,7 +759,7 @@
                 const pendientes = seleccionadas.size - listas;
                 estadoSeleccion.textContent = seleccionadas.size
                     ? `${cantidad(seleccionadas.size, "reserva")} seleccionada${seleccionadas.size === 1 ? "" : "s"} · ${listas} lista${listas === 1 ? "" : "s"} para incorporar · ${pendientes} por revisar.`
-                    : `Marca las diferencias que quieres incorporar. ${disponibles} listas para aplicar; las demás mostrarán qué falta revisar.`;
+                    : `${disponibles} listas para incorporar · Marca las reservas que quieras revisar.`;
             }
             function cambiarSeleccion() {
                 seleccionLote = [];
@@ -700,7 +767,7 @@
                 actualizarSeleccion();
             }
             seleccionarTodas.addEventListener("click", () => {
-                for (const f of filas) if (seleccionable(f) && porCategoria(f, tipos.value) && porEstado(f, filtros.value)) seleccionadas.add(f);
+                for (const f of filas) if (seleccionable(f) && porCategoria(f, tipos.value) && porEstado(f, filtros.value) && porVista(f)) seleccionadas.add(f);
                 cambiarSeleccion();
             });
             desmarcarTodas.addEventListener("click", () => { seleccionadas.clear(); cambiarSeleccion(); });
@@ -802,7 +869,7 @@
             function filtrar() {
                 mostradas.clear();
                 visibles = bloques.filter(b => {
-                    const coinciden = filasDe(b).filter(f => porCategoria(f, tipos.value) && porEstado(f, filtros.value));
+                    const coinciden = filasDe(b).filter(f => porCategoria(f, tipos.value) && porEstado(f, filtros.value) && porVista(f));
                     if (!coinciden.length) return false;
                     mostradas.set(b, coinciden);
                     return true;
@@ -840,6 +907,11 @@
                     ? `${cantidad(seleccionLote.length, "cambio")} con respaldo para aplicar en Proyecto H.` + (pendientes.length ? ` ${cantidad(pendientes.length, "reserva")} requiere${pendientes.length === 1 ? "" : "n"} revisión y no se aplicará${pendientes.length === 1 ? "" : "n"} en esta confirmación.` : "")
                     : "Las reservas marcadas requieren revisión antes de incorporarse. Revisa el motivo de cada una:";
             });
+            const volver = elemento("button", "", "Volver a la revisión");
+            volver.type = "button";
+            volver.addEventListener("click", () => { if (!confirmaciones.size) { lote.hidden = true; incorporarTodas.focus(); } });
+            lote.append(volver);
+            incorporarTodas.addEventListener("click", () => lote.scrollIntoView({block: "nearest"}));
             confirmarLote.addEventListener("click", async () => {
                 if (!seleccionLote.length || confirmaciones.size) return;
                 bloquearCierre(lote, true);

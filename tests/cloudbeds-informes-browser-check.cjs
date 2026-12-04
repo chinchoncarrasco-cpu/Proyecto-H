@@ -216,7 +216,7 @@ async function prepararLote(page, tema, total = 3, soloUltima = false) {
             const valorDiferente = filaConDiferencia.getByText("CLP $80.000",{exact:true});
             assert.equal(await valorDiferente.evaluate(e=>getComputedStyle(e).color),
                 tema === "oscuro" ? "rgb(240, 173, 191)" : "rgb(120, 38, 63)");
-            const incorporarSeleccion = informe.getByRole("button",{name:"Incorporar todos los seleccionados",exact:true});
+            const incorporarSeleccion = informe.getByRole("button",{name:/^Revisar incorporación \(/});
             const seleccionarTodas = informe.getByRole("button",{name:"Seleccionar todas las diferencias",exact:true});
             const desmarcarTodas = informe.getByRole("button",{name:"Desmarcar todas",exact:true});
             const casillas = informe.getByRole("checkbox");
@@ -224,6 +224,28 @@ async function prepararLote(page, tema, total = 3, soloUltima = false) {
             const dos = informe.getByRole("checkbox",{name:/Titular dos/});
             const tres = informe.getByRole("checkbox",{name:/Titular tres/});
             const confirmarSeleccion = informe.getByRole("button",{name:/^Confirmar incorporación de/});
+            const listasTab = informe.getByRole("button",{name:/^Listas ·/});
+            const revisarTab = informe.getByRole("button",{name:/^Por revisar ·/});
+            const todasTab = informe.getByRole("button",{name:/^Todas ·/});
+            await listasTab.click();
+            assert.equal(await casillas.count(),2,"el filtro Listas muestra sólo cambios preparados");
+            await uno.check();
+            await revisarTab.click();
+            assert.equal(await casillas.count(),1);
+            assert.equal(await dos.isVisible(),true);
+            await todasTab.click();
+            assert.equal(await uno.isChecked(),true,"la selección persiste al cambiar de pestaña");
+            await desmarcarTodas.click();
+            const primeraTarjeta = informe.locator(".haku-cloudbeds-informes__tarjeta-reserva").first();
+            assert.equal(await primeraTarjeta.locator(".haku-cloudbeds-informes__indicador").count(),2);
+            assert.equal(await primeraTarjeta.locator(".haku-cloudbeds-informes__indicador").first().isVisible(),true,"H y Libro se ven sin abrir detalles");
+            const caja = await informe.locator(".haku-cloudbeds-informes").evaluate(e=>({width:e.clientWidth,scroll:e.scrollWidth}));
+            assert.ok(caja.scroll <= caja.width + 1,"el informe no desborda horizontalmente");
+            if (process.env.HAKU_SELECTION_SHOTS) {
+                fs.mkdirSync(process.env.HAKU_SELECTION_SHOTS,{recursive:true});
+                await primeraTarjeta.scrollIntoViewIfNeeded();
+                await page.screenshot({path:path.join(process.env.HAKU_SELECTION_SHOTS,`compacto-${width}-${tema}.png`)});
+            }
             assert.equal(await casillas.count(),3);
             assert.equal(await incorporarSeleccion.isDisabled(),true,"no preselecciona reservas");
             assert.equal(await casillas.nth(1).getAttribute("aria-label"),await tres.getAttribute("aria-label"),"las reservas listas se muestran primero");
@@ -317,6 +339,20 @@ async function prepararLote(page, tema, total = 3, soloUltima = false) {
                 fs.mkdirSync(process.env.HAKU_SELECTION_SHOTS,{recursive:true});
                 await page.screenshot({path:path.join(process.env.HAKU_SELECTION_SHOTS,`seleccion-${width}-${tema}.png`)});
             }
+            await page.evaluate(async()=>{
+                const fila={tipo:"reserva",resumenReservas:true,titular:"Gavin Braithwaite",cabana:6,cabanas:[6],id:"prueba-tarifa",entrada:"2026-12-16",salida:"2026-12-18",estado:"confirmada",total:295880,pagado:145249,saldo:150631,origenes:[],
+                    proyecto:{estado:"dato_distinto",detalle:"Total distinto"},libro:{estado:"coincide",detalle:"Titular y fechas coinciden"},
+                    propuestaReserva:{tipo:"tarifa",datos:{total_actual_esperado:320000,total_objetivo:295880}}};
+                window.haikuTienePermiso=()=>true;
+                await HAIKU_ASISTENTE_CLOUDBEDS_INFORMES_V1.montar(document.querySelector("#informe"),{filas:[fila],documentos:[],errores:[],hojas:[],proyectoDisponible:true});
+            });
+            const montos=informe.locator(".haku-cloudbeds-informes__montos");
+            assert.equal(await montos.isVisible(),true);
+            assert.match(await montos.innerText(),/Actual en Haku[\s\S]*320.000[\s\S]*Según Cloudbeds[\s\S]*295.880/);
+            assert.equal(await informe.locator(".haku-cloudbeds-informes__tarjeta-reserva").evaluate(e=>e.open),false);
+            await incorporarSeleccion.hover();
+            const contraste=await incorporarSeleccion.evaluate(e=>({color:getComputedStyle(e).color,fondo:getComputedStyle(e).backgroundColor}));
+            assert.notEqual(contraste.color,contraste.fondo,"el botón conserva contraste al pasar el mouse");
             assert.deepEqual(errores, []);
             await page.close();
             console.log("Cloudbeds · navegación comprobada a "+width+" px en tema "+tema);
