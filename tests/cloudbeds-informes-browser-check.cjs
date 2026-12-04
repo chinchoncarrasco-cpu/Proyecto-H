@@ -347,9 +347,16 @@ async function prepararLote(page, tema, total = 3, soloUltima = false) {
                 await HAIKU_ASISTENTE_CLOUDBEDS_INFORMES_V1.montar(document.querySelector("#informe"),{filas:[fila],documentos:[],errores:[],hojas:[],proyectoDisponible:true});
             });
             const montos=informe.locator(".haku-cloudbeds-informes__montos");
-            assert.equal(await montos.isVisible(),true);
+            const coincide=informe.locator(".haku-cloudbeds-informes__indicador.is-coincide");
+            const colores=await coincide.evaluate(e=>({texto:getComputedStyle(e).color,fondo:getComputedStyle(e).backgroundColor}));
+            assert.equal(colores.texto,tema==="oscuro"?"rgb(240, 173, 191)":"rgb(120, 38, 63)");
+            assert.equal(colores.fondo,tema==="oscuro"?"rgb(64, 38, 49)":"rgb(243, 228, 233)");
+            assert.equal(await montos.count(),0,"los montos no agrandan la tarjeta cerrada");
+            assert.equal(await informe.getByText("Lista · Ajustar tarifa",{exact:true}).isVisible(),true);
+            await informe.locator(".haku-cloudbeds-informes__tarjeta-reserva > summary").click();
+            assert.equal(await montos.isVisible(),true,"la comparación de montos se conserva al abrir detalles");
             assert.match(await montos.innerText(),/Actual en Haku[\s\S]*320.000[\s\S]*Según Cloudbeds[\s\S]*295.880/);
-            assert.equal(await informe.locator(".haku-cloudbeds-informes__tarjeta-reserva").evaluate(e=>e.open),false);
+            assert.equal(await informe.locator(".haku-cloudbeds-informes__tarjeta-reserva").evaluate(e=>e.open),true);
             await incorporarSeleccion.hover();
             const contraste=await incorporarSeleccion.evaluate(e=>({color:getComputedStyle(e).color,fondo:getComputedStyle(e).backgroundColor}));
             assert.notEqual(contraste.color,contraste.fondo,"el botón conserva contraste al pasar el mouse");

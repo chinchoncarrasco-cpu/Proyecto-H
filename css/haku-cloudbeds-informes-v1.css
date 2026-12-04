@@ -158,11 +158,11 @@
 /* Informe compacto: decisiones a la vista; evidencia completa al desplegar. */
 .haku-cloudbeds-informes--compacto {
     --informe-acento: var(--cereza-acento, #913b57);
-    font-size: 14px;
+    font-size: 12px;
 }
 .haku-cloudbeds-informes--compacto > header { padding: 10px 12px; }
-.haku-cloudbeds-informes--compacto h2 { font-size: 20px; line-height: 1.25; }
-.haku-cloudbeds-informes--compacto small { font-size: 12px; }
+.haku-cloudbeds-informes--compacto h2 { font-size: 16px; line-height: 1.25; }
+.haku-cloudbeds-informes--compacto small { font-size: 11px; }
 .haku-cloudbeds-informes__pestanas { display: flex; gap: 6px; padding: 8px 10px 0; }
 .haku-cloudbeds-informes__pestanas button { flex: 1; font-size: 13px; white-space: nowrap; }
 .haku-cloudbeds-informes__pestanas button[aria-pressed="true"] {
@@ -177,31 +177,31 @@
 .haku-cloudbeds-informes--compacto .haku-cloudbeds-informes__controles select { flex: 1; font-size: 12px; }
 .haku-cloudbeds-informes--compacto .haku-cloudbeds-informes__controles > button { font-size: 12px; min-height: 30px; }
 .haku-cloudbeds-informes__tarjeta-reserva {
-    margin: 0 10px 8px; border: 1px solid var(--informe-borde); border-radius: 8px;
+    margin: 0 8px 5px; border: 1px solid var(--informe-borde); border-radius: 8px;
     background: var(--informe-suave);
 }
 .haku-cloudbeds-informes .haku-cloudbeds-informes__tarjeta-reserva > summary.haku-cloudbeds-informes__reserva-seleccion {
-    display: grid; grid-template-columns: minmax(0, 1fr); gap: 5px;
-    padding: 10px 10px 9px 36px; list-style: none;
+    display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 7px;
+    padding: 7px 8px 7px 31px; list-style: none;
 }
 .haku-cloudbeds-informes .haku-cloudbeds-informes__tarjeta-reserva > summary::before { content: none; }
 .haku-cloudbeds-informes__tarjeta-reserva > summary::-webkit-details-marker { display: none; }
-.haku-cloudbeds-informes__tarjeta-reserva .haku-cloudbeds-informes__casilla { left: 10px; top: 12px; }
-.haku-cloudbeds-informes__tarjeta-reserva .haku-cloudbeds-informes__identidad { display: block; max-width: none; }
-.haku-cloudbeds-informes__tarjeta-reserva .haku-cloudbeds-informes__identidad > strong { font-size: 14px; }
+.haku-cloudbeds-informes__tarjeta-reserva .haku-cloudbeds-informes__casilla { left: 8px; top: 9px; width: 15px; height: 15px; }
+.haku-cloudbeds-informes__tarjeta-reserva .haku-cloudbeds-informes__identidad { display: block; max-width: none; grid-column: 1 / -1; line-height: 1.3; }
+.haku-cloudbeds-informes__tarjeta-reserva .haku-cloudbeds-informes__identidad > strong { font-size: 12.5px; }
 .haku-cloudbeds-informes__tarjeta-reserva .haku-cloudbeds-informes__indicadores {
-    display: flex; flex-wrap: wrap; gap: 4px; margin: 0; justify-items: start;
+    display: flex; flex-wrap: wrap; gap: 3px; margin: 0; justify-items: start; grid-column: 1 / -1;
 }
 .haku-cloudbeds-informes__tarjeta-reserva .haku-cloudbeds-informes__indicador {
-    font-size: 12px; padding: 1px 5px; background: var(--informe-superficie);
+    font-size: 11px; padding: 0 4px; background: var(--informe-superficie);
 }
-.haku-cloudbeds-informes__cambio { display: block; font-size: 13px; color: var(--informe-secundario); }
+.haku-cloudbeds-informes__cambio { display: block; font-size: 11px; color: var(--informe-secundario); }
 .haku-cloudbeds-informes__cambio:empty { display: none; }
 .haku-cloudbeds-informes__cambio.is-lista { color: var(--informe-acento); }
 .haku-cloudbeds-informes__montos { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin-top: 2px; }
 .haku-cloudbeds-informes__montos strong { display: block; font-size: 18px; color: var(--informe-texto); }
 .haku-cloudbeds-informes__montos > :last-child strong { color: var(--informe-acento); }
-.haku-cloudbeds-informes__ver-detalles { color: var(--informe-acento); font-size: 13px; font-weight: 600; }
+.haku-cloudbeds-informes__ver-detalles { grid-column: 2; align-self: end; color: var(--informe-acento); font-size: 11px; font-weight: 600; white-space: nowrap; }
 .haku-cloudbeds-informes__tarjeta-reserva[open] .haku-cloudbeds-informes__ver-detalles { display: none; }
 .haku-cloudbeds-informes__tarjeta-reserva[open] { background: var(--informe-superficie); }
 .haku-cloudbeds-informes__pie-seleccion {
@@ -223,3 +223,10 @@
     background: var(--cereza-primario, #913b57); color: #fff;
 }
 .haku-cloudbeds-informes__lote:not([hidden]) ~ .haku-cloudbeds-informes__pie-seleccion { position: static; }
+/* Cereza suave identifica los cotejos correctos, fuente por fuente. */
+.haku-cloudbeds-informes__tarjeta-reserva .haku-cloudbeds-informes__indicador.is-coincide {
+    color: var(--cereza-acento, #78263f);
+    background: var(--cereza-seleccion, #f3e4e9);
+    box-shadow: inset 0 0 0 1px var(--cereza-primario, #78263f);
+    font-weight: 600;
+}

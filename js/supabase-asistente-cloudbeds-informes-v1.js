@@ -307,13 +307,7 @@
         const bloque = elemento("span", "haku-cloudbeds-informes__cambio");
         bloque.classList.toggle("is-lista", Boolean(listo));
         if (listo && propuesta.tipo === "tarifa") {
-            const montos = elemento("span", "haku-cloudbeds-informes__montos");
-            for (const [nombre, valor] of [["Actual en Haku", propuesta.datos.total_actual_esperado], ["Según Cloudbeds", propuesta.datos.total_objetivo]]) {
-                const dato = elemento("span");
-                dato.append(elemento("small", "", nombre), elemento("strong", "", informes.pesos(valor)));
-                montos.append(dato);
-            }
-            bloque.append(montos);
+            bloque.append(elemento("span", "", "Lista · Ajustar tarifa"));
         } else if (listo) {
             bloque.append(elemento("span", "", propuesta.tipo === "crear" ? "Lista para incorporar reserva" : "Lista para confirmar reserva"));
         } else if (fila.proyecto.estado !== "coincide") {
@@ -573,6 +567,15 @@
             }
             const fuentes = elemento("div", "haku-cloudbeds-informes__fuentes");
             fuentes.append(bloqueFuente("Proyecto H", fila.proyecto), bloqueFuente("Libro", fila.libro));
+            if (fila.propuestaReserva?.tipo === "tarifa") {
+                const montos = elemento("div", "haku-cloudbeds-informes__montos");
+                for (const [nombre, valor] of [["Actual en Haku", fila.propuestaReserva.datos.total_actual_esperado], ["Según Cloudbeds", fila.propuestaReserva.datos.total_objetivo]]) {
+                    const dato = elemento("span");
+                    dato.append(elemento("small", "", nombre), elemento("strong", "", informes.pesos(valor)));
+                    montos.append(dato);
+                }
+                cuerpo.append(montos);
+            }
             cuerpo.append(evidencia, fuentes);
             if (fila.destino || fila.propuestaReserva) {
                 const acciones = elemento("div", "haku-cloudbeds-informes__acciones");
