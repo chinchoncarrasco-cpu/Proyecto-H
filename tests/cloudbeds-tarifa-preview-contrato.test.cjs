@@ -1,0 +1,17 @@
+const {test}=require('node:test');
+const assert=require('node:assert/strict');
+const fs=require('node:fs');
+const vm=require('node:vm');
+const source=fs.readFileSync(require('node:path').join(__dirname,'../js/supabase-asistente-cloudbeds-informes-v1.js'),'utf8');
+const inicio=source.indexOf('    async function previsualizarTarifa(');
+const fin=source.indexOf('    function aplicarDesdeListado(',inicio);
+const preview=vm.runInNewContext('('+source.slice(inicio,fin).trim()+')');
+const datos={reserva_id:'r1',estadia_id:'e1',total_actual_esperado:320000,total_objetivo:295880};
+const base={solo_lectura:true,version:'cloudbeds_writer_w1_preview_v1',autoridad_financiera_version:'total1_financiero_v32',reserva_id:'r1',estadia_id:'e1',total_actual:320000,total_objetivo:295880,elegible:true};
+const cliente=data=>({rpc:async()=>({data})});
+test('tarifa sin exención acepta el contrato real sin firma IVA',async()=>assert.equal(await preview(cliente(base),datos),null));
+test('tarifa con exención conserva la firma para el writer',async()=>assert.equal(await preview(cliente({...base,firma_iva:'firma-valida'}),datos),'firma-valida'));
+for(const firma_iva of ['',null,42])test('rechaza firma IVA inválida '+JSON.stringify(firma_iva),async()=>assert.rejects(preview(cliente({...base,firma_iva}),datos),/IVA/));
+test('conserva bloqueo y motivo financiero del backend',async()=>assert.rejects(preview(cliente({...base,elegible:false,motivo_bloqueo:'Tarifas variables'}),datos),/Tarifas variables/));
+test('detecta cambio del total desde la comparación',async()=>assert.rejects(preview(cliente({...base,total_actual:330000}),datos),/tarifa actual cambió/));
+for(const cambio of [{reserva_id:'otra'},{estadia_id:'otra'},{total_objetivo:1},{solo_lectura:false},{autoridad_financiera_version:'otra'}])test('no acepta preview ajena '+JSON.stringify(cambio),async()=>assert.rejects(preview(cliente({...base,...cambio}),datos),/no corresponde/));

@@ -753,6 +753,33 @@
         return {total:dinero(fin.total_alojamiento),pagado:dinero(fin.pagado_alojamiento),saldo:dinero(fin.saldo_alojamiento)};
     }
 
+    function comprobantesReservaLibro(fila, reserva) {
+        if (!fila.resumenReservas || !reserva || reserva.geometriaSegura === false ||
+            !mismaCabana(fila, reserva) || !mismasFechas(fila, reserva) || !variante(fila.titular, reserva.titular)) return null;
+        const raw = reserva.reservaLibro;
+        const asociados = lista(raw?.pagos), sinAsociar = lista(raw?.pagos_sin_asociacion);
+        const celdas = new Map();
+        for (const p of [...asociados, ...sinAsociar]) {
+            const clave = p.origen?.hoja && p.origen?.celda ? p.origen.hoja + "!" + p.origen.celda : p;
+            if (celdas.has(clave)) continue;
+            const dato = pagoLibro(p), pendientes = [];
+            if (!asociados.includes(p)) pendientes.push("Asociación por revisar");
+            if (!dato.medio) pendientes.push("Medio sin especificar");
+            if (!dato.fecha) pendientes.push("Fecha por verificar");
+            if (p.pago_recibido !== true || p.estado_pago !== "registrado_en_libro") pendientes.push("Confirmación pendiente");
+            if (lista(p.advertencias).length || p.transaccion_distribuida || p.conflicto_distribucion) pendientes.push("Comprobante por revisar");
+            if (!Number.isSafeInteger(dato.importe) || dato.importe <= 0 || dato.moneda !== "CLP") pendientes.push("Importe o moneda por verificar");
+            celdas.set(clave, {monto:dato.importe, fecha:dato.fecha, medio:dato.medio, concepto:p.concepto || p.tipo_movimiento,
+                tipo:p.tipo_movimiento, folio:p.folio, autorizacion:p.bovtar || p.codigo_autorizacion, bove:p.bove,
+                origen:p.origen, pendientes});
+        }
+        const comprobantes = [...celdas.values()];
+        if (!comprobantes.length) return null;
+        const total = comprobantes.every(p => Number.isSafeInteger(p.monto) && p.monto > 0)
+            ? comprobantes.reduce((n,p)=>n+p.monto,0) : null;
+        return {comprobantes,total,coincidePagado:cerca(total,fila.pagado)};
+    }
+
     function financieroLibro(reserva) {
         if (!reserva || reserva.reservaLibro?.cobertura_pagos !== true) return null;
         const pagos = reserva.pagos.filter(p => p.tipo_movimiento === "alojamiento" && p.clasificacion_financiera === "pago_real" &&
@@ -932,7 +959,8 @@
             const destino = general ? null : p.fila && { reservaId: p.fila.reservaId,
                 estadiaId: p.fila.estadiaId, cabana: p.fila.cabana, fecha: p.fila.entrada };
             return { ...fila, titular: fila.titular || (p.evidencia === "id" ? p.fila.titular : null),
-                proyecto: ph, libro: li, destino, propuestaReserva: propuesta, pagoIncorporable: pagoIncorporable(fila, p.fila, l.fila, destino, ph, li, alojamiento) };
+                proyecto: ph, libro: li, destino, comprobantesLibro: libro?.finanzas ? comprobantesReservaLibro(fila,l.fila) : null,
+                propuestaReserva: propuesta, pagoIncorporable: pagoIncorporable(fila, p.fila, l.fila, destino, ph, li, alojamiento) };
         };
         return filas.map(compararFila);
     }

@@ -209,7 +209,16 @@
         if (autor !== await usuario(cliente) || acceso.verReservas !== vigente.verReservas || acceso.verPagos !== vigente.verPagos) {
             throw new Error("Cambió la sesión o los permisos. Vuelve a adjuntar los informes.");
         }
-        return { documentos, errores, filas: informes.comparar(filas, { proyecto, libro }),
+        const comparadas = informes.comparar(filas, { proyecto, libro });
+        for (const fila of comparadas) {
+            if (fila.propuestaReserva?.tipo !== "tarifa") continue;
+            try { await previsualizarTarifa(cliente, fila.propuestaReserva.datos); }
+            catch (error) {
+                fila.revisionTarifa = error?.message || "Falta verificar la tarifa vigente.";
+                fila.propuestaReserva = null;
+            }
+        }
+        return { documentos, errores, filas: comparadas,
             proyectoDisponible: proyecto?.disponible === true, hojas: (libro?.hojas || []).map(h => h.hoja),
             autor, fuenteLibro: libro?.estado };
     }
@@ -316,10 +325,17 @@
     }
 
     function motivoRevisionReserva(fila) {
+        if (fila.revisionTarifa) return fila.revisionTarifa;
         if (fila.propuestaReserva && !permiteAplicarReserva(fila.propuestaReserva)) return "Tu usuario no tiene permiso para aplicar este cambio.";
         if (fila.proyecto.estado === "coincide") return "Proyecto H ya coincide con Cloudbeds. La diferencia pertenece al Libro.";
         if (fila.conflicto || fila.repetida) return "El archivo contiene datos contradictorios o repetidos. Revisa las filas de origen antes de incorporar.";
         if (fila.multiple) return "La reserva reúne varias cabañas y el informe trae montos del grupo. Revisa el desglose por cabaña.";
+        if (fila.comprobantesLibro && (fila.proyecto.diferencias || []).some(d => ["pagado","saldo","total"].includes(d.campo))) {
+            const r = fila.comprobantesLibro;
+            return `El Libro contiene ${cantidad(r.comprobantes.length, "comprobante")}` +
+                (r.coincidePagado ? " que suman lo pagado en Cloudbeds." : ".") +
+                " Revisa su detalle, los servicios y los pagos ya registrados antes de incorporar; el total del listado no es un nuevo abono.";
+        }
         if (["hospedada", "checked_out", "cancelada", "no_show"].includes(fila.estado)) return "Revisa el estado en Ver reserva. El listado no confirma automáticamente ingresos, salidas ni cancelaciones.";
         const campos = (fila.proyecto.diferencias || []).map(d => d.campo);
         if (campos.includes("pagado") || campos.includes("saldo") || fila.proyecto.estado === "falta" && fila.pagado > 0) {
@@ -341,11 +357,13 @@
         } else if (fila.proyecto.estado !== "coincide") {
             let motivo = "Revisar identidad y respaldo";
             const campos = (fila.proyecto.diferencias || []).map(d => d.campo);
-            if (propuesta) motivo = "Falta permiso para aplicar el cambio";
+            if (fila.revisionTarifa) motivo = "Revisar tarifa: " + fila.revisionTarifa;
+            else if (propuesta) motivo = "Falta permiso para aplicar el cambio";
             else if (fila.conflicto || fila.repetida) motivo = "Revisar filas contradictorias o repetidas";
             else if (fila.multiple) motivo = "Revisar desglose por cabaña";
             else if (campos.includes("estado")) motivo = "Revisar diferencia de estado";
-            else if (campos.includes("pagado") || campos.includes("saldo") || fila.proyecto.estado === "falta" && fila.pagado > 0) motivo = "Falta el detalle de los comprobantes";
+            else if (campos.includes("pagado") || campos.includes("saldo") || fila.proyecto.estado === "falta" && fila.pagado > 0) motivo = fila.comprobantesLibro
+                ? "Comprobantes localizados en el Libro · Revisar detalle" : "Falta el detalle de los comprobantes";
             else if (fila.fullDay) motivo = "Revisar datos de Full Day";
             bloque.append(elemento("span", "", motivo));
         }
@@ -357,11 +375,15 @@
             p_reserva_id:datos.reserva_id,p_estadia_id:datos.estadia_id,p_total_objetivo:datos.total_objetivo
         });
         if(error) throw error;
-        if(data?.elegible!==true || Number(data.total_actual)!==datos.total_actual_esperado ||
-            Number(data.total_objetivo)!==datos.total_objetivo || !data.firma_iva) {
-            throw new Error(data?.motivo_bloqueo || "No se pudo verificar la tarifa vigente.");
-        }
-        return data.firma_iva;
+        if (data?.elegible !== true) throw new Error(data?.motivo_bloqueo || "La tarifa requiere revisión en Proyecto H.");
+        if (data.solo_lectura !== true || data.version !== "cloudbeds_writer_w1_preview_v1" ||
+            !["total1_financiero_v31", "total1_financiero_v32"].includes(data.autoridad_financiera_version) ||
+            data.reserva_id !== datos.reserva_id || data.estadia_id !== datos.estadia_id ||
+            Number(data.total_objetivo) !== datos.total_objetivo) throw new Error("La verificación de tarifa no corresponde a esta reserva y monto. Vuelve a comparar.");
+        if (Number(data.total_actual) !== datos.total_actual_esperado) throw new Error("La tarifa actual cambió en Proyecto H. Vuelve a comparar antes de ajustar.");
+        if (data.firma_iva !== undefined && (typeof data.firma_iva !== "string" || !data.firma_iva.trim())) throw new Error("La verificación del IVA no es válida. Revisa la tarifa.");
+        // El backend sólo emite firma_iva cuando conserva una exención activa.
+        return data.firma_iva ?? null;
     }
 
     function aplicarDesdeListado(fila, acciones, aviso, modelo, cliente, actualizar, bloquearCierre) {
@@ -405,7 +427,7 @@
                     ? await cliente.rpc("haiku_crear_lote_listado_cloudbeds_asistente_v2",{p_reservas:[datos]})
                     : actual.tipo==="confirmar"
                         ? await cliente.rpc("haiku_cambiar_estado_estadia",{...datos,p_hora:new Date().toISOString()})
-                        : await cliente.rpc("haiku_aplicar_tarifas_cloudbeds_v1",{p_operaciones:[{...datos,firma_iva:firma}]});
+                        : await cliente.rpc("haiku_aplicar_tarifas_cloudbeds_v1",{p_operaciones:[{...datos,...(firma !== null ? {firma_iva:firma} : {})}]});
                 if (respuesta?.error) throw respuesta.error;
                 if (actual.tipo==="crear" && Number(respuesta?.data?.cantidad_reservas)!==1 ||
                     actual.tipo==="tarifa" && respuesta?.data?.ok!==true) throw new Error("Proyecto H devolvió un resultado sin confirmar. Reabre el informe antes de volver a intentar.");
@@ -618,6 +640,22 @@
                 const respaldo = elemento("details", "haku-cloudbeds-informes__respaldo");
                 respaldo.append(elemento("summary", "", "Respaldo y origen"), evidencia, originales);
                 cuerpo.append(fuentes, respaldo);
+                if (fila.comprobantesLibro && fila.proyecto.estado !== "coincide") {
+                    const consulta = elemento("details", "haku-cloudbeds-informes__respaldo");
+                    consulta.append(elemento("summary", "", `Comprobantes del Libro (${fila.comprobantesLibro.comprobantes.length})`));
+                    for (const p of fila.comprobantesLibro.comprobantes) {
+                        const comprobante = elemento("div", "haku-cloudbeds-informes__original");
+                        comprobante.append(elemento("strong", "", partes(informes.pesos(p.monto), p.concepto)),
+                            elemento("p", "", partes(informes.dia(p.fecha), p.medio || "Medio sin especificar")),
+                            elemento("small", "", partes(p.folio && `Folio ${p.folio}`, p.autorizacion && `Autorización ${p.autorizacion}`, p.bove && `BOVE ${p.bove}`, origen(p.origen || {}))));
+                        if (p.pendientes.length) comprobante.append(elemento("p", "", p.pendientes.join(" · ")));
+                        consulta.append(comprobante);
+                    }
+                    consulta.append(elemento("small", "", fila.comprobantesLibro.coincidePagado
+                        ? "La suma coincide con lo pagado en Cloudbeds. Incluye revisar qué corresponde a alojamiento y qué a servicios."
+                        : "La suma del Libro difiere de lo pagado en Cloudbeds. Revisa el respaldo antes de incorporar."));
+                    cuerpo.append(consulta);
+                }
             } else cuerpo.append(evidencia, fuentes);
             if (fila.destino || fila.propuestaReserva) {
                 const acciones = elemento("div", "haku-cloudbeds-informes__acciones");
@@ -978,7 +1016,7 @@
                     }
                     const propuestas = seleccionLote.map(f => f.propuestaReserva);
                     const datos = tipo => propuestas.filter(p => p.tipo === tipo).map(p => p.datos);
-                    const tarifas = await Promise.all(datos("tarifa").map(async d => ({...d, firma_iva:await previsualizarTarifa(cliente, d)})));
+                    const tarifas = await Promise.all(datos("tarifa").map(async d => { const firma = await previsualizarTarifa(cliente, d); return {...d,...(firma !== null ? {firma_iva:firma} : {})}; }));
                     const crear = datos("crear");
                     if (crear.length) {
                         const {data,error} = await cliente.rpc("haiku_crear_lote_listado_cloudbeds_asistente_v2", {p_reservas:crear});

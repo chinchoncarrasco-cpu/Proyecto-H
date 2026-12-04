@@ -503,3 +503,23 @@ test("Consulta informal admite Cloudbed y conserva la acción específica de tar
     assert.equal(api.esSolicitud("Compara tarifas del PDF de Cloudbeds"), false);
     assert.equal(api.esSolicitud("Compara el Libro con Proyecto H"), false);
 });
+
+test("El informe de reservas consulta los comprobantes del Libro sin convertir el total en un pago", () => {
+    const [r] = api.preparar([exportarReservas([...filaReserva.slice(0,6),90000,...filaReserva.slice(7)])]);
+    const pago={tipo_movimiento:"alojamiento",estado_pago:"registrado_en_libro",pago_recibido:true,moneda:"CLP",monto:80000,
+        fecha_comprobante:entrada,medio_pago:"transferencia",concepto:"Alojamiento",origen:{hoja:"Nov26",celda:"A31"}};
+    const extra={tipo_movimiento:"servicio",estado_pago:"registrado_en_libro",pago_recibido:true,moneda:"CLP",monto:10000,
+        fecha_comprobante:salida,medio_pago:null,concepto:"Late Check-out",origen:{hoja:"Nov26",celda:"A32"}};
+    const lr={...libro,reservas:[{...libro.reservas[0],pagos:[pago],pagos_sin_asociacion:[extra]}]};
+    const salidaComparada=comparar([r],{libro:{hojas:[lr]}})[0];
+    assert.equal(salidaComparada.comprobantesLibro.total,90000);
+    assert.equal(salidaComparada.comprobantesLibro.coincidePagado,true);
+    assert.equal(salidaComparada.comprobantesLibro.comprobantes.length,2);
+    assert.equal(salidaComparada.comprobantesLibro.comprobantes[0].medio,"transferencia");
+    assert.deepEqual(salidaComparada.comprobantesLibro.comprobantes[1].pendientes,["Asociación por revisar","Medio sin especificar"]);
+    assert.equal(salidaComparada.pagoIncorporable,null,"el total agregado no genera un comprobante inventado");
+    assert.deepEqual(lr.reservas[0].pagos,[pago],"consulta sin alterar los pagos del Libro");
+    const deduplicado=comparar([r],{libro:{hojas:[{...lr,reservas:[{...lr.reservas[0],pagos_sin_asociacion:[pago,extra]}]}]}})[0];
+    assert.equal(deduplicado.comprobantesLibro.total,90000,"no suma dos veces la misma celda");
+    assert.equal(comparar([r],{libro:{finanzas:false,hojas:[lr]}})[0].comprobantesLibro,null,"respeta el acceso a datos financieros");
+});

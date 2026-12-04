@@ -391,6 +391,20 @@ async function prepararLote(page, tema, total = 3, soloUltima = false) {
             await incorporarSeleccion.hover();
             const contraste=await incorporarSeleccion.evaluate(e=>({color:getComputedStyle(e).color,fondo:getComputedStyle(e).backgroundColor}));
             assert.notEqual(contraste.color,contraste.fondo,"el botón conserva contraste al pasar el mouse");
+            await page.evaluate(async()=>{
+                const p={monto:10000,fecha:"2026-12-03",medio:null,concepto:"Late Check-out",origen:{hoja:"Dic26",celda:"G74:J74"},pendientes:["Medio sin especificar"]};
+                const fila={tipo:"reserva",resumenReservas:true,titular:"Ignacio",cabana:10,cabanas:[10],id:"prueba-libro",entrada:"2026-12-02",salida:"2026-12-03",estado:"checked_out",origenes:[],
+                    proyecto:{estado:"dato_distinto",diferencias:[{campo:"pagado",cloudbeds:"CLP $159.726",fuente:"CLP $149.726"}]},libro:{estado:"coincide",detalle:"Titular y fechas"},
+                    comprobantesLibro:{comprobantes:[p],total:10000,coincidePagado:false}};
+                await HAIKU_ASISTENTE_CLOUDBEDS_INFORMES_V1.montar(document.querySelector("#informe"),{filas:[fila],documentos:[],errores:[],hojas:[],proyectoDisponible:true});
+            });
+            assert.equal(await informe.getByText("Comprobantes localizados en el Libro · Revisar detalle",{exact:true}).isVisible(),true);
+            const tarjetaLibro=informe.locator(".haku-cloudbeds-informes__tarjeta-reserva");
+            await tarjetaLibro.locator(":scope > summary").click();
+            await informe.getByText("Comprobantes del Libro (1)",{exact:true}).click();
+            assert.equal(await informe.getByText("Medio sin especificar",{exact:true}).first().isVisible(),true);
+            assert.equal(await tarjetaLibro.evaluate(e=>e.open),true);
+            assert.match(await tarjetaLibro.innerText(),/Late Check-out[\s\S]*Dic26/);
             assert.deepEqual(errores, []);
             await page.close();
             console.log("Cloudbeds · navegación comprobada a "+width+" px en tema "+tema);
