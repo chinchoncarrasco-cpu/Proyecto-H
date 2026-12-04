@@ -18,7 +18,12 @@ test('un nombre solo necesita el formato de reserva y señales independientes de
  assert.match(res.advertencias.join(' '),/un solo nombre/);
  assert.equal(normalizar(texto).reservas.length,0);
  assert.equal(conFormato('Irene // 2 ADL // 1 NOCHE').reservas.length,0);
- assert.equal(conFormato('Irene // Rosa Vera // irene@example.test // 2 ADL').reservas.length,0);
+ assert.equal(conFormato('Irene // Rosa Vera // irene@example.test // 2 ADL').reservas[0].titular,'Irene');
+ for(const prefijo of ['PIDE FACTURA','PROMO HAIKU','vienen con perrito mediano']) {
+  const original=`${prefijo} // ${texto}`;
+  assert.equal(conFormato(original).reservas[0].titular,'Irene');
+  assert.equal(conFormato(original).reservas[0].texto_original,original);
+ }
 });
 test('una errata en el verbo no borra la extensión explícita de noches',()=>{
  const d=hoja('Ana Pérez // 1 NOCHE // EXTEINDE 1 NOCHE DIRECTAMENTE');
@@ -42,13 +47,13 @@ test('general actions and objects work beyond the reported literal phrases',()=>
   assert.equal(normalizar(nota).reservas.length,0,nota);
  }
 });
-test('post-data context excludes a trailing instruction without resolving two actual humans by order',()=>{
+test('la celda de estadía conserva al primer titular aunque aparezcan nombres posteriores',()=>{
  const r=normalizar('Ana Pérez // 1 NOCHE // para recepción');assert.equal(r.reservas[0]?.titular,'Ana Pérez');
  for(const texto of ['Ana Pérez // Juan Soto // 1 NOCHE','Ana Pérez // 1 NOCHE // Juan Soto','Ana Pérez // contacto@example.test // juan soto']){
-  const r=normalizar(texto);assert.equal(r.reservas.length,0);assert.match(r.advertencias.join(' '),/varios posibles titulares/);
+  const r=normalizar(texto);assert.equal(r.reservas[0].titular,'Ana Pérez');assert.equal(r.reservas[0].texto_original,texto);
  }
 });
-test('una propuesta de matrimonio es una nota y conserva al titular sin resolver nombres realmente ambiguos',()=>{
+test('una propuesta de matrimonio y otros nombres posteriores conservan al titular inicial',()=>{
  for(const nota of ['PROPUESTA MATRIMONIO','Propuesta de matrimonio','PEDIDA DE MANO']){
   const texto=`Ana Pérez // ana@example.test // 2 ADL // 1 NOCHE // ${nota} // SOLICITA ESPUMANTE 22PM (CORTESÍA)`;
   const h=normalizar(texto);
@@ -57,8 +62,7 @@ test('una propuesta de matrimonio es una nota y conserva al titular sin resolver
   assert.equal(h.reservas[0].texto_original,texto);
   assert.equal(normalizar(nota).reservas.length,0,nota);
   const dos=normalizar(`Ana Pérez // Juan Soto // 2 ADL // 1 NOCHE // ${nota}`);
-  assert.equal(dos.reservas.length,0);
-  assert.deepEqual(dos.anotaciones[0].titulares_posibles,['Ana Pérez','Juan Soto']);
+  assert.equal(dos.reservas[0].titular,'Ana Pérez');
  }
  // La coincidencia debe ser la expresión completa, no palabras sueltas de un apellido.
  assert.equal(normalizar('Ana Matrimonio // 2 ADL // 1 NOCHE').reservas[0]?.titular,'Ana Matrimonio');
@@ -81,8 +85,7 @@ test('un titular repetido junto a la nota NO MOVER identifica una sola reserva',
  ];
  assert.deepEqual(S.normalizarHoja(d,'Sep26').reservas[0].notas_importantes,['NO MOVER']);
  const duda=normalizar('Lidia Salas // 2 ADL // NO MOVERjuan soto');
- assert.equal(duda.reservas.length,0);
- assert.deepEqual(duda.anotaciones[0].titulares_posibles,['Lidia Salas','NO MOVERjuan soto']);
+ assert.equal(duda.reservas[0].titular,'Lidia Salas');
 });
 test('el orden, la coma y los espacios de un nombre completo no crean un segundo titular',()=>{
  for (const variante of ['Elena Salas','Salas, Elena','ElenaSalas','Éléna  Salas']){
@@ -90,7 +93,7 @@ test('el orden, la coma y los espacios de un nombre completo no crean un segundo
   const texto=`Salas Elena // 2 ADL // Titular: ${variante}`;
   const h=normalizar(texto);
   assert.equal(h.reservas.length,1,texto);
-  assert.equal(h.reservas[0].titular,variante);
+  assert.equal(h.reservas[0].titular,'Salas Elena');
   assert.equal(h.reservas[0].texto_original,texto);
  }
  assert.equal(S.mismaPersona('Salas Elena','Elena Lara'),false);
@@ -116,8 +119,7 @@ test('la etiqueta del titular separa el nombre de los roles, las notas y los ser
  assert.equal(h.reservas[0].texto_original,texto);
  assert.equal(normalizar('Titular: Elena Salas // Elena Slaas // 2 ADL').reservas[0]?.titular,'Elena Salas');
  const dos=normalizar('Elena Salas // Elena Slaas // 2 ADL');
- assert.equal(dos.reservas.length,0);
- assert.deepEqual(dos.anotaciones[0].titulares_posibles,['Elena Salas','Elena Slaas']);
+ assert.equal(dos.reservas[0].titular,'Elena Salas');
 });
 test('una variación de formato entre copias conserva la identidad y detecta las notas cambiadas',()=>{
  const D=require('../js/haiku-libro-diferencias-v1.js');
@@ -130,7 +132,12 @@ test('una variación de formato entre copias conserva la identidad y detecta las
  assert.equal(comparacion.ambiguas.length,0);
  assert.deepEqual(comparacion.modificadas[0].cambios.map(c=>c.campo),['notas_importantes']);
 });
-test('el informe identifica la celda y los candidatos, agrupando sólo la misma duda en ambas versiones',()=>{
+test('el informe conserva avisos ambiguos de fuentes sin el contrato de titular al inicio',()=>{
+ const normalizar = texto => {
+  const h=S.normalizarHoja(hoja(texto),'Sep26'), a=S.analizarTitular(texto);
+  h.reservas=[]; h.advertencias=a.estado==='ambiguo'?['Aviso sintético de fuente anterior']:[]; h.anotaciones=a.estado==='ambiguo'?[{tipo:'reserva_por_identificar',advertencia_hoja:'Aviso sintético de fuente anterior',cabana:2,fecha:'2026-09-12',fechas_ocupadas:['2026-09-12'],origen:{hoja:'Sep26',celda:'C3'},titulares_posibles:a.candidatos.map(c=>c.texto),analisis_titular:a}]:[];
+  return h;
+ };
  const D=require('../js/haiku-libro-diferencias-v1.js');
  const anterior=normalizar('Ana Pérez // 2 ADL // contacto@example.test // Juan Soto');
  const misma=normalizar('Juan Soto // 2 ADL // Ana Pérez');
@@ -156,7 +163,7 @@ test('human names remain eligible alongside operational notes',()=>{
  for(const nombre of ['Agustin Rampa Spinelli','David Sanchez','Katty Vaisman','Andrés Mahecha','Flavia Flores Loyola']){
   assert.equal(normalizar(`${nombre} // Solicita leña // 1 NOCHE`).reservas[0]?.titular,nombre);
  }
- const h=normalizar('Ana Pérez // Juan Soto // 1 NOCHE');assert.equal(h.reservas.length,0);assert.match(h.advertencias.join(' '),/varios posibles titulares/);
+ const h=normalizar('Ana Pérez // Juan Soto // 1 NOCHE');assert.equal(h.reservas[0].titular,'Ana Pérez');
 });
 test('Yervic: request before guest is retained as original information, never selected as titular',()=>{
  const texto='SOLICITA FACTURA // Yervic Enrique // +56 9 1234 5678 // 26.144.154-3 // 2 ADL // 1 NOCHE // FC';
@@ -185,7 +192,7 @@ test('WALK IN es un canal, con espacios o guion, antes o después del titular',(
   }
   assert.equal(normalizar(canal).reservas.length,0);
   const dudosa=normalizar(`Ana Pérez // ${canal} // Juan Soto`);
-  assert.equal(dudosa.reservas.length,0);assert.deepEqual(dudosa.anotaciones[0].titulares_posibles,['Ana Pérez','Juan Soto']);
+  assert.equal(dudosa.reservas[0].titular,'Ana Pérez');
  }
  assert.equal(normalizar('Walk Inés // 2 ADL').reservas[0]?.titular,'Walk Inés');
 });
@@ -197,9 +204,9 @@ test('entregado más un insumo sigue siendo una nota, sin perder al huésped',()
   assert.equal(normalizar(nota).reservas.length,0,nota);
  }
 });
-test('two plausible humans are ambiguous regardless of order or contact position; displaced anchor retains warning',()=>{
+test('el orden de los nombres define al titular dentro de cada celda, incluso con ancla desplazada',()=>{
  for(const texto of ['Ana Pérez // Juan Soto','Juan Soto // Ana Pérez','Ana Pérez // +56 9 1234 5678 // Juan Soto','SOLICITA FACTURA // Ana Pérez // Juan Soto // 1 noche']){
-  for(const desplazada of [false,true]){const h=S.normalizarHoja(hoja(texto,desplazada),'Sep26');assert.equal(h.reservas.length,0);assert.match(h.advertencias.join(' '),/varios posibles titulares/);assert.ok(h.anotaciones.some(a=>a.texto_original===texto));}
+  for(const desplazada of [false,true]){const h=S.normalizarHoja(hoja(texto,desplazada),'Sep26');assert.equal(h.reservas[0].titular,texto.startsWith('Juan Soto')?'Juan Soto':'Ana Pérez');assert.equal(h.reservas[0].texto_original,texto);}
  }
 });
 test('September payment parser and association keep their prior output',()=>{
@@ -214,4 +221,45 @@ test('cancellation context and operational-block classification retain their sep
  const rojo=hoja('POSIBLE LATE CHECK OUT (X COORDINAR)');rojo.celdas.find(c=>c.r===2&&c.c===0).valor='cabaña 10';rojo.celdas.find(c=>c.r===2&&c.c===2).estiloId=0;rojo.estilos=[{fill:{patternType:'solid',fgColor:{rgb:'FFFF0000'}}}];
  const b=S.normalizarHoja(rojo,'Sep26');assert.equal(b.reservas.length,0);assert.equal(b.bloqueos.length,1);assert.equal(b.bloqueos[0].cabana,10);
  rojo.celdas.find(c=>c.r===2&&c.c===2).valor+=' // Ana Pérez // Juan Soto';const conflict=S.normalizarHoja(rojo,'Sep26');assert.equal(conflict.reservas.length,0);assert.equal(conflict.bloqueos.length,1); // Nombres aislados no vencen el rojo estructural.
+});
+
+test('PROMO HAIKU y PIDE FACTURA antes del nombre se conservan y no se vuelven titulares',()=>{
+ for(const [prefijo,nombre] of [['PROMO HAIKU','manuel Enriquez'],['PIDE FACTURA','Jose Manuel'],
+  ['PROMO HAIKU // PIDE FACTURA','Manuel Enríquez'],['PIDE FACTURA // PROMO HAIKU','José Manuel']]) {
+  for(const separador of [' // ',' / ','\n']) {
+   const texto=[prefijo,nombre,'2 ADL','1 NOCHE','vienen con perrito mediano'].join(separador);
+   const d=normalizar(texto),r=d.reservas[0];
+   assert.equal(d.reservas.length,1,texto);assert.equal(r.titular,nombre,texto);
+   assert.equal(r.texto_original,texto);assert.equal(r.adultos,2);
+   assert.equal(r.analisis_titular.titular_al_inicio,true);
+   assert.equal(d.anotaciones.filter(a=>a.tipo==='reserva_por_identificar').length,0);
+   assert.deepEqual(d.pagos,[]);assert.deepEqual(r.servicios,[]);
+  }
+ }
+});
+test('un texto posterior desconocido o con nombres no compite con el titular inicial',()=>{
+ const notas=['vienen con perrito mediano','vienen con una perrita grande','traen dos gatitos',
+  'con un conejo pequeño','el pórtico azul reservado para la sorpresa','consulta especial por la bicicleta familiar',
+  'Mario Ejemplo','Titular: Mario Ejemplo','pedir documentación a la llegada'];
+ for(const nota of notas) {
+  const texto=`Clara Ejemplo // clara@example.test // 2 ADL // 1 NOCHE // ${nota}`;
+  const d=normalizar(texto),r=d.reservas[0];
+  assert.equal(r.titular,'Clara Ejemplo',nota);assert.equal(r.texto_original,texto);
+  assert.equal(r.correo,'clara@example.test');assert.equal(d.reservas.length,1);
+  assert.equal(d.anotaciones.filter(a=>a.tipo==='reserva_por_identificar').length,0);
+ }
+ for(const nota of notas.slice(0,4)) {
+  const texto=`${nota} // Clara Ejemplo // 2 ADL // 1 NOCHE`;
+  assert.equal(normalizar(texto).reservas[0].titular,'Clara Ejemplo',nota);
+  assert.equal(normalizar(nota).reservas.length,0,nota);
+ }
+});
+test('dos bloques distintos de estadía en el mismo día siguen necesitando revisión',()=>{
+ const d=hoja('Clara Ejemplo // 2 ADL // 1 NOCHE');
+ d.combinaciones=[];
+ d.celdas.push({r:2,c:3,valor:'Manuel Ejemplo // 2 ADL // 1 NOCHE'});
+ const h=S.normalizarHoja(d,'Sep26');
+ assert.equal(h.reservas.length,0);
+ assert.equal(h.anotaciones.filter(a=>a.tipo==='reserva_por_identificar').length,2);
+ assert.ok(h.anotaciones.every(a=>a.motivo_identificacion.includes('más de un bloque')));
 });

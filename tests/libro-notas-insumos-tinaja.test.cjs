@@ -66,14 +66,14 @@ for (const nota of [
     assert.equal(leer(nota).reservas.length, 0);
 });
 
-test('las notas no resuelven dos nombres humanos ni excluyen apellidos parecidos a objetos', () => {
+test('la estadía usa al titular inicial y no excluye apellidos parecidos a objetos', () => {
     for (const texto of [
         textoReserva() + ' // Juan Soto',
         'Juan Soto // ' + textoReserva()
     ]) {
         const r = leer(texto);
-        assert.equal(r.reservas.length, 0);
-        assert.match(r.advertencias.join(' '), /varios posibles titulares/);
+        assert.equal(r.reservas[0].titular, texto.startsWith('Juan Soto') ? 'Juan Soto' : 'Persona Ejemplo');
+        assert.equal(r.reservas[0].texto_original, texto);
     }
     for (const nombre of ['Juan Carbón', 'Ana Entrega', 'Juan Utensilios']) {
         assert.equal(leer(nombre + ' // ' + NOTAS).reservas[0]?.titular, nombre);

@@ -25,13 +25,13 @@ test('etiqueta explícita posterior conserva prioridad y elimina sólo una varia
  assert.deepEqual(d.candidatos.map(c=>c.texto),['aurora ficción']);assert.equal(d.duplicados_descartados,2);
  assert.equal(S.mismaPersona('Aurora Ficción','Aurora Ficcionn'),false);
 });
-test('la errata o abreviación sin etiqueta permanece pendiente y se explica',()=>{
+test('sin contexto la errata exige revisión; en la estadía prevalece el titular inicial',()=>{
  for(const otro of ['Aurora Ficcionn','Aurora']){
   const d=S.analizarTitular(`Aurora Ficción // Titular: ${otro} // Bastián Inventado`);
   assert.equal(d.estado,'ambiguo');assert.equal(d.candidatos.length,2);
  }
- const d=leer('Aurora Ficción // Aurora Ficcionn // 2 ADL');assert.equal(d.reservas.length,0);
- assert.match(d.anotaciones[0].analisis_titular.motivos.join(' '),/parecido.*no confirma/);
+ const d=leer('Aurora Ficción // Aurora Ficcionn // 2 ADL');assert.equal(d.reservas[0].titular,'Aurora Ficción');
+ assert.equal(d.reservas[0].analisis_titular.titular_al_inicio,true);
 });
 test('dos personas y dos etiquetas contradictorias no se resuelven por orden ni frecuencia',()=>{
  for(const texto of ['Aurora Ficción // Bastián Inventado','Bastián Inventado // Aurora Ficción','Titular: Aurora Ficción // Titular: Bastián Inventado']){
@@ -100,12 +100,13 @@ test('multicabaña sin vínculo verificado requiere revisión; el grupo existent
  const vinculado=await comparar([a,b],[F.estadia(a),F.estadia(b,{id:'segunda-estadia'})]);
  assert.equal(vinculado.r.comparacion.grupos[0].estado,'asociada');assert.equal(vinculado.r.comparacion.grupos[0].items.length,2);
 });
-test('la ambigüedad y su motivo llegan al informe, sin exponer otros campos privados',async()=>{
+test('el informe usa al titular inicial y no genera ambigüedad por otro nombre posterior',async()=>{
  const data=leer('Titular: Aurora Ficción // Titular: Bastián Inventado // 2 ADL');
  const w=F.web(data),c=F.cliente({reserva_estadias:[],pagos:[],cabanas:[],bloqueos_cabana:[]});
  const r=await w.HAIKU_LIBRO_CONSULTAS.consultar(F.consulta,w.HAIKU_LIBRO_RESERVA_V1,c);
- assert.match(w.HAIKU_LIBRO_CONSULTAS.respuesta(r),/etiquetas de titular contradictorias/);
+ assert.match(w.HAIKU_LIBRO_CONSULTAS.respuesta(r),/Aurora Ficción/);
+ assert.doesNotMatch(w.HAIKU_LIBRO_CONSULTAS.respuesta(r),/Bastián Inventado|titular contradictorias/);
  vm.runInContext(fs.readFileSync(require.resolve('../js/haiku-libro-comparacion-readonly-v1.js'),'utf8'),w);
  const dto=await w.HAIKU_LIBRO_COMPARACION_READONLY_V1.crearNucleo().compararMes({fuente:{libro:w.HAIKU_LIBRO_RESERVA_V1},cliente:c,ahora:F.ahora});
- assert.match(dto.contexto.reservasPorIdentificar[0].motivosIdentificacion.join(' '),/contradictorias/);assert.deepEqual(c.mutaciones,[]);
+ assert.equal(dto.contexto.reservasPorIdentificar.length,0);assert.deepEqual(c.mutaciones,[]);
 });

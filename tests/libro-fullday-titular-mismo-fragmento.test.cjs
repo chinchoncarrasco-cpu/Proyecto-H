@@ -102,15 +102,14 @@ test('el sufijo debe pasar las exclusiones existentes de etiquetas, datos, notas
     }
 });
 
-test('varios nombres humanos siguen ambiguos aunque uno lleve FULLDAY en el mismo fragmento', () => {
+test('Full Day identifica al primer titular y conserva otros nombres como contenido posterior', () => {
     for (const texto of ['FULLDAY Ana Pérez // Juan Soto // 2 ADL',
         'Juan Soto // FULL DAY Ana Pérez // 2 ADL',
         'FULLDAY Ana Pérez // 2 ADL // +56912345678 // Juan Soto',
         'FULL DAY Ana Pérez // FULLDAY Juan Soto // 2 ADL']) {
         const resultado = leer(texto);
-        assert.equal(resultado.reservas.length, 0, texto);
-        assert.match(resultado.advertencias.join(' '), /varios posibles titulares/, texto);
-        assert.ok(resultado.anotaciones.some(a => a.texto_original === texto), texto);
+        assert.equal(resultado.reservas[0].titular, texto.startsWith('Juan Soto') ? 'Juan Soto' : 'Ana Pérez', texto);
+        assert.equal(resultado.reservas[0].texto_original, texto);
     }
 });
 

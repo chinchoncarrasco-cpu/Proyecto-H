@@ -119,11 +119,11 @@ test('nombre junto al RUT, rótulo de huésped y puntuación no ocultan una iden
  assert.equal(leer(agencia).reservas[0]?.titular,'Ana Pérez');
  assert.equal(leer(agencia).reservas[0]?.rut_documento,'12345678-5');
  const dos=hoja();campo(dos,2,2).valor='Ana Pérez Rut: 12345678-5 // Pedro Silva Rut: 11111111-1 // 2 ADL';
- assert.equal(leer(dos).reservas.length,0);
- assert.deepEqual(leer(dos).anotaciones[0].titulares_posibles,['Ana Pérez','Pedro Silva']);
+ assert.equal(leer(dos).reservas[0].titular,'Ana Pérez');
+ assert.equal(leer(dos).reservas[0].rut_documento,'12345678-5');
  campo(dos,2,2).valor='Ana Pérez12345678-5 // Pedro Silva 11111111-1 // BOOKER Rosa Vega // 2 ADL';
- assert.equal(leer(dos).reservas.length,0);
- assert.deepEqual(leer(dos).anotaciones[0].titulares_posibles,['Ana Pérez','Pedro Silva']);
+ assert.equal(leer(dos).reservas[0].titular,'Ana Pérez');
+ assert.equal(leer(dos).reservas[0].rut_documento,'12345678-5');
 });
 
 test('un RUT ya escrito tras pedir rut y una fecha administrativa tras cama adicional se conservan',()=>{

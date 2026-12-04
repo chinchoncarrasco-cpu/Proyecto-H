@@ -60,37 +60,29 @@ test('las notas de matrimonio y de entrega no impiden asociar al titular de la r
   assert.deepEqual(h.cliente.mutaciones,[]);
  }
 });
-test('dos titulares reales permanecen visibles, sin crear una reserva arbitraria',async()=>{
+test('una celda de estadía identifica al primer titular y conserva el contenido posterior',async()=>{
  const h=pagina('Ana Pérez // Juan Soto // 2 ADL // 2 noches // WALK IN'),r=await h.consultar();
- assert.equal(r.reservas.length,0);assert.equal(r.reservas_por_identificar.length,1);
- const a=r.reservas_por_identificar[0];assert.equal(a.cabana,5);assert.equal(a.origen.celda,'X7');
- assert.deepEqual(Array.from(a.titulares_posibles),['Ana Pérez','Juan Soto']);
- assert.equal(h.Q.modeloPresentacionComparacion(r).contadores.reservasPorIdentificar,1);
- const mensaje=h.Q.respuesta(r);assert.match(mensaje,/RESERVAS POR IDENTIFICAR/);assert.match(mensaje,/Ana Pérez \/ Juan Soto/);
- assert.doesNotMatch(mensaje,/No encontré reservas claramente faltantes/);
- const v=vista(h.w);v.render(r);
- const aviso=v.out.querySelectorAll('details').find(d=>d.querySelector('summary')?.['aria-label']==='Reservas por identificar (1)');
- assert.ok(aviso?.open);assert.match(aviso.textContent,/CAB 5/);assert.match(aviso.textContent,/Falta aclarar quién es el titular/);
- assert.match(v.out.textContent,/comparación está incompleta/);
- const plan=await h.Q.prepararIncorporacion(r,new Map(),new Set(),h.cliente);
- assert.equal(plan.items.filter(i=>i.categoria==='nuevas').length,0);assert.deepEqual(h.cliente.mutaciones,[]);
+ assert.equal(r.reservas.length,1);assert.equal(r.reservas[0].titular,'Ana Pérez');
+ assert.equal(r.reservas_por_identificar.length,0);
+ assert.equal(h.Q.modeloPresentacionComparacion(r).contadores.reservasPorIdentificar,0);
+ const v=vista(h.w);v.render(r);assert.match(v.out.textContent,/Ana Pérez/);
+ assert.deepEqual(h.cliente.mutaciones,[]);
 });
-test('las dudas respetan titular, CAB y todos los días ocupados, no sólo el ingreso',async()=>{
+test('el titular inicial se consulta por CAB, nombre y todos los días ocupados',async()=>{
  const h=pagina('Ana Pérez // Juan Soto // 2 ADL // 2 noches');
  for(const [texto,cantidad] of [
-  ['Libro: CAB 5 el 07-11-2026',1],['Libro: CAB 5 el 08-11-2026',0],['Libro: CAB 4 el 07-11-2026',0],
+  ['Libro: CAB 5 el 07-11-2026',1],['Libro: CAB 5 el 08-11-2026',1],['Libro: CAB 4 el 07-11-2026',0],
   ['Libro: reserva de Ana Pérez',1],['Libro: reserva de Otra Persona',0]]){
-  const r=await h.consultar(texto);assert.equal(r.reservas_por_identificar.length,cantidad,texto);
-  if(cantidad){const v=vista(h.w);v.consulta(r);assert.match(v.out.textContent,/Reservas por identificar/);}
+  const r=await h.consultar(texto);assert.equal(r.reservas.length,cantidad,texto);assert.equal(r.reservas_por_identificar.length,0);
+  if(cantidad){const v=vista(h.w);v.consulta(r);assert.match(v.out.textContent,/Ana Pérez/);}
  }
 });
-test('el informe mensual exporta la reserva sin identificar y declara cobertura incompleta',async()=>{
+test('el informe mensual reconoce al titular inicial sin generar una duda por nombres posteriores',async()=>{
  const h=pagina('Ana Pérez // Juan Soto // 2 ADL // 2 noches');
  vm.runInContext(fs.readFileSync(require.resolve('../js/haiku-libro-comparacion-readonly-v1.js'),'utf8'),h.w);
  const d=await h.w.HAIKU_LIBRO_COMPARACION_READONLY_V1.crearNucleo().compararMes({
   fuente:{libro:h.w.HAIKU_LIBRO_RESERVA_V1},cliente:h.cliente,ahora:'2026-11-07T12:00:00Z'});
- assert.equal(d.status,'incompleto');assert.equal(d.presentacion.reservasPorIdentificar,1);
- assert.equal(d.contexto.reservasPorIdentificar[0].cabana,5);assert.equal(d.contexto.reservasPorIdentificar[0].origen.celda,'X7');
- assert.deepEqual(Array.from(d.contexto.reservasPorIdentificar[0].titularesPosibles),['Ana Pérez','Juan Soto']);
+ assert.equal(d.presentacion.reservasPorIdentificar,0);
+ assert.equal(d.contexto.reservasPorIdentificar.length,0);
  assert.deepEqual(h.cliente.mutaciones,[]);
 });

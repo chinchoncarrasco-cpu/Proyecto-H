@@ -250,9 +250,10 @@
             /^no\s+hacerles?\s+firmar\b/.test(t) || /\b(?:pedir|solicitar)\s+(?:rut|documento|telefono|correo)\b/.test(t);
         const insumosAdicionales = /^(?:implementos\s+(?:de\s+|para\s+)?asado|minipimer\b|mortero\b|tabla\s+de\s+picar\b)/.test(t);
         const noShow = /^(?:reserva\s+)?no\s*show$/.test(t);
-        const acompanamientoMascota = /^(?:(?:viene|vienen|vendra|vendran|trae|traen|lleva|llevan|llega|llegan)\s+(?:con\s+)?|con\s+)(?:\d+\s+)?mascotas?\b/u;
+        const acompanamientoMascota = /^(?:(?:viene|vienen|vendra|vendran|trae|traen|lleva|llevan|llega|llegan)\s+(?:con\s+)?|con\s+)(?:(?:\d+|un|una|dos|tres)\s+)?(?:mascotas?|perr(?:[oa]s?|it[oa]s?)|gat(?:[oa]s?|it[oa]s?)|conej(?:[oa]s?|it[oa]s?))\b/u;
         // Tras datos de la estadía, las frases preposicionales son contexto operativo.
-        // Un segundo nombre humano sigue compitiendo, incluso después del teléfono.
+        // La clasificación genérica conserva los nombres; la celda de estadía
+        // identifica al primer titular válido sin reemplazarlo por campos posteriores.
         const contextoPosterior = posteriorADatos && /^(?:para|con|por|sobre|respecto a)\s+/.test(t);
         return notaOperativa(texto) || accion.test(t) || estado.test(t) || contexto.test(t) || condicion.test(t) || objetos.test(t) ||
             entregaInsumos.test(t) || tareaRecepcion || insumosAdicionales || noShow || acompanamientoMascota.test(t) ||
@@ -365,7 +366,7 @@
             return {texto,tipo,...(rol ? {rol} : {}),...(nombreEtiquetado && texto===nombre ? {titular_explicito:true} : {})};
         });
     }
-    function analizarTitular(texto, reservaConFormato = false, mejorado = true) {
+    function analizarTitular(texto, reservaConFormato = false, mejorado = true, {titularAlInicio = false} = {}) {
         const porNombre=new Map();
         const fragmentos=clasificarFragmentos(texto,mejorado);
         let duplicados=0;
@@ -377,7 +378,9 @@
         }
         // Un nombre corto sin etiqueta necesita el bloque de reserva, más
         // ocupación y un dato de identidad escrito en la propia celda.
-        const primero=fragmentos.find(x=>x.tipo!=='etiqueta');
+        const primero=fragmentos.find(x=>titularAlInicio
+            ? !x.rol && !['etiqueta','nota_operativa','dato_estructurado'].includes(x.tipo)
+            : x.tipo!=='etiqueta');
         if (reservaConFormato && primero?.tipo==='otro' && /^[\p{Lu}][\p{Ll}\p{M}]{2,}$/u.test(primero.texto)) {
             const datos=fragmentos.filter(f=>f.tipo==='dato_estructurado'&&!f.rol);
             const ocupacion=datos.some(f=>/^\d+\s*(?:adl|adlt|adultos?|noches?)\b/.test(normalizar(f.texto)));
@@ -398,6 +401,18 @@
             const previo=unicos.findIndex(x=>mismaPersona(x.texto,candidato.texto));
             if (previo<0) unicos.push(candidato);
             else { duplicados++; if (candidato.titular_explicito && !unicos[previo].titular_explicito) unicos[previo]=candidato; }
+        }
+        // En una celda de estadía el Libro registra un único titular al inicio.
+        // Los campos posteriores son contacto, personas, servicios o notas: no
+        // compiten por la identidad. Este contrato no se aplica a comprobantes,
+        // cancelaciones ni a la identificación genérica de texto sin contexto.
+        if (titularAlInicio && unicos.length) {
+            const inicial = fragmentos.find(f => !f.rol && candidatos.some(c => mismaPersona(f.texto,c.texto))) || unicos[0];
+            const candidato = {...inicial, ...(candidatos.find(c => mismaPersona(inicial.texto,c.texto))?.titular_parcial ? {titular_parcial:true} : {})};
+            return {version:2,estado:'identificado',candidatos:[candidato],
+                criterio:candidato.titular_explicito?'etiqueta_explicita':candidato.titular_parcial?'nombre_parcial_con_contexto':'nombre_en_bloque',
+                titular_al_inicio:true,duplicados_descartados:duplicados,
+                roles_descartados:fragmentos.filter(f=>f.rol).length,motivos:[]};
         }
         const explicitos=unicos.filter(x=>x.titular_explicito);
         const salida=explicitos.length===1 ? unicos.filter(x=>x===explicitos[0]||!varianteTitular(x.texto,explicitos[0].texto)) : unicos;
@@ -1556,7 +1571,7 @@
                 const t = normalizar(cell.valor);
                 const fondo = color(estilos[cell.estiloId]?.fill?.fgColor);
                 const reservaConFormato = ["B4A7D6","D9D2E9","D5A6BD","F4CCCC","EAD1DC"].includes(fondo);
-                const analisisTitular = analizarTitular(cell.valor, reservaConFormato);
+                const analisisTitular = analizarTitular(cell.valor, reservaConFormato, true, {titularAlInicio:true});
                 const candidatos = analisisTitular.candidatos;
                 const diagnosticoTitular = { ...analisisTitular }; delete diagnosticoTitular.candidatos;
                 const nombre = candidatos.length===1 ? candidatos[0].texto : null;

@@ -40,11 +40,10 @@ test('los roles explícitos también se respetan cuando nombre y etiqueta usan c
    assert.equal(leer(sinTitular).reservas.length,0,sinTitular);
   }
  }
- // El rol sólo afecta al campo contiguo, nunca salta un dato ni oculta un segundo huésped.
+ // El rol sólo afecta al campo contiguo; el titular inicial conserva la identidad de la estadía.
  for(const texto of ['Ana Pérez // Camarero // 2 ADL // Pedro Silva',
   'Ana Pérez // Camarero // Rosa Vega // Pedro Silva']) {
-  assert.equal(leer(texto).reservas.length,0,texto);
-  assert.deepEqual(leer(texto).anotaciones[0].titulares_posibles,['Ana Pérez','Pedro Silva']);
+  assert.equal(leer(texto).reservas[0].titular,'Ana Pérez',texto);
  }
 });
 
@@ -86,11 +85,10 @@ test('la anotación de aseo no altera notas, cobro, horarios ni clasificación d
  assert.match(despues.reservas[0].texto_original,/ENTREGADO CARBON/);
 });
 
-test('dos nombres sin rol siguen requiriendo aclaración; el nombre del personal no se veta globalmente', () => {
+test('el titular inicial tiene prioridad; el nombre del personal no se veta globalmente', () => {
  for(const texto of ['Ana Pérez // Pedro Silva // aseo express realizado por Rosa Vega',
   'Ana Pérez // 2 ADL // Pedro Silva // Camarero: Rosa Vega']) {
-  const d=leer(texto);assert.equal(d.reservas.length,0);
-  assert.deepEqual(d.anotaciones[0].titulares_posibles,['Ana Pérez','Pedro Silva']);
+  const d=leer(texto);assert.equal(d.reservas[0].titular,'Ana Pérez');
  }
  for(const nombre of ['Rosa Vega','Pedro Silva','René del Campo','Ana Limpio','Juan del Aseo'])
   assert.equal(leer(`${nombre} // 2 ADL // 2 noches`).reservas[0]?.titular,nombre);
@@ -124,8 +122,7 @@ test('un aviso de boda conserva la nota de la reserva y deja visibles los nombre
  }
  assert.equal(leer(nota).reservas.length,0);
  const ambigua=leer(`${titular} // ${nota} // ROCÍO CASÁN MORA // 2 noches`);
- assert.equal(ambigua.reservas.length,0);
- assert.deepEqual(ambigua.anotaciones[0].titulares_posibles,[titular,'ROCÍO CASÁN MORA']);
+ assert.equal(ambigua.reservas[0].titular,titular);
 });
 
 test('las notas de celebraciones y entregas se reconocen antes y después del titular', () => {
@@ -160,8 +157,7 @@ test('una nota adjunta al nombre se conserva sin prestar sus contactos al titula
   assert.equal(r.telefono,null);
  }
  const d=leer('Ana Pérez - CORTESÍAS DE BODAS // LUNA DEL RÍO // 2 ADL');
- assert.equal(d.reservas.length,0);
- assert.deepEqual(d.anotaciones[0].titulares_posibles,['Ana Pérez','LUNA DEL RÍO']);
+ assert.equal(d.reservas[0].titular,'Ana Pérez');
 });
 
 test('el canal con separador conserva el nombre; NO SHOW describe la reserva, no al titular', () => {
@@ -169,8 +165,7 @@ test('el canal con separador conserva el nombre; NO SHOW describe la reserva, no
   const texto=`${canal} Ana Pérez // 2 ADL // 2 noches // NO SHOW`;
   const d=leer(texto);assert.equal(d.reservas[0]?.titular,'Ana Pérez',texto);
   assert.equal(d.reservas[0].texto_original,texto);
-  const ambigua=leer(texto+' // Pedro Silva');assert.equal(ambigua.reservas.length,0);
-  assert.deepEqual(ambigua.anotaciones[0].titulares_posibles,['Ana Pérez','Pedro Silva']);
+  const ambigua=leer(texto+' // Pedro Silva');assert.equal(ambigua.reservas[0].titular,'Ana Pérez');
  }
  for(const texto of ['BOOKING - pedir rut','Booking - pago pendiente','NO SHOW'])
   assert.equal(leer(texto).reservas.length,0,texto);

@@ -8,7 +8,10 @@ const raw=T.hoja(''),textos=[
  `${T.titular} // aurora@example.invalid // 2 ADL // 2 NOCHES // CHECK-IN EN ACORDEÓN // Datos Facturación:\nNombre: Empresa Imaginaria\nGiro: Investigación\ny la ingeniería\nComuna Imaginaria, Ciudad de Prueba.`,
  'Titular: Bastián Inventado // Titular: Cielo Ejemplo // 2 ADL // 2 NOCHES',
  'Maëlle O’Ficticio-Lenoir // BOOKING // 2 ADL // 2 NOCHES',
- 'Aurora Ficción // Titular: aurora ficción // Aurora Ficcionn // 2 ADL // 2 NOCHES'
+ 'Aurora Ficción // Titular: aurora ficción // Aurora Ficcionn // 2 ADL // 2 NOCHES',
+ 'Clara Ejemplo // clara@example.invalid // 2 ADL // 2 NOCHES // vienen con perrito mediano',
+ 'PROMO HAIKU // Manuel Enríquez // 2 ADL // 2 NOCHES',
+ 'PIDE FACTURA // José Manuel // 2 ADL // 2 NOCHES'
 ];
 raw.celdas=raw.celdas.filter(c=>c.r!==2);raw.combinaciones=[];
 textos.forEach((valor,i)=>{const r=i+2;raw.celdas.push({r,c:0,valor:`cabaña ${i+1}`},{r,c:2,valor,estiloId:0});raw.combinaciones.push({s:{r,c:2},e:{r,c:8}})});
@@ -56,19 +59,17 @@ const server=http.createServer((req,res)=>{
      }catch(e){globalThis.errorInforme=e.message;}finally{globalThis.informeListo=true;}
     };
    },{consulta:F.consulta,ahora:F.ahora});
-   await page.locator('#comparar').click();await page.locator('#haku').getByText(/etiquetas de titular contradictorias/).waitFor();
+   await page.locator('#comparar').click();await page.locator('#haku').getByText(/Clara Ejemplo/).first().waitFor({state:'attached'});
+   await page.locator('#haku details').evaluateAll(items=>items.forEach(item=>item.open=true));
    const estado=await page.evaluate(()=>({titulares:resultadoPrueba.reservas.map(r=>r.titular),
     asociadas:resultadoPrueba.comparacion.filter(r=>r.estado==='asociada').length,mutaciones:clientePrueba.mutaciones}));
-   assert.deepEqual(estado.titulares,[T.titular,'Maëlle O’Ficticio-Lenoir','aurora ficción']);assert.equal(estado.asociadas,1);assert.deepEqual(estado.mutaciones,[]);
+   assert.deepEqual(estado.titulares,[T.titular,'Bastián Inventado','Maëlle O’Ficticio-Lenoir','Aurora Ficción','Clara Ejemplo','Manuel Enríquez','José Manuel']);assert.equal(estado.asociadas,1);assert.deepEqual(estado.mutaciones,[]);
    assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false,'Haku sin desborde');
    await page.screenshot({path:path.join(screenshots,`haku-${width}-${tema}.png`),fullPage:true});
    await page.locator('#ver-informe').click();await page.waitForFunction(()=>globalThis.informeListo);
    assert.equal(await page.evaluate(()=>globalThis.errorInforme),undefined);
-   assert.equal(await page.evaluate(()=>dtoPrueba.contexto.reservasPorIdentificar.length),1);
-   if(width>=500)await page.locator('#informe').getByRole('button',{name:/Reservas por identificar/}).click();
-   else await page.locator('#informe .informe-categoria > summary').filter({hasText:'Reservas por identificar'}).click();
-   await page.locator('#informe').getByText(/etiquetas de titular contradictorias/).waitFor();
-   const informe=await page.locator('#informe').innerText();assert.match(informe,/Bastián Inventado \/ Cielo Ejemplo/);assert.match(informe,/CAB 2/);assert.doesNotMatch(informe,/Empresa Imaginaria/);
+   assert.equal(await page.evaluate(()=>dtoPrueba.contexto.reservasPorIdentificar.length),0);
+   const informe=await page.locator('#informe').innerText();assert.doesNotMatch(informe,/etiquetas de titular contradictorias/);assert.doesNotMatch(informe,/Empresa Imaginaria/);
    assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false,'Informe sin desborde');
    await page.screenshot({path:path.join(screenshots,`informe-${width}-${tema}.png`),fullPage:true});
    assert.deepEqual(await page.evaluate(()=>clientePrueba.mutaciones),[]);assert.deepEqual(externos,[]);assert.deepEqual(errors,[]);
