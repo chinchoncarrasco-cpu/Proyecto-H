@@ -2057,6 +2057,21 @@
                 aplicarServicioExistente(item, decision);
                 continue;
             }
+            // Una prestación histórica sin agenda puede quedar documentada en
+            // una nota de revisión de esa estadía, sin crear un turno ficticio.
+            const destino = item.asociacion?.sistema;
+            const original = item.servicio?.texto_original?.trim();
+            if (!decision.candidatos?.length && !item.fechaFueraEstadia && destino?.estado_estadia === 'checked_out' &&
+                (!item.fecha || !item.hora) && original) {
+                const nota = existentes.notas.find(n => n.reserva_id === destino.reserva_id &&
+                    n.estadia_id === destino.id && n.tipo === `libro_revision_historica:${item.item_id}` &&
+                    n.texto?.endsWith(`\n\nTexto del Libro:\n${original}`));
+                if (nota) {
+                    items[indice] = { ...prepararNota(item.reserva, nota.texto, item.asociacion),
+                        estado:'existente', payload:null };
+                    continue;
+                }
+            }
             item.identidad = decision.reemplazo_libro ? 'MISMO_SERVICIO_MODIFICADO' :
                 decision.estado === "nuevo" ? "NO_EXISTE" : "IDENTIDAD_AMBIGUA";
             item.decision_identidad = decision.reemplazo_libro ? 'modificado' : decision.estado;
