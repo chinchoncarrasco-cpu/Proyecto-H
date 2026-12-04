@@ -239,6 +239,13 @@ async function prepararLote(page, tema, total = 3, soloUltima = false) {
             const primeraTarjeta = informe.locator(".haku-cloudbeds-informes__tarjeta-reserva").first();
             assert.equal(await primeraTarjeta.locator(".haku-cloudbeds-informes__indicador").count(),2);
             assert.equal(await primeraTarjeta.locator(".haku-cloudbeds-informes__indicador").first().isVisible(),true,"H y Libro se ven sin abrir detalles");
+            const posiciones=await primeraTarjeta.evaluate(e=>{
+                const nombre=e.querySelector(".haku-cloudbeds-informes__identidad").getBoundingClientRect();
+                const [h,libro]=[...e.querySelectorAll(".haku-cloudbeds-informes__indicador")].map(x=>x.getBoundingClientRect());
+                return {nombreX:nombre.x,hX:h.x,hBottom:h.bottom,libroTop:libro.top};
+            });
+            assert.ok(posiciones.hX>posiciones.nombreX,"las etiquetas están a la derecha del titular");
+            assert.ok(posiciones.libroTop>=posiciones.hBottom,"Libro queda debajo de H");
             const caja = await informe.locator(".haku-cloudbeds-informes").evaluate(e=>({width:e.clientWidth,scroll:e.scrollWidth}));
             assert.ok(caja.scroll <= caja.width + 1,"el informe no desborda horizontalmente");
             if (process.env.HAKU_SELECTION_SHOTS) {
@@ -355,6 +362,17 @@ async function prepararLote(page, tema, total = 3, soloUltima = false) {
             assert.equal(await informe.getByText("Lista · Ajustar tarifa",{exact:true}).isVisible(),true);
             await informe.locator(".haku-cloudbeds-informes__tarjeta-reserva > summary").click();
             assert.equal(await montos.isVisible(),true,"la comparación de montos se conserva al abrir detalles");
+            assert.equal(await informe.getByText("Ver detalles",{exact:true}).count(),0,"no hay un botón de detalles adicional");
+            await montos.click();
+            assert.equal(await informe.locator(".haku-cloudbeds-informes__tarjeta-reserva").evaluate(e=>e.open),false,"tocar el cuerpo del detalle vuelve a minimizar");
+            const tarjetaTarifa=informe.locator(".haku-cloudbeds-informes__tarjeta-reserva");
+            await tarjetaTarifa.locator("summary").click();
+            assert.equal(await tarjetaTarifa.evaluate(e=>e.open),true);
+            await tarjetaTarifa.locator("summary").click();
+            assert.equal(await tarjetaTarifa.evaluate(e=>e.open),false);
+            await tarjetaTarifa.locator("summary").focus();
+            await page.keyboard.press("Enter");
+            assert.equal(await tarjetaTarifa.evaluate(e=>e.open),true,"el resumen conserva acceso por teclado");
             assert.match(await montos.innerText(),/Actual en Haku[\s\S]*320.000[\s\S]*Según Cloudbeds[\s\S]*295.880/);
             assert.equal(await informe.locator(".haku-cloudbeds-informes__tarjeta-reserva").evaluate(e=>e.open),true);
             await incorporarSeleccion.hover();

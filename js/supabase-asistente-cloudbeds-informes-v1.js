@@ -520,7 +520,7 @@
         let cambio;
         if (fila.resumenReservas) {
             cambio = resumenCambioReserva(fila);
-            resumen.append(cambio, elemento("span", "haku-cloudbeds-informes__ver-detalles", "Ver detalles"));
+            resumen.append(cambio);
         }
         const actualizarIndicadores = () => {
             if (cambio) { const nuevo = resumenCambioReserva(fila); cambio.replaceWith(nuevo); cambio = nuevo; }
@@ -610,6 +610,12 @@
         // repintado. toggle también cubre la apertura hecha por el navegador.
         resumen.addEventListener("click", () => { if (!detalle.open) mostrarDetalle(); });
         detalle.addEventListener("toggle", () => { if (detalle.open) mostrarDetalle(); });
+        if (fila.resumenReservas) detalle.addEventListener("click", evento => {
+            if (evento.defaultPrevented || evento.target.closest?.("summary, button, input, select, textarea, a, label, [role='button'], [contenteditable='true']")) return;
+            if (root.getSelection?.()?.isCollapsed === false) return;
+            if (!detalle.open) mostrarDetalle();
+            detalle.open = !detalle.open;
+        });
         return detalle;
     }
 
