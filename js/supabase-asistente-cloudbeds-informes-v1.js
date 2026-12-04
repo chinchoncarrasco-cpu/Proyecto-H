@@ -260,8 +260,7 @@
     }
 
     function comparacionReserva(nombre, resultado, fila) {
-        const bloque = elemento("section", "haku-cloudbeds-informes__fuente");
-        bloque.append(elemento("strong", "", nombre), elemento("span", `haku-cloudbeds-informes__estado is-${resultado.estado}`, etiqueta(nombre, resultado)));
+        const bloque = elemento("section", "haku-cloudbeds-informes__comparacion-reserva");
         const cambios = [...(resultado.diferencias || [])];
         const tarifa = nombre === "Proyecto H" && fila.propuestaReserva?.tipo === "tarifa" ? fila.propuestaReserva.datos : null;
         if (tarifa && !cambios.some(d => d.campo === "total")) cambios.unshift({campo:"total", fuente:informes.pesos(tarifa.total_actual_esperado), cloudbeds:informes.pesos(tarifa.total_objetivo)});
@@ -269,17 +268,19 @@
             const tabla = elemento("table", "haku-cloudbeds-informes__comparacion");
             tabla.setAttribute("aria-label", `Cambios entre ${nombre} y Cloudbeds`);
             const cabecera = elemento("thead"), encabezado = elemento("tr");
-            for (const texto of ["Dato", nombre === "Proyecto H" ? "Actual en Haku" : "En el Libro", "Cloudbeds"]) {
+            for (const texto of [nombre === "Proyecto H" ? "Actual en Haku" : "En el Libro", "Según Cloudbeds"]) {
                 const celda = elemento("th", "", texto); celda.scope = "col"; encabezado.append(celda);
             }
             cabecera.append(encabezado);
             const cuerpo = elemento("tbody");
             const campos = {total:"Total", pagado:"Pagado", saldo:"Saldo", estado:"Estado", titular:"Titular", entrada:"Entrada", salida:"Salida", cabana:"Cabaña"};
             for (const cambio of cambios) {
-                const renglon = elemento("tr"), campo = elemento("th", "", campos[cambio.campo] || cambio.campo);
-                campo.scope = "row";
-                renglon.append(campo, elemento("td", "", cambio.fuente), elemento("td", "haku-cloudbeds-informes__valor-diferente", cambio.cloudbeds));
-                cuerpo.append(renglon);
+                const titulo = elemento("tr", "haku-cloudbeds-informes__campo-comparado");
+                const campo = elemento("th", "", campos[cambio.campo] || cambio.campo);
+                campo.colSpan = 2; campo.scope = "rowgroup"; titulo.append(campo);
+                const renglon = elemento("tr", "haku-cloudbeds-informes__valores-comparados");
+                renglon.append(elemento("td", "", cambio.fuente), elemento("td", "haku-cloudbeds-informes__valor-diferente", cambio.cloudbeds));
+                cuerpo.append(titulo, renglon);
             }
             tabla.append(cabecera, cuerpo); bloque.append(tabla);
         } else bloque.append(elemento("p", "", resultado.detalle));
@@ -595,14 +596,17 @@
             const fuentes = elemento("div", "haku-cloudbeds-informes__fuentes");
             const originales = elemento("div");
             function actualizarFuentes() {
-                fuentes.replaceChildren(...[["Proyecto H", fila.proyecto], ["Libro", fila.libro]].map(([nombre, r]) =>
+                const comparaciones = [["Proyecto H", fila.proyecto], ["Libro", fila.libro]];
+                fuentes.replaceChildren(...comparaciones.filter(([nombre, r]) => !fila.resumenReservas || r.estado !== "coincide" &&
+                    (r.diferencias?.length || nombre === "Proyecto H" && fila.propuestaReserva?.tipo === "tarifa")).map(([nombre, r]) =>
                     fila.resumenReservas ? comparacionReserva(nombre, r, fila) : bloqueFuente(nombre, r)));
                 if (fila.resumenReservas) {
                     originales.replaceChildren();
                     for (const [nombre, r] of [["Proyecto H", fila.proyecto], ["Libro", fila.libro]]) {
-                        if (!r.dato && !r.origen) continue;
+                        if (r.estado === "coincide") continue;
                         const original = elemento("div", "haku-cloudbeds-informes__original");
                         original.append(elemento("strong", "", nombre));
+                        if (r.detalle) original.append(elemento("p", "", r.detalle));
                         if (r.dato) original.append(elemento("p", "", r.dato));
                         if (r.origen) original.append(elemento("small", "", origen(r.origen)));
                         originales.append(original);

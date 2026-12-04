@@ -365,6 +365,9 @@ async function prepararLote(page, tema, total = 3, soloUltima = false) {
             assert.equal(await informe.getByText("Lista · Ajustar tarifa",{exact:true}).isVisible(),true);
             await informe.locator(".haku-cloudbeds-informes__tarjeta-reserva > summary").click();
             assert.equal(await montos.isVisible(),true,"la comparación de montos se conserva al abrir detalles");
+            assert.equal(await informe.locator(".haku-cloudbeds-informes__detalle .haku-cloudbeds-informes__fuente").count(),0,"no hay cuadros que repiten la fuente o explican coincidencias");
+            assert.equal(await informe.getByText("Titular y fechas coinciden",{exact:true}).count(),0,"las coincidencias se informan sólo en las etiquetas");
+            assert.equal(await montos.locator("thead th").count(),2,"comparación concisa en dos columnas");
             assert.equal(await informe.locator(".haku-cloudbeds-informes__montos").count(),0,"no repite la comparación especial de tarifa");
             assert.equal(await informe.locator(".haku-cloudbeds-informes__respaldo").evaluate(e=>e.open),false,"el respaldo completo está plegado");
             const respaldo=informe.locator(".haku-cloudbeds-informes__respaldo");
@@ -382,7 +385,7 @@ async function prepararLote(page, tema, total = 3, soloUltima = false) {
             await tarjetaTarifa.locator(":scope > summary").focus();
             await page.keyboard.press("Enter");
             assert.equal(await tarjetaTarifa.evaluate(e=>e.open),true,"el resumen conserva acceso por teclado");
-            assert.match(await montos.innerText(),/Actual en Haku[\s\S]*Cloudbeds[\s\S]*320.000[\s\S]*295.880/);
+            assert.match(await montos.innerText(),/Actual en Haku[\s\S]*Según Cloudbeds[\s\S]*320.000[\s\S]*295.880/);
             assert.equal(await informe.locator(".haku-cloudbeds-informes__tarjeta-reserva").evaluate(e=>e.open),true);
             if (process.env.HAKU_SELECTION_SHOTS) await page.screenshot({path:path.join(process.env.HAKU_SELECTION_SHOTS,`comparacion-${width}-${tema}.png`)});
             await incorporarSeleccion.hover();
