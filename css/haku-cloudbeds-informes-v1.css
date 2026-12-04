@@ -151,3 +151,6 @@
 .haku-cloudbeds-informes .haku-cloudbeds-informes__fila > summary.haku-cloudbeds-informes__reserva-seleccion::before {
     left: 34px;
 }
+
+.haku-cloudbeds-informes__pendiente { color: var(--informe-texto); }
+.haku-cloudbeds-informes__pendiente p { margin: 2px 0 6px; color: var(--informe-secundario); }

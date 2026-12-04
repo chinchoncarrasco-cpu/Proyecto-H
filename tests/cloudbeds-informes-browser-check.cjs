@@ -74,8 +74,8 @@ async function preparar(page, tema, movil) {
     }, { tema, movil });
 }
 
-async function prepararLote(page, tema, total = 3) {
-    await page.evaluate(async ({tema,total}) => {
+async function prepararLote(page, tema, total = 3, soloUltima = false) {
+    await page.evaluate(async ({tema,total,soloUltima}) => {
         document.documentElement.dataset.haikuTema = tema;
         window.haikuTienePermiso = () => true;
         const entrada = "2026-12-05", salida = "2026-12-06";
@@ -92,6 +92,10 @@ async function prepararLote(page, tema, total = 3) {
             const i = filas.length;
             const fecha = dia => new Date(Date.UTC(2026,11,dia)).toISOString().slice(0,10);
             filas.push({...filas[0],id:String(9000000000001+i),titular:"Titular extra "+i,entrada:fecha(5+i),salida:fecha(6+i),origenes:[{archivo:"Reservas.xlsx",hoja:"Sheet1",fila:i+2}]});
+        }
+        if (soloUltima) for (const [i,f] of filas.entries()) {
+            f.pagado=i===filas.length-1?0:80000;
+            f.saldo=160000-f.pagado;
         }
         const hojas = [{hoja:"Dic26", cobertura:{geometria:true,pagos:true}, fechas:[...new Set(filas.flatMap(f=>[f.entrada,f.salida]))], reservas:[]}];
         window.HAIKU_LIBRO_RESERVA_V1 = {crearLectura:async()=>({
@@ -120,7 +124,7 @@ async function prepararLote(page, tema, total = 3) {
         const modelo = await HAIKU_ASISTENTE_CLOUDBEDS_INFORMES_V1.analizar([],cliente,null,documentos);
         modelo.filas[1].proyecto.diferencias=[{campo:"pagado",cloudbeds:"CLP $80.000",fuente:"CLP $0"}];
         await HAIKU_ASISTENTE_CLOUDBEDS_INFORMES_V1.montar(document.querySelector("#informe"),modelo,cliente);
-    },{tema,total});
+    },{tema,total,soloUltima});
 }
 
 (async () => {
@@ -213,64 +217,103 @@ async function prepararLote(page, tema, total = 3) {
             assert.equal(await valorDiferente.evaluate(e=>getComputedStyle(e).color),
                 tema === "oscuro" ? "rgb(240, 173, 191)" : "rgb(120, 38, 63)");
             const incorporarSeleccion = informe.getByRole("button",{name:"Incorporar todos los seleccionados",exact:true});
-            const seleccionarTodas = informe.getByRole("button",{name:"Seleccionar todas las disponibles",exact:true});
+            const seleccionarTodas = informe.getByRole("button",{name:"Seleccionar todas las diferencias",exact:true});
+            const desmarcarTodas = informe.getByRole("button",{name:"Desmarcar todas",exact:true});
             const casillas = informe.getByRole("checkbox");
+            const uno = informe.getByRole("checkbox",{name:/Titular uno/});
+            const dos = informe.getByRole("checkbox",{name:/Titular dos/});
+            const tres = informe.getByRole("checkbox",{name:/Titular tres/});
+            const confirmarSeleccion = informe.getByRole("button",{name:/^Confirmar incorporación de/});
             assert.equal(await casillas.count(),3);
             assert.equal(await incorporarSeleccion.isDisabled(),true,"no preselecciona reservas");
-            assert.equal(await casillas.nth(1).isDisabled(),true,"no permite incorporar diferencias sin respaldo");
+            assert.equal(await casillas.nth(1).getAttribute("aria-label"),await tres.getAttribute("aria-label"),"las reservas listas se muestran primero");
+            assert.equal(await dos.isEnabled(),true,"una diferencia puede marcarse aunque necesite revisión");
+            await dos.check();
+            assert.equal(await dos.isChecked(),true);
+            await incorporarSeleccion.click();
+            const lote = informe.locator(".haku-cloudbeds-informes__lote");
+            assert.match(await lote.innerText(),/requieren revisión antes de incorporarse/);
+            assert.match(await lote.innerText(),/informe de transacciones/);
+            assert.equal(await confirmarSeleccion.count(),0,"no se confirma un lote sin cambios listos");
+            assert.equal(await page.evaluate(()=>escriturasLote.length),0);
+            await desmarcarTodas.click();
             await seleccionarTodas.click();
-            assert.equal(await casillas.nth(0).isChecked(),true);
-            assert.equal(await casillas.nth(1).isChecked(),false);
-            assert.equal(await casillas.nth(2).isChecked(),true);
-            await casillas.nth(2).uncheck();
-            assert.equal(await informe.locator(".haku-cloudbeds-informes__fila").nth(2).getAttribute("open"),null,"seleccionar no abre el detalle");
+            assert.equal(await uno.isChecked(),true);
+            assert.equal(await dos.isChecked(),true);
+            assert.equal(await tres.isChecked(),true);
+            await tres.uncheck();
+            assert.equal(await tres.evaluate(el=>el.closest("details").open),false,"seleccionar no abre el detalle");
             await incorporarSeleccion.click();
-            assert.match(await informe.locator(".haku-cloudbeds-informes__lote").innerText(),/1 cambio/);
-            assert.doesNotMatch(await informe.locator(".haku-cloudbeds-informes__lote").innerText(),/Titular tres/);
-            await casillas.nth(2).check();
-            assert.equal(await informe.locator(".haku-cloudbeds-informes__lote").isVisible(),false,"cambiar selección invalida la preparación anterior");
-            await informe.getByRole("button",{name:"Desmarcar todas",exact:true}).click();
-            assert.equal(await incorporarSeleccion.isDisabled(),true);
-            assert.equal(await casillas.nth(0).isChecked(),false);
-            await casillas.nth(0).check();
+            assert.match(await lote.innerText(),/1 cambio con respaldo/);
+            assert.match(await lote.innerText(),/1 reserva requiere revisión/);
+            assert.match(await lote.innerText(),/Titular dos/);
+            assert.doesNotMatch(await lote.innerText(),/Titular tres/);
+            await dos.uncheck();
+            assert.equal(await lote.isVisible(),false,"cambiar selección invalida la preparación anterior");
             await incorporarSeleccion.click();
-            await informe.getByRole("button",{name:"Confirmar incorporación",exact:true}).click();
+            await confirmarSeleccion.click();
             await informe.getByText("1 cambio aplicado en Proyecto H.",{exact:true}).waitFor();
-            assert.deepEqual(await page.evaluate(()=>escriturasLote[0].args.p_reservas.map(r=>r.cloudbeds_id)),["9000000000001"],"sólo se incorpora la reserva seleccionada");
+            assert.deepEqual(await page.evaluate(()=>escriturasLote[0].args.p_reservas.map(r=>r.cloudbeds_id)),["9000000000001"],"sólo se incorpora la reserva marcada y preparada");
             assert.equal(await incorporarSeleccion.isDisabled(),true);
+
             await prepararLote(page, tema);
             await seleccionarTodas.click();
-            // Selection survives filters; select-all never includes blocked rows.
             await informe.getByRole("combobox",{name:"Resultado de comparación"}).selectOption("coinciden");
             await informe.getByRole("combobox",{name:"Resultado de comparación"}).selectOption("todos");
-            assert.equal(await casillas.nth(0).isChecked(),true);
-            assert.equal(await casillas.nth(2).isChecked(),true);
+            assert.equal(await uno.isChecked(),true);
+            assert.equal(await dos.isChecked(),true);
+            assert.equal(await tres.isChecked(),true);
             await incorporarSeleccion.click();
-            assert.match(await informe.locator(".haku-cloudbeds-informes__lote").innerText(),/2 cambios/);
+            assert.match(await lote.innerText(),/2 cambios con respaldo/);
+            assert.match(await lote.innerText(),/1 reserva requiere revisión/);
             assert.equal(await page.evaluate(()=>escriturasLote.length),0);
-            await informe.getByRole("button",{name:"Confirmar incorporación",exact:true}).click();
+            await confirmarSeleccion.click();
             await informe.getByText("2 cambios aplicados en Proyecto H.",{exact:true}).waitFor();
             const escrituras = await page.evaluate(()=>escriturasLote);
             assert.equal(escrituras.length,1);
             assert.equal(escrituras[0].nombre,"haiku_crear_lote_listado_cloudbeds_asistente_v2");
             assert.deepEqual(escrituras[0].args.p_reservas.map(r=>r.cloudbeds_id),["9000000000001","9000000000003"]);
+            assert.equal(await dos.isChecked(),true,"la selección pendiente se conserva después de aplicar el resto");
+            assert.equal(await uno.isChecked(),false);
+            assert.equal(await tres.isChecked(),false);
             assert.deepEqual(errores, []);
+
             await prepararLote(page, tema, 25);
             await seleccionarTodas.click();
             assert.equal(await casillas.count(),20);
             await informe.getByRole("button",{name:"Mostrar más",exact:true}).click();
             assert.equal(await casillas.count(),25);
-            assert.equal(await casillas.nth(24).isChecked(),true,"seleccionar todas incluye las filas todavía no montadas");
-            await informe.getByRole("button",{name:"Desmarcar todas",exact:true}).click();
+            const ultima = informe.getByRole("checkbox",{name:/Titular extra 24/});
+            assert.equal(await ultima.isChecked(),true,"seleccionar todas incluye las filas todavía no montadas");
+            await desmarcarTodas.click();
             assert.equal(await informe.getByRole("checkbox",{checked:true}).count(),0);
-            await casillas.nth(24).check();
+            await ultima.check();
             await incorporarSeleccion.click();
-            await informe.getByRole("button",{name:"Confirmar incorporación",exact:true}).click();
+            await confirmarSeleccion.click();
             await informe.getByText("1 cambio aplicado en Proyecto H.",{exact:true}).waitFor();
             assert.deepEqual(await page.evaluate(()=>escriturasLote[0].args.p_reservas.map(r=>r.cloudbeds_id)),["9000000000025"]);
+
+            await prepararLote(page,tema,39,true);
+            assert.equal(await casillas.count(),20);
+            assert.match(await casillas.first().getAttribute("aria-label"),/Titular extra 38/,"la única incorporación disponible se muestra primero, aunque su origen sea la fila 39");
+            await casillas.first().check();
+            assert.equal(await casillas.first().isChecked(),true);
+            await incorporarSeleccion.click();
+            await confirmarSeleccion.click();
+            await informe.getByText("1 cambio aplicado en Proyecto H.",{exact:true}).waitFor();
+            assert.deepEqual(await page.evaluate(()=>escriturasLote[0].args.p_reservas.map(r=>r.cloudbeds_id)),["9000000000039"]);
+
+            await prepararLote(page,tema);
+            await uno.check();
+            await incorporarSeleccion.click();
+            await page.evaluate(()=>{window.haikuTienePermiso=()=>false;});
+            await confirmarSeleccion.click();
+            await lote.getByText(/Cambió una reserva o su respaldo/).waitFor();
+            assert.equal(await page.evaluate(()=>escriturasLote.length),0,"revalida sesión, permisos y respaldo antes de escribir");
             if (process.env.HAKU_SELECTION_SHOTS) {
                 await prepararLote(page,tema);
                 await seleccionarTodas.click();
+                await incorporarSeleccion.click();
                 fs.mkdirSync(process.env.HAKU_SELECTION_SHOTS,{recursive:true});
                 await page.screenshot({path:path.join(process.env.HAKU_SELECTION_SHOTS,`seleccion-${width}-${tema}.png`)});
             }

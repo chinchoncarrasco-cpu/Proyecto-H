@@ -287,6 +287,20 @@
         return permite("reservas.editar") && (tipo !== "tarifa" || permite("pagos.ver") && permite("pagos.registrar"));
     }
 
+    function motivoRevisionReserva(fila) {
+        if (fila.propuestaReserva && !permiteAplicarReserva(fila.propuestaReserva)) return "Tu usuario no tiene permiso para aplicar este cambio.";
+        if (fila.proyecto.estado === "coincide") return "Proyecto H ya coincide con Cloudbeds. La diferencia pertenece al Libro.";
+        if (fila.conflicto || fila.repetida) return "El archivo contiene datos contradictorios o repetidos. Revisa las filas de origen antes de incorporar.";
+        if (fila.multiple) return "La reserva reúne varias cabañas y el informe trae montos del grupo. Revisa el desglose por cabaña.";
+        if (["hospedada", "checked_out", "cancelada", "no_show"].includes(fila.estado)) return "Revisa el estado en Ver reserva. El listado no confirma automáticamente ingresos, salidas ni cancelaciones.";
+        const campos = (fila.proyecto.diferencias || []).map(d => d.campo);
+        if (campos.includes("pagado") || campos.includes("saldo") || fila.proyecto.estado === "falta" && fila.pagado > 0) {
+            return "El listado trae el total pagado, pero no los comprobantes. Para incorporar abonos, adjunta también el informe de transacciones con su detalle.";
+        }
+        if (fila.fullDay) return "Revisa la fecha y los datos de Full Day en Ver reserva antes de aplicar esta diferencia.";
+        return fila.proyecto.detalle || "Falta comprobar la identidad, las fechas o el respaldo del cambio. Abre el detalle de la reserva.";
+    }
+
     async function previsualizarTarifa(cliente, datos) {
         const {data,error}=await cliente.rpc("haiku_previsualizar_tarifa_cloudbeds_v1",{
             p_reserva_id:datos.reserva_id,p_estadia_id:datos.estadia_id,p_total_objetivo:datos.total_objetivo
@@ -547,7 +561,7 @@
                 cuerpo.append(acciones, revision, aviso, avisoReserva);
             }
             if (fila.resumenReservas && !fila.propuestaReserva && (diferencias(fila) || dudas(fila))) {
-                cuerpo.append(elemento("p", "", "Requiere revisión: esta diferencia no tiene un cambio preparado para incorporar en lote."));
+                cuerpo.append(elemento("p", "", motivoRevisionReserva(fila)));
             }
             detalle.append(cuerpo);
         }
@@ -633,7 +647,7 @@
             const mas = elemento("button", "haku-cloudbeds-informes__mas", "Mostrar más");
             mas.type = "button";
             const incorporarTodas = elemento("button", "haku-cloudbeds-informes__principal", "Incorporar todos los seleccionados");
-            const seleccionarTodas = elemento("button", "", "Seleccionar todas las disponibles");
+            const seleccionarTodas = elemento("button", "", "Seleccionar todas las diferencias");
             seleccionarTodas.type = "button";
             const desmarcarTodas = elemento("button", "", "Desmarcar todas");
             desmarcarTodas.type = "button";
@@ -663,18 +677,22 @@
             let montadas = new WeakMap(), gruposMontados = new WeakMap();
             const confirmaciones = new Set(), seleccionadas = new Set(), casillas = new Map();
             const elegible = f => Boolean(f.propuestaReserva && permiteAplicarReserva(f.propuestaReserva));
+            const seleccionable = f => Boolean(f.resumenReservas && (f.propuestaReserva || ["dato_distinto", "falta", "por_verificar"].includes(f.proyecto.estado)));
             function actualizarSeleccion() {
-                for (const f of seleccionadas) if (!elegible(f)) seleccionadas.delete(f);
+                for (const f of seleccionadas) if (!seleccionable(f)) seleccionadas.delete(f);
                 for (const [f, input] of casillas) {
                     input.checked = seleccionadas.has(f);
-                    input.disabled = !elegible(f) || confirmaciones.size > 0;
+                    input.disabled = !seleccionable(f) || confirmaciones.size > 0;
                 }
                 const disponibles = filas.filter(elegible).length;
                 incorporarTodas.disabled = !seleccionadas.size || confirmaciones.size > 0;
                 desmarcarTodas.disabled = !seleccionadas.size || confirmaciones.size > 0;
-                seleccionarTodas.disabled = !disponibles || confirmaciones.size > 0;
-                estadoSeleccion.textContent = `${cantidad(seleccionadas.size, "reserva")} seleccionada${seleccionadas.size === 1 ? "" : "s"} · ${disponibles} disponibles para incorporar.` +
-                    (disponibles ? " Las demás requieren revisar la diferencia o ya coinciden." : " No hay cambios preparados para incorporar; revisa el detalle de las diferencias.");
+                seleccionarTodas.disabled = !filas.some(seleccionable) || confirmaciones.size > 0;
+                const listas = [...seleccionadas].filter(elegible).length;
+                const pendientes = seleccionadas.size - listas;
+                estadoSeleccion.textContent = seleccionadas.size
+                    ? `${cantidad(seleccionadas.size, "reserva")} seleccionada${seleccionadas.size === 1 ? "" : "s"} · ${listas} lista${listas === 1 ? "" : "s"} para incorporar · ${pendientes} por revisar.`
+                    : `Marca las diferencias que quieres incorporar. ${disponibles} listas para aplicar; las demás mostrarán qué falta revisar.`;
             }
             function cambiarSeleccion() {
                 seleccionLote = [];
@@ -682,7 +700,7 @@
                 actualizarSeleccion();
             }
             seleccionarTodas.addEventListener("click", () => {
-                for (const f of filas) if (elegible(f) && porCategoria(f, tipos.value) && porEstado(f, filtros.value)) seleccionadas.add(f);
+                for (const f of filas) if (seleccionable(f) && porCategoria(f, tipos.value) && porEstado(f, filtros.value)) seleccionadas.add(f);
                 cambiarSeleccion();
             });
             desmarcarTodas.addEventListener("click", () => { seleccionadas.clear(); cambiarSeleccion(); });
@@ -718,11 +736,11 @@
                         const input = elemento("input", "haku-cloudbeds-informes__casilla");
                         input.type = "checkbox";
                         input.setAttribute("aria-label", `Seleccionar reserva de ${fila.titular || fila.id} · ${informes.cab(fila.cabana) || fila.cabanas?.map(informes.cab).join(", ")}`);
-                        input.title = elegible(fila) ? "Seleccionar para incorporar" :
-                            diferencias(fila) || dudas(fila) ? "Requiere revisión: no hay un cambio preparado para incorporar." : "Sin cambios para incorporar.";
+                        input.title = elegible(fila) ? "Seleccionar para incorporar" : seleccionable(fila)
+                            ? "Seleccionar para revisar e incorporar" : motivoRevisionReserva(fila);
                         input.addEventListener("click", e => e.stopPropagation());
                         input.addEventListener("change", () => {
-                            if (input.checked && elegible(fila)) seleccionadas.add(fila);
+                            if (input.checked && seleccionable(fila)) seleccionadas.add(fila);
                             else seleccionadas.delete(fila);
                             cambiarSeleccion();
                         });
@@ -789,7 +807,7 @@
                     mostradas.set(b, coinciden);
                     return true;
                 });
-                const prioridad = b => mostradas.get(b).some(puedeIncorporar) ? 0 :
+                const prioridad = b => mostradas.get(b).some(f => puedeIncorporar(f) || elegible(f)) ? 0 :
                     mostradas.get(b).some(diferencias) ? 1 : mostradas.get(b).some(dudas) ? 2 : 3;
                 visibles.sort((a, b) => prioridad(a) - prioridad(b));
                 desde = 0;
@@ -804,21 +822,29 @@
                 seleccionLote = elegibles();
                 lote.hidden = false;
                 confirmarLote.hidden = !seleccionLote.length;
+                const pendientes = filas.filter(f => seleccionadas.has(f) && !elegible(f));
                 listaLote.replaceChildren(...seleccionLote.map(f => {
                     const {tipo, datos, soloCloudbeds, desgloseEstimado} = f.propuestaReserva;
                     const accion = tipo === "tarifa" ? `Tarifa ${informes.pesos(datos.total_actual_esperado)} → ${informes.pesos(datos.total_objetivo)}` : rotulosReserva[tipo];
                     return elemento("li", "", partes(f.titular, informes.cab(f.cabana), accion,
                         soloCloudbeds && "Falta en Libro", desgloseEstimado && "Ocupación sin desglose"));
                 }));
+                for (const f of pendientes) {
+                    const item = elemento("li", "haku-cloudbeds-informes__pendiente");
+                    item.append(elemento("strong", "", partes(f.titular, informes.cab(f.cabana) || f.cabanas?.map(informes.cab).join(", "), "Requiere revisión")),
+                        elemento("p", "", motivoRevisionReserva(f)));
+                    listaLote.append(item);
+                }
+                confirmarLote.textContent = `Confirmar incorporación de ${cantidad(seleccionLote.length, "cambio")}`;
                 estadoLote.textContent = seleccionLote.length
-                    ? `${cantidad(seleccionLote.length, "cambio")} con respaldo para aplicar en Proyecto H. Los demás se pueden revisar en el detalle.`
-                    : "No hay cambios de reserva listos para incorporar. Abre cada diferencia para ver los datos y la evidencia.";
+                    ? `${cantidad(seleccionLote.length, "cambio")} con respaldo para aplicar en Proyecto H.` + (pendientes.length ? ` ${cantidad(pendientes.length, "reserva")} requiere${pendientes.length === 1 ? "" : "n"} revisión y no se aplicará${pendientes.length === 1 ? "" : "n"} en esta confirmación.` : "")
+                    : "Las reservas marcadas requieren revisión antes de incorporarse. Revisa el motivo de cada una:";
             });
             confirmarLote.addEventListener("click", async () => {
                 if (!seleccionLote.length || confirmaciones.size) return;
                 bloquearCierre(lote, true);
                 confirmarLote.disabled = true;
-                const aplicados = [];
+                const aplicados = [], filasAplicadas = new Set();
                 let recargado = false;
                 try {
                     const vigente = await analizar([], cliente, null, modelo.documentos);
@@ -836,23 +862,27 @@
                         if (error) throw error;
                         if (Number(data?.cantidad_reservas) !== crear.length) throw new Error("No se pudo confirmar el resultado de las reservas nuevas.");
                         aplicados.push(...crear);
+                        seleccionLote.filter(f => f.propuestaReserva.tipo === "crear").forEach(f => filasAplicadas.add(f));
                     }
                     if (tarifas.length) {
                         const {data,error} = await cliente.rpc("haiku_aplicar_tarifas_cloudbeds_v1", {p_operaciones:tarifas});
                         if (error) throw error;
                         if (data?.ok !== true) throw new Error("No se pudo confirmar el ajuste de tarifas.");
                         aplicados.push(...tarifas);
+                        seleccionLote.filter(f => f.propuestaReserva.tipo === "tarifa").forEach(f => filasAplicadas.add(f));
                     }
                     for (const d of datos("confirmar")) {
                         const {error} = await cliente.rpc("haiku_cambiar_estado_estadia", {...d, p_hora:new Date().toISOString()});
                         if (error) throw error;
                         aplicados.push(d);
+                        filasAplicadas.add(seleccionLote.find(f => f.propuestaReserva.datos === d));
                     }
                     estadoLote.textContent = `${cantidad(aplicados.length, "cambio")} aplicado${aplicados.length === 1 ? "" : "s"} en Proyecto H.`;
                 } catch (error) {
                     estadoLote.textContent = partes(aplicados.length && `${aplicados.length} cambios aplicados`,
                         error?.message || "No se pudo completar la incorporación.");
                 } finally {
+                    for (const f of filasAplicadas) seleccionadas.delete(f);
                     try {
                         const despues = await analizar([], cliente, null, modelo.documentos);
                         if (despues.autor !== modelo.autor) throw new Error();
@@ -866,7 +896,6 @@
                     if (aplicados.length) void Promise.resolve(root.haikuSincronizarReservasSupabase?.()).catch(()=>{});
                     if (!recargado) estadoLote.textContent += " Reabre el informe para consultar el resultado actual.";
                     seleccionLote = [];
-                    seleccionadas.clear();
                     confirmarLote.hidden = true;
                     confirmarLote.disabled = false;
                     bloquearCierre(lote, false);
