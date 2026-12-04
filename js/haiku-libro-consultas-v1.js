@@ -7901,6 +7901,71 @@
         result.comparacion = comparacion;
         return result;
     }
+    async function prepararPagosInformeCloudbeds({reservas, generacion}, cliente = root.haikuSupabase) {
+        const registros = structuredClone([...new Map(reservas.map(r=>[claveReserva(r),r])).values()]);
+        if (!registros.length) return {pagos:[],confirmar:async()=>{throw Error('No hay pagos preparados.');}};
+        const {data,error}=await cliente.auth.getSession();
+        const autor=data?.session?.user?.id;
+        if(error || !autor || root.haikuTienePermiso?.('pagos.ver')!==true || root.haikuTienePermiso?.('pagos.registrar')!==true)
+            throw Error('Se requiere una sesión con permiso para consultar e incorporar pagos.');
+        const normalizadas=registros.map(normalizarReservaComparacion);
+        const result={ [ENTRADA_ESTRUCTURADA]:true,reservas:registros,generacion,
+            q:{desde:normalizadas.map(r=>r.fecha_checkin).filter(Boolean).sort()[0],
+                hasta:normalizadas.map(r=>r.fecha_checkout).filter(Boolean).sort().at(-1),solo_pagos:true}};
+        const decisiones=new Map(),aprobados=new Set();
+        const plan=await prepararIncorporacion(result,decisiones,aprobados,cliente,0,false);
+        const porId=new Map(plan.items.map(i=>[i.id,i]));
+        const seguros=new Map();
+        const valido=i=>Boolean(i?.payload && i.seleccionado && !i.etapaSiguiente && !i.motivos.length &&
+            !i.conflictoIdentidad && (i.permisos||[]).every(p=>root.haikuTienePermiso?.(p)===true));
+        const dependencias=(item,visitados=new Set())=>{
+            const ids=[];
+            for(const id of item.dependeDe||[]){
+                if(visitados.has(id))throw Error('Dependencia de reserva ambigua.');
+                const dep=porId.get(id);
+                if(!dep)throw Error('Falta preparar la reserva destino del pago.');
+                if(['asociadas','omitidos'].includes(dep.categoria)&&!dep.payload)continue;
+                if(!valido(dep)||!['nuevas','estadias'].includes(dep.categoria)||dep.payload?.estadias?.length>1)
+                    throw Error(dep.motivos[0]||'La reserva destino requiere una decisión antes de incorporar el pago.');
+                ids.push(id,...dependencias(dep,new Set([...visitados,id])));
+            }
+            return [...new Set(ids)];
+        };
+        const pagos=plan.items.filter(i=>i.pagoLibro).map(item=>{
+            const p=item.pagoLibro;
+            const vista={id:item.id,origen:p.origen,monto:p.monto,fecha:p.fecha_comprobante,medio:medioLibro(p),
+                concepto:p.concepto||p.tipo_movimiento,estado:'pendiente',motivo:item.motivos.join(' · ')};
+            if(item.pagoYaRegistrado){vista.estado='registrado';vista.motivo='Ya registrado en Proyecto H.';return vista;}
+            try{
+                if(!plan.escrituraHabilitada||!valido(item)||item.categoria!=='pagos'||item.transferenciaRepartida||
+                    item.distribucionManual||p.transaccion_distribuida||item.payload?.datos_origen?.distribucion_manual)
+                    throw Error(vista.motivo||'El comprobante requiere completar una decisión o dato antes de incorporarse.');
+                const deps=dependencias(item);
+                vista.estado='listo';vista.motivo='';
+                vista.dependencias=deps.map(id=>({id,texto:porId.get(id).texto}));
+                vista.firma=JSON.stringify([firmaSeleccionIncorporacion(item),...deps.map(id=>firmaSeleccionIncorporacion(porId.get(id)))]);
+                seguros.set(item.id,{item,deps});
+            }catch(e){vista.motivo=e.message;}
+            return vista;
+        });
+        let confirmada=false;
+        const confirmar=async ids=>{
+            if(confirmada)throw Error('Este lote de pagos ya fue confirmado. Vuelve a consultar el resultado.');
+            const elegidos=[...new Set(ids)];
+            if(!elegidos.length||elegidos.some(id=>!seguros.has(id)))throw Error('La selección contiene pagos sin preparación segura.');
+            const sesion=await cliente.auth.getSession();
+            if(sesion.error||sesion.data?.session?.user?.id!==autor||root.haikuTienePermiso?.('pagos.registrar')!==true)
+                throw Error('Cambió la sesión o el permiso para incorporar pagos.');
+            const seleccion=new Set(elegidos.flatMap(id=>[id,...seguros.get(id).deps]));
+            for(const item of plan.items)item.seleccionado=seleccion.has(item.id);
+            const ejecucion=await confirmarIncorporacion(result,decisiones,aprobados,plan,cliente);
+            if(ejecucion.resultado?.ok!==true)throw Error('No se pudo confirmar el resultado del lote de pagos.');
+            confirmada=true;
+            return {...ejecucion,ids:elegidos};
+        };
+        return {pagos,confirmar,pendiente:()=>Boolean(plan.solicitudPendiente&&!plan.solicitudPendiente.confirmada)};
+    }
+
     async function abrirPagosEstructurados(out, {reservas, generacion}) {
         if (!Array.isArray(reservas) || !reservas.length) throw new Error('No hay comprobantes del Libro para revisar.');
         const registros = structuredClone(reservas);
@@ -8124,7 +8189,7 @@
     let ocupado = false;
     const apiConsultas = Object.freeze({ interpretar, consultar, compararSistema, respuesta, renderizarVersiones, crearPlanIncorporacion, prepararIncorporacion, serializarIncorporacion, confirmarIncorporacion });
     root.HAIKU_LIBRO_CONSULTAS = Object.freeze({...apiConsultas,procesando:()=>ocupado,crearMotorLectura,modeloPresentacionComparacion,revalidarCambiosDetectados,
-        abrirComparacionEstructurada, abrirPagosEstructurados, abrirPreparacionComparacion, abrirPagosRegistrados, compararAbonosAviso, prepararPagoInformeCloudbeds, reanudarComparacionHistorica,
+        abrirComparacionEstructurada, abrirPagosEstructurados, prepararPagosInformeCloudbeds, abrirPreparacionComparacion, abrirPagosRegistrados, compararAbonosAviso, prepararPagoInformeCloudbeds, reanudarComparacionHistorica,
         resolverAprobacionManualPago, catalogoManualPago, verificadorFuenteConsulta,
         separarObservacionesLibro,unirObservacionesLibro,actualizacionReservaLibro,serviciosRetiradosLibro,
         detallarCambioLibro,renderizarCambiosLibro,comprobarCambioServicioLibro,prepararCambioDatosEnLinea});

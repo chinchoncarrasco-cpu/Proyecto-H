@@ -853,3 +853,50 @@ test('el puente de informes abre sólo pagos del Libro y no escribe al abrir',as
     assert.equal(out.querySelectorAll('button').some(b=>b.textContent==='Preparar incorporación'),true);
     assert.equal(h.llamadas.some(x=>/^haiku_(registrar|incorporar|libro_registrar)/.test(x.nombre||'')),false);
 });
+
+test('el informe prepara pagos al cargar y confirma todos los elegidos en un solo flujo',async()=>{
+    const h=entorno({distribuido:false});
+    const context={structuredClone,HAIKU_LIBRO_SEMANTICA:S,HAIKU_LIBRO_PAGOS_DESTINOS_V1:D,
+        haikuSupabase:h.db,HAIKU_LIBRO_RESERVA_V1:{estado:()=>({generacion:1})},haikuTienePermiso:()=>true};
+    vm.runInNewContext(fs.readFileSync(require.resolve('../js/haiku-libro-consultas-v1.js'),'utf8'),context);
+    const preparados=await context.HAIKU_LIBRO_CONSULTAS.prepararPagosInformeCloudbeds({reservas:[h.r],generacion:1},h.db);
+    const listos=preparados.pagos.filter(p=>p.estado==='listo');
+    assert.ok(listos.length>0,'el motor central devuelve los pagos seguros sin abrir una segunda vista');
+    assert.equal(listos[0].monto,30000);
+    assert.ok(listos[0].firma);
+    assert.equal(h.llamadas.some(x=>/^haiku_(registrar|incorporar|libro_registrar)/.test(x.nombre||'')),false,'la carga sólo prepara');
+    await assert.rejects(preparados.confirmar(['otro-comprobante']),/sin preparación segura/);
+    const respuesta=await preparados.confirmar(listos.map(p=>p.id));
+    assert.equal(respuesta.resultado.ok,true);
+    assert.equal(respuesta.resultado.pagos_creados,1);
+    assert.equal(h.llamadas.filter(x=>x.nombre==='haiku_incorporar_pago_servicios_libro_v1').length,1);
+    await assert.rejects(preparados.confirmar(listos.map(p=>p.id)),/ya fue confirmado/);
+});
+
+async function prepararInformePagos(h){
+    const context={structuredClone,HAIKU_LIBRO_SEMANTICA:S,HAIKU_LIBRO_PAGOS_DESTINOS_V1:D,
+        haikuSupabase:h.db,HAIKU_LIBRO_RESERVA_V1:{estado:()=>({generacion:1})},haikuTienePermiso:()=>true};
+    vm.runInNewContext(fs.readFileSync(require.resolve('../js/haiku-libro-consultas-v1.js'),'utf8'),context);
+    return {context,preparados:await context.HAIKU_LIBRO_CONSULTAS.prepararPagosInformeCloudbeds({reservas:[h.r],generacion:1},h.db)};
+}
+test('la confirmación conjunta limita los pagos a la selección y conserva controles vigentes',async()=>{
+    const h=entorno({distribuido:false});
+    h.r.pagos[0].monto=15000;h.r.pagos[0].texto_original='Ignacio Herrera // Tinaja // $15.000 // CodAut IGNACIO30';
+    h.r.pagos.push({...h.r.pagos[0],codigo_autorizacion:'IGNACIO31',origen:{hoja:'Oct26',celda:'C21:F21'},texto_original:'Ignacio Herrera // Tinaja // $15.000 // CodAut IGNACIO31'});
+    const {preparados}=await prepararInformePagos(h),listos=preparados.pagos.filter(p=>p.estado==='listo');
+    assert.equal(listos.length,2);
+    const ejecucion=await preparados.confirmar([listos[1].id]);
+    assert.equal(ejecucion.resultado.pagos_creados,1);
+    assert.equal(h.llamadas.filter(x=>x.nombre==='haiku_incorporar_pago_servicios_libro_v1').length,1);
+    assert.equal(h.llamadas.find(x=>x.nombre==='haiku_incorporar_pago_servicios_libro_v1').args.p_item.argumentos.p_monto,15000);
+});
+test('un permiso retirado o un saldo cambiado impiden confirmar pagos preparados',async()=>{
+    const sinPermiso=entorno({distribuido:false}),a=await prepararInformePagos(sinPermiso);
+    a.context.haikuTienePermiso=()=>false;
+    await assert.rejects(a.preparados.confirmar(a.preparados.pagos.filter(p=>p.estado==='listo').map(p=>p.id)),/sesión|permiso/);
+    assert.equal(sinPermiso.llamadas.some(x=>x.nombre==='haiku_incorporar_pago_servicios_libro_v1'),false);
+    const conCambio=entorno({distribuido:false}),b=await prepararInformePagos(conCambio);
+    conCambio.tablas.vista_estado_cargos[0].saldo_cargo=0;
+    await assert.rejects(b.preparados.confirmar(b.preparados.pagos.filter(p=>p.estado==='listo').map(p=>p.id)),/cambi|prepar|destino|seleccionados/);
+    assert.equal(conCambio.llamadas.some(x=>x.nombre==='haiku_incorporar_pago_servicios_libro_v1'),false);
+});

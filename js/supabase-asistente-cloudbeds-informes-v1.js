@@ -229,7 +229,32 @@
                 fila.propuestaReserva = null;
             }
         }
-        return { documentos, errores, filas: comparadas,
+        let preparacionPagosLibro;
+        for(const f of comparadas){f.pagosLibroPreparados=[];f.revisionPagosLibro=[];f.pagosLibroRegistrados=false;}
+        const conComprobantes=comparadas.filter(f=>f.resumenReservas&&!f.multiple&&!f.conflicto&&!f.repetida&&
+            f.comprobantesLibro?.reservaLibro&&f.proyecto.estado!=="coincide");
+        if(conComprobantes.length){
+            try{
+                const preparar=root.HAIKU_LIBRO_CONSULTAS?.prepararPagosInformeCloudbeds;
+                if(typeof preparar!=="function")throw Error("Recarga Haku para preparar los pagos dentro del informe.");
+                preparacionPagosLibro=await preparar({reservas:conComprobantes.map(f=>f.comprobantesLibro.reservaLibro),generacion:libro?.estado?.generacion},cliente);
+                if(!Array.isArray(preparacionPagosLibro?.pagos)||typeof preparacionPagosLibro.confirmar!=="function")throw Error("No pude completar la preparación de pagos. Vuelve a generar el informe.");
+                for(const f of conComprobantes){f.pagosLibroPreparados=[];f.revisionPagosLibro=[];}
+                for(const pago of preparacionPagosLibro.pagos){
+                    const candidatas=conComprobantes.filter(f=>f.comprobantesLibro.comprobantes.some(p=>
+                        p.origen?.hoja===pago.origen?.hoja&&p.origen?.celda===pago.origen?.celda));
+                    if(candidatas.length!==1){for(const f of candidatas)f.revisionPagosLibro.push("Comprobante compartido entre varias reservas; requiere revisar la distribución.");continue;}
+                    const f=candidatas[0];
+                    if(pago.estado==="listo")f.pagosLibroPreparados.push(pago);
+                    else if(pago.estado==="registrado")f.pagosLibroRegistrados=true;
+                    else f.revisionPagosLibro.push(pago.motivo||"El comprobante requiere revisión.");
+                }
+                for(const f of conComprobantes){
+                    if(!f.pagosLibroPreparados.length&&!f.revisionPagosLibro.length&&!f.pagosLibroRegistrados)f.revisionPagosLibro.push("No se pudo vincular un pago preparado a este comprobante del Libro.");
+                }
+            }catch(error){for(const f of conComprobantes){f.pagosLibroPreparados=[];f.revisionPagosLibro=[error?.message||"No se pudo preparar el pago con el Libro."];}}
+        }
+        return { documentos, errores, filas: comparadas, preparacionPagosLibro,
             proyectoDisponible: proyecto?.disponible === true, hojas: (libro?.hojas || []).map(h => h.hoja),
             autor, fuenteLibro: libro?.estado };
     }
@@ -335,7 +360,22 @@
         return permite("reservas.editar") && (tipo !== "tarifa" || permite("pagos.ver") && permite("pagos.registrar"));
     }
 
+    function tienePagosPreparados(fila) {
+        return Boolean(fila.pagosLibroPreparados?.length && root.haikuTienePermiso?.("pagos.registrar")===true);
+    }
+    function accionPreparada(fila) {
+        const p=fila.propuestaReserva;
+        const acciones=[];
+        if(p)acciones.push(p.tipo==="tarifa" ? `Tarifa ${informes.pesos(p.datos.total_actual_esperado)} → ${informes.pesos(p.datos.total_objetivo)}` : rotulosReserva[p.tipo]);
+        for(const pago of fila.pagosLibroPreparados||[])acciones.push(partes("Pago",informes.pesos(pago.monto),pago.medio,informes.dia(pago.fecha),pago.concepto));
+        for(const dep of new Map((fila.pagosLibroPreparados||[]).flatMap(p=>(p.dependencias||[]).map(d=>[d.id,d]))).values())acciones.push(dep.texto);
+        return acciones.join("; ");
+    }
+
     function motivoRevisionReserva(fila) {
+        if(fila.revisionPagosLibro?.length)return unico(fila.revisionPagosLibro).join(" · ");
+        if(fila.pagosLibroRegistrados&&!fila.propuestaReserva)return "Los comprobantes ya están registrados. La diferencia pendiente corresponde a " +
+            ((fila.proyecto.diferencias||[]).map(d=>d.campo).join(", ")||"los datos de la reserva") + ".";
         if (fila.revisionTarifa) return fila.revisionTarifa;
         if (fila.continuidadLibroPendiente) return "Falta verificar la continuidad con la hoja del mes siguiente. El comprobante puede estar en el bloque del check-in; no se ha concluido que falte.";
         if (fila.propuestaReserva && !permiteAplicarReserva(fila.propuestaReserva)) return "Tu usuario no tiene permiso para aplicar este cambio.";
@@ -347,7 +387,7 @@
             const faltantes = unico(r.comprobantes.flatMap(p => p.pendientes));
             const contexto = fila.proyecto.estado === "falta" ? "La reserva falta en Proyecto H. " : "";
             return contexto + (faltantes.length ? "Libro: " + faltantes.join(" · ") + ". " : "Comprobante localizado con fecha, medio y monto. ") +
-                "Usa Revisar pagos del Libro para preparar su incorporación y comprobar lo ya registrado.";
+                "Falta completar el respaldo antes de incorporar este comprobante.";
         }
         if (["hospedada", "checked_out", "cancelada", "no_show"].includes(fila.estado)) return "Revisa el estado en Ver reserva. El listado no confirma automáticamente ingresos, salidas ni cancelaciones.";
         const campos = (fila.proyecto.diferencias || []).map(d => d.campo);
@@ -363,14 +403,18 @@
         const listo = propuesta && permiteAplicarReserva(propuesta);
         const bloque = elemento("span", "haku-cloudbeds-informes__cambio");
         bloque.classList.toggle("is-lista", Boolean(listo));
-        if (listo && propuesta.tipo === "tarifa") {
+        if(tienePagosPreparados(fila)){
+            bloque.classList.add("is-lista");
+            bloque.append(elemento("span","",`${cantidad(fila.pagosLibroPreparados.length,"pago")} listo${fila.pagosLibroPreparados.length===1?"":"s"} para incorporar`));
+        } else if (listo && propuesta.tipo === "tarifa") {
             bloque.append(elemento("span", "", "Lista · Ajustar tarifa"));
         } else if (listo) {
             bloque.append(elemento("span", "", propuesta.tipo === "crear" ? "Lista para incorporar reserva" : "Lista para confirmar reserva"));
         } else if (fila.proyecto.estado !== "coincide") {
             let motivo = "Revisar identidad y respaldo";
             const campos = (fila.proyecto.diferencias || []).map(d => d.campo);
-            if (fila.continuidadLibroPendiente) motivo = "Revisar continuidad entre meses";
+            if (fila.revisionPagosLibro?.length) motivo = fila.revisionPagosLibro[0];
+            else if (fila.continuidadLibroPendiente) motivo = "Revisar continuidad entre meses";
             else if (fila.revisionTarifa) motivo = "Revisar tarifa: " + fila.revisionTarifa;
             else if (propuesta) motivo = "Falta permiso para aplicar el cambio";
             else if (fila.conflicto || fila.repetida) motivo = "Revisar filas contradictorias o repetidas";
@@ -570,7 +614,7 @@
         });
     }
 
-    function montarFila(fila, modelo, cliente, actualizarConteo, bloquearCierre, enGrupo, revisarLibro) {
+    function montarFila(fila, modelo, cliente, actualizarConteo, bloquearCierre, enGrupo) {
         const detalle = elemento("details", "haku-cloudbeds-informes__fila");
         if (fila.resumenReservas) detalle.classList.add("haku-cloudbeds-informes__tarjeta-reserva");
         const resumen = elemento("summary", "");
@@ -606,6 +650,13 @@
                 aviso.textContent = "Importe corregido según el Libro (hasta $1 por noche): " + fila.redondeosLibro.map(c =>
                     `${c.campo} · Cloudbeds ${informes.pesos(c.cloudbeds)} · Se usará ${informes.pesos(c.libro)}`).join("; ") + ".";
                 cuerpo.append(aviso);
+            }
+            if(fila.pagosLibroPreparados?.length){
+                const preparada=elemento("section","haku-cloudbeds-informes__revision-pago");
+                preparada.append(elemento("strong","","Se incorporará al confirmar"));
+                for(const pago of fila.pagosLibroPreparados)preparada.append(elemento("p","",partes(informes.pesos(pago.monto),pago.medio,informes.dia(pago.fecha),pago.concepto)));
+                for(const dep of new Map(fila.pagosLibroPreparados.flatMap(p=>(p.dependencias||[]).map(d=>[d.id,d]))).values())preparada.append(elemento("small","",dep.texto));
+                cuerpo.append(preparada);
             }
             const evidencia = elemento("div", "haku-cloudbeds-informes__evidencia");
             const fechas = [informes.dia(fila.entrada), informes.dia(fila.salida)].filter(Boolean).join(" → ");
@@ -687,12 +738,6 @@
                 const avisoReserva = elemento("small", "haku-cloudbeds-informes__aviso");
                 avisoReserva.setAttribute("role", "status");
                 const verReserva = fila.destino ? abrirReserva(fila, acciones, avisoReserva) : null;
-                if (fila.comprobantesLibro?.reservaLibro && fila.proyecto.estado !== "coincide" && typeof root.HAIKU_LIBRO_CONSULTAS?.abrirPagosEstructurados === "function") {
-                    const botonLibro = elemento("button", "", "Revisar pagos del Libro");
-                    botonLibro.type = "button";
-                    botonLibro.addEventListener("click", () => revisarLibro(fila, botonLibro));
-                    acciones.append(botonLibro);
-                }
                 incorporarPago(fila, acciones, aviso, revision, verReserva, modelo, cliente, () => {
                     actualizarFuentes();
                     actualizarIndicadores();
@@ -761,27 +806,6 @@
         else vista.adoptedStyleSheets = [hoja];
         const articulo = elemento("div", "haku-cloudbeds-informes");
         const cabecera = elemento("header", "");
-        let panelLibro;
-        const revisarLibro = async (fila, disparador) => {
-            disparador.disabled = true;
-            panelLibro?.remove();
-            panelLibro = elemento("section", "haiku-asistente-preview");
-            const cabeceraLibro = elemento("div");
-            const cerrarLibro = elemento("button", "", "Cerrar revisión del Libro");
-            cerrarLibro.type = "button";
-            cerrarLibro.addEventListener("click", () => { panelLibro?.remove(); disparador.focus(); });
-            cabeceraLibro.append(elemento("strong", "", partes(fila.titular, informes.cab(fila.cabana))), cerrarLibro);
-            const salida = elemento("div", "", "Consultando los pagos vigentes y su destino…");
-            panelLibro.append(cabeceraLibro, salida);
-            contenedor.append(panelLibro);
-            try {
-                await root.HAIKU_LIBRO_CONSULTAS.abrirPagosEstructurados(salida, {
-                    reservas:[fila.comprobantesLibro.reservaLibro], generacion:modelo.fuenteLibro?.generacion
-                });
-                panelLibro.scrollIntoView({block:"start"});
-            } catch (error) { salida.textContent = error?.message || "No pude preparar la revisión del Libro."; }
-            finally { disparador.disabled = false; }
-        };
         const titulo = elemento("div", "");
         titulo.append(elemento("h2", "", filas.some(f => f.resumenReservas) ? "Cambios en reservas" : "Informes Cloudbeds"),
             elemento("small", "", partes(cantidad(documentos.length, "archivo"), cantidad(filas.length, "registro"))));
@@ -856,7 +880,7 @@
             const mostradas = new Map();
             let montadas = new WeakMap(), gruposMontados = new WeakMap();
             const confirmaciones = new Set(), seleccionadas = new Set(), casillas = new Map();
-            const elegible = f => Boolean(f.propuestaReserva && permiteAplicarReserva(f.propuestaReserva));
+            const elegible = f => Boolean(f.propuestaReserva && permiteAplicarReserva(f.propuestaReserva) || tienePagosPreparados(f));
             let vistaReserva = "todos";
             const pendiente = f => f.resumenReservas && !elegible(f) && (diferencias(f) || dudas(f));
             const porVista = f => vistaReserva === "todos" || (vistaReserva === "listas" ? elegible(f) : pendiente(f));
@@ -933,7 +957,7 @@
             const montarRegistro = (fila, actualizar, enGrupo = false) => {
                 if (!montadas.has(fila)) {
                     const registro = montarFila(fila, modelo, cliente, actualizar,
-                        ocupado => bloquearCierre(fila, ocupado), enGrupo, revisarLibro);
+                        ocupado => bloquearCierre(fila, ocupado), enGrupo);
                     if (fila.resumenReservas) {
                         const resumen = registro.querySelector("summary");
                         resumen.classList.add("haku-cloudbeds-informes__reserva-seleccion");
@@ -1021,17 +1045,15 @@
             }
             let seleccionLote = [];
             const elegibles = () => filas.filter(f => seleccionadas.has(f) && elegible(f));
-            const claveLote = f => JSON.stringify([f.id, f.cabana, f.entrada, f.propuestaReserva]);
+            const claveLote = f => JSON.stringify([f.id, f.cabana, f.entrada, f.propuestaReserva, (f.pagosLibroPreparados||[]).map(p=>[p.id,p.firma])]);
             incorporarTodas.addEventListener("click", () => {
                 seleccionLote = elegibles();
                 lote.hidden = false;
                 confirmarLote.hidden = !seleccionLote.length;
                 const pendientes = filas.filter(f => seleccionadas.has(f) && !elegible(f));
                 listaLote.replaceChildren(...seleccionLote.map(f => {
-                    const {tipo, datos, soloCloudbeds, desgloseEstimado} = f.propuestaReserva;
-                    const accion = tipo === "tarifa" ? `Tarifa ${informes.pesos(datos.total_actual_esperado)} → ${informes.pesos(datos.total_objetivo)}` : rotulosReserva[tipo];
-                    const item = elemento("li", "", partes(f.titular, informes.cab(f.cabana), accion,
-                        soloCloudbeds && "Falta en Libro", desgloseEstimado && "Ocupación sin desglose"));
+                    const item = elemento("li", "", partes(f.titular, informes.cab(f.cabana), accionPreparada(f)));
+                    if(f.revisionPagosLibro?.length)item.append(elemento("small","","Quedará pendiente: "+unico(f.revisionPagosLibro).join(" · ")));
                     if (f.redondeosLibro?.length) item.append(elemento("small", "", "Importe según Libro: " + f.redondeosLibro.map(c =>
                         `${c.campo} ${informes.pesos(c.cloudbeds)} → ${informes.pesos(c.libro)}`).join("; ")));
                     return item;
@@ -1040,10 +1062,6 @@
                     const item = elemento("li", "haku-cloudbeds-informes__pendiente");
                     item.append(elemento("strong", "", partes(f.titular, informes.cab(f.cabana) || f.cabanas?.map(informes.cab).join(", "), "Requiere revisión")),
                         elemento("p", "", motivoRevisionReserva(f)));
-                    if (f.comprobantesLibro?.reservaLibro && typeof root.HAIKU_LIBRO_CONSULTAS?.abrirPagosEstructurados === "function") {
-                        const revisar = elemento("button", "", "Revisar pagos del Libro"); revisar.type = "button";
-                        revisar.addEventListener("click", () => revisarLibro(f, revisar)); item.append(revisar);
-                    }
                     listaLote.append(item);
                 }
                 confirmarLote.textContent = `Confirmar incorporación de ${cantidad(seleccionLote.length, "cambio")}`;
@@ -1061,20 +1079,16 @@
                 bloquearCierre(lote, true);
                 confirmarLote.disabled = true;
                 const aplicados = [], filasAplicadas = new Set();
-                const descripciones = new Map(seleccionLote.map(f => {
-                    const p = f.propuestaReserva;
-                    const accion = p.tipo === "tarifa" ? `Tarifa ${informes.pesos(p.datos.total_actual_esperado)} → ${informes.pesos(p.datos.total_objetivo)}` : rotulosReserva[p.tipo];
-                    return [f, partes(f.titular, informes.cab(f.cabana), accion)];
-                }));
+                const descripciones = new Map(seleccionLote.map(f=>[f,partes(f.titular,informes.cab(f.cabana),accionPreparada(f))]));
                 let recargado = false;
                 try {
                     const vigente = await analizar([], cliente, null, modelo.documentos);
                     if (vigente.autor !== modelo.autor) throw new Error("Cambió la sesión. Vuelve a comparar.");
-                    const nuevos = new Map(vigente.filas.filter(f => f.propuestaReserva).map(f => [claveLote(f), f]));
-                    if (seleccionLote.some(f => !nuevos.has(claveLote(f)) || !permiteAplicarReserva(f.propuestaReserva))) {
+                    const nuevos = new Map(vigente.filas.filter(elegible).map(f => [claveLote(f), f]));
+                    if (seleccionLote.some(f => !nuevos.has(claveLote(f)) || !elegible(f))) {
                         throw new Error("Cambió una reserva o su respaldo. Vuelve a comparar antes de incorporar.");
                     }
-                    const propuestas = seleccionLote.map(f => f.propuestaReserva);
+                    const propuestas = seleccionLote.map(f => f.propuestaReserva).filter(Boolean);
                     const datos = tipo => propuestas.filter(p => p.tipo === tipo).map(p => p.datos);
                     const tarifas = await Promise.all(datos("tarifa").map(async d => { const firma = await previsualizarTarifa(cliente, d); return {...d,...(firma !== null ? {firma_iva:firma} : {})}; }));
                     const crear = datos("crear");
@@ -1083,20 +1097,31 @@
                         if (error) throw error;
                         if (Number(data?.cantidad_reservas) !== crear.length) throw new Error("No se pudo confirmar el resultado de las reservas nuevas.");
                         aplicados.push(...crear);
-                        seleccionLote.filter(f => f.propuestaReserva.tipo === "crear").forEach(f => filasAplicadas.add(f));
+                        seleccionLote.filter(f => f.propuestaReserva?.tipo === "crear").forEach(f => filasAplicadas.add(f));
                     }
                     if (tarifas.length) {
                         const {data,error} = await cliente.rpc("haiku_aplicar_tarifas_cloudbeds_v1", {p_operaciones:tarifas});
                         if (error) throw error;
                         if (data?.ok !== true) throw new Error("No se pudo confirmar el ajuste de tarifas.");
                         aplicados.push(...tarifas);
-                        seleccionLote.filter(f => f.propuestaReserva.tipo === "tarifa").forEach(f => filasAplicadas.add(f));
+                        seleccionLote.filter(f => f.propuestaReserva?.tipo === "tarifa").forEach(f => filasAplicadas.add(f));
                     }
                     for (const d of datos("confirmar")) {
                         const {error} = await cliente.rpc("haiku_cambiar_estado_estadia", {...d, p_hora:new Date().toISOString()});
                         if (error) throw error;
                         aplicados.push(d);
-                        filasAplicadas.add(seleccionLote.find(f => f.propuestaReserva.datos === d));
+                        filasAplicadas.add(seleccionLote.find(f => f.propuestaReserva?.datos === d));
+                    }
+                    const conPagos=seleccionLote.filter(f=>tienePagosPreparados(f));
+                    if(conPagos.length){
+                        if(!modelo.preparacionPagosLibro?.confirmar)throw Error("La preparación de pagos ya no está disponible. Vuelve a generar el informe.");
+                        const ids=conPagos.flatMap(f=>f.pagosLibroPreparados.map(p=>p.id));
+                        const resultado=await modelo.preparacionPagosLibro.confirmar(ids);
+                        const confirmados=new Set(resultado.ids||[]);
+                        for(const f of conPagos)if(f.pagosLibroPreparados.every(p=>confirmados.has(p.id))){
+                            if(!filasAplicadas.has(f))aplicados.push(f);
+                            filasAplicadas.add(f);
+                        }
                     }
                     estadoLote.textContent = `${cantidad(aplicados.length, "cambio")} aplicado${aplicados.length === 1 ? "" : "s"} en Proyecto H.`;
                 } catch (error) {
@@ -1116,6 +1141,7 @@
                         const despues = await analizar([], cliente, null, modelo.documentos);
                         if (despues.autor !== modelo.autor) throw new Error();
                         for (let i = 0; i < filas.length; ++i) Object.assign(filas[i], despues.filas[i]);
+                        if(!modelo.preparacionPagosLibro?.pendiente?.())modelo.preparacionPagosLibro=despues.preparacionPagosLibro;
                         montadas = new WeakMap();
                         gruposMontados = new WeakMap();
                         casillas.clear();

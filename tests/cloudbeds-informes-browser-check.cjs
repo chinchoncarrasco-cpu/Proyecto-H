@@ -127,6 +127,27 @@ async function prepararLote(page, tema, total = 3, soloUltima = false) {
     },{tema,total,soloUltima});
 }
 
+async function prepararPagosLote(page,tema){
+    await page.evaluate(async tema=>{
+        document.documentElement.dataset.haikuTema=tema;window.haikuTienePermiso=()=>true;
+        window.escriturasPagos=[];window.preparacionesAutomaticas=0;
+        const guardados=new Set(),entrada="2026-12-05",salida="2026-12-06";
+        const filas=Array.from({length:3},(_,i)=>({tipo:"reserva",resumenReservas:true,desdeListado:true,id:String(9900000000000+i),titular:"Pago Titular "+(i+1),cabana:i+2,cabanas:[i+2],entrada,salida,estado:"confirmada",noches:1,total:160000,pagado:80000,saldo:80000,personas:2,devolucion:0,origenes:[{archivo:"Reservas.xlsx",hoja:"Sheet1",fila:i+2}]}));
+        const reservas=filas.map((f,i)=>({id:"libro-"+i,titular:f.titular,cabana:f.cabana,tipo_estadia:"alojamiento",fecha_checkin:entrada,fecha_checkout:salida,noches:1,geometria_inequivoca:true,estado_confirmacion:"confirmada_por_color",cobertura_pagos:true,coordenadas_origen:{hoja:"Dic26",celda:"C"+(i+3)},pagos:[{tipo_movimiento:"alojamiento",clasificacion_financiera:"pago_real",estado_pago:"registrado_en_libro",pago_recibido:true,monto:80000,moneda:"CLP",fecha_comprobante:"2026-12-03",medio_pago:i===2?null:"transferencia",concepto:"Alojamiento",origen:{hoja:"Dic26",celda:"C"+(i+30)}}]}));
+        window.cambiarMontoLibro=()=>{reservas[0].pagos[0].monto=81000;};
+        window.HAIKU_LIBRO_RESERVA_V1={crearLectura:async()=>({listarHojas:()=>["Dic26"],estado:()=>({generacion:1}),consultarHojas:async()=>[{hoja:"Dic26",cobertura:{geometria:true,pagos:true},fechas:[entrada,salida],reservas}]})};
+        window.HAIKU_LIBRO_CONSULTAS.prepararPagosInformeCloudbeds=async({reservas})=>{
+            window.preparacionesAutomaticas++;
+            const pagos=reservas.map(r=>{const p=r.pagos[0],n=Number(r.id.split("-")[1]);return {id:"pago-libro-"+n,origen:p.origen,monto:p.monto,fecha:p.fecha_comprobante,medio:p.medio_pago,concepto:p.concepto,estado:guardados.has(n)?"registrado":n===2?"pendiente":"listo",motivo:n===2?"Medio sin especificar":"",firma:r.id+"|"+p.monto,dependencias:[]};});
+            return {pagos,confirmar:async ids=>{escriturasPagos.push(ids);for(const id of ids)guardados.add(Number(id.split("-").at(-1)));return {ids,resultado:{ok:true,pagos_creados:ids.length}};}};
+        };
+        const cliente={auth:{getSession:async()=>({data:{session:{user:{id:"operador"}}}})},from(tabla){const q={select:()=>q,in:()=>q,eq:()=>q,order:()=>q,gte:()=>q,lte:()=>q,abortSignal:()=>q,range:async()=>({data:tabla==="reserva_estadias"?filas.map((f,i)=>({id:"estadia-"+i,reserva_id:"r-"+i,fecha_ingreso:entrada,fecha_salida:salida,estado_estadia:"confirmada",tipo_estadia:"alojamiento",cabanas:{numero:f.cabana},reservas:{id:"r-"+i,cloudbeds_id:f.id,titular_nombre:f.titular,estado_reserva:"confirmada"}})):tabla==="vista_saldos_alojamiento_reserva"?filas.map((_,i)=>({reserva_id:"r-"+i,total_alojamiento:160000,pagado_alojamiento:guardados.has(i)?80000:0,saldo_alojamiento:guardados.has(i)?80000:160000})):[]})};return q;}};
+        const documentos=[{archivo:"Reservas.xlsx",tipos:["reserva"],filtros:[],filas}];
+        const modelo=await HAIKU_ASISTENTE_CLOUDBEDS_INFORMES_V1.analizar([],cliente,null,documentos);
+        await HAIKU_ASISTENTE_CLOUDBEDS_INFORMES_V1.montar(document.querySelector("#informe"),modelo,cliente);
+    },tema);
+}
+
 (async () => {
     await new Promise(resolve => servidor.listen(0, "127.0.0.1", resolve));
     const origin = "http://127.0.0.1:"+servidor.address().port;
@@ -409,11 +430,34 @@ async function prepararLote(page, tema, total = 3, soloUltima = false) {
             assert.equal(await informe.getByText("Medio sin especificar",{exact:true}).first().isVisible(),true);
             assert.equal(await tarjetaLibro.evaluate(e=>e.open),true);
             assert.match(await tarjetaLibro.innerText(),/Late Check-out[\s\S]*Dic26/);
-            await informe.getByRole("button",{name:"Revisar pagos del Libro",exact:true}).click();
-            assert.equal(await page.getByText("Revisión vigente de pagos del Libro",{exact:true}).isVisible(),true);
-            assert.equal(await page.evaluate(()=>revisionesLibro[0].reservas[0].id),"libro-ignacio");
-            await page.getByRole("button",{name:"Cerrar revisión del Libro",exact:true}).click();
-            assert.equal(await page.getByText("Revisión vigente de pagos del Libro",{exact:true}).count(),0);
+            assert.equal(await informe.getByRole("button",{name:"Revisar pagos del Libro",exact:true}).count(),0,"no abre otra preparación de pagos");
+            await prepararPagosLote(page,tema);
+            assert.equal(await informe.getByRole("button",{name:/^Listas · 2$/}).isVisible(),true);
+            if(process.env.HAKU_SELECTION_SHOTS)await page.screenshot({path:path.join(process.env.HAKU_SELECTION_SHOTS,`pagos-preparados-${width}-${tema}.png`)});
+            assert.ok(await page.evaluate(()=>preparacionesAutomaticas>0),"prepara automáticamente al analizar");
+            assert.equal(await page.evaluate(()=>escriturasPagos.length),0,"no guarda al subir el documento");
+            await seleccionarTodas.click();
+            await incorporarSeleccion.click();
+            assert.match(await lote.innerText(),/Pago[\s\S]*80.000[\s\S]*transferencia/);
+            assert.match(await lote.innerText(),/Medio sin especificar/);
+            assert.equal(await informe.getByRole("button",{name:"Revisar pagos del Libro",exact:true}).count(),0);
+            await confirmarSeleccion.click();
+            await informe.getByText("2 cambios aplicados en Proyecto H.",{exact:true}).waitFor();
+            assert.deepEqual(await page.evaluate(()=>escriturasPagos),[["pago-libro-0","pago-libro-1"]],"una sola confirmación incorpora todos los pagos elegidos");
+            assert.match(await lote.innerText(),/Aplicado · Pago Titular 1/);
+            assert.equal(await informe.getByRole("button",{name:/^Listas · 0$/}).isVisible(),true,"los pagos incorporados dejan de ofrecerse");
+            assert.equal(await page.locator(".haiku-asistente-preview").count(),0,"conserva todo dentro del informe original");
+            await prepararPagosLote(page,tema);
+            await informe.getByRole("checkbox",{name:/Pago Titular 2/}).check();
+            await incorporarSeleccion.click();await confirmarSeleccion.click();
+            await informe.getByText("1 cambio aplicado en Proyecto H.",{exact:true}).waitFor();
+            assert.deepEqual(await page.evaluate(()=>escriturasPagos),[["pago-libro-1"]],"no incorpora las reservas sin seleccionar");
+            await prepararPagosLote(page,tema);
+            await seleccionarTodas.click();await incorporarSeleccion.click();
+            await page.evaluate(()=>cambiarMontoLibro());
+            await confirmarSeleccion.click();
+            await lote.getByText(/Cambió una reserva o su respaldo/).waitFor();
+            assert.equal(await page.evaluate(()=>escriturasPagos.length),0,"revalida los importes antes de escribir");
             assert.deepEqual(errores, []);
             await page.close();
             console.log("Cloudbeds · navegación comprobada a "+width+" px en tema "+tema);
