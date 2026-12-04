@@ -199,9 +199,6 @@
 .haku-cloudbeds-informes__cambio { grid-column: 1 / -1; display: block; font-size: 12.5px; line-height: 1.35; color: var(--informe-texto); }
 .haku-cloudbeds-informes__cambio:empty { display: none; }
 .haku-cloudbeds-informes__cambio.is-lista { color: var(--informe-acento); }
-.haku-cloudbeds-informes__montos { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin-top: 2px; }
-.haku-cloudbeds-informes__montos strong { display: block; font-size: 18px; color: var(--informe-texto); }
-.haku-cloudbeds-informes__montos > :last-child strong { color: var(--informe-acento); }
 .haku-cloudbeds-informes__tarjeta-reserva[open] { background: var(--informe-superficie); }
 .haku-cloudbeds-informes__pie-seleccion {
     position: sticky; bottom: 0; z-index: 3; display: grid; gap: 6px;
@@ -231,3 +228,12 @@
 }
 
 .haku-cloudbeds-informes__tarjeta-reserva { cursor: pointer; }
+
+.haku-cloudbeds-informes__comparacion { width: 100%; table-layout: fixed; border-collapse: collapse; margin-top: 5px; font-size: 12.5px; }
+.haku-cloudbeds-informes__comparacion :is(th, td) { padding: 5px 4px; text-align: left; vertical-align: top; overflow-wrap: anywhere; }
+.haku-cloudbeds-informes__comparacion thead th { color: var(--informe-secundario); font-size: 12px; font-weight: 500; }
+.haku-cloudbeds-informes__comparacion :is(th, td):first-child { width: 22%; }
+.haku-cloudbeds-informes__comparacion tbody tr { border-top: 1px solid var(--informe-borde); }
+.haku-cloudbeds-informes__respaldo { margin: 6px 0; border-top: 1px solid var(--informe-borde); }
+.haku-cloudbeds-informes__respaldo > summary { padding: 7px 0; color: var(--informe-acento); }
+.haku-cloudbeds-informes__original { margin-block: 6px; }

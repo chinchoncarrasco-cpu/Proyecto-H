@@ -259,6 +259,33 @@
         return bloque;
     }
 
+    function comparacionReserva(nombre, resultado, fila) {
+        const bloque = elemento("section", "haku-cloudbeds-informes__fuente");
+        bloque.append(elemento("strong", "", nombre), elemento("span", `haku-cloudbeds-informes__estado is-${resultado.estado}`, etiqueta(nombre, resultado)));
+        const cambios = [...(resultado.diferencias || [])];
+        const tarifa = nombre === "Proyecto H" && fila.propuestaReserva?.tipo === "tarifa" ? fila.propuestaReserva.datos : null;
+        if (tarifa && !cambios.some(d => d.campo === "total")) cambios.unshift({campo:"total", fuente:informes.pesos(tarifa.total_actual_esperado), cloudbeds:informes.pesos(tarifa.total_objetivo)});
+        if (cambios.length) {
+            const tabla = elemento("table", "haku-cloudbeds-informes__comparacion");
+            tabla.setAttribute("aria-label", `Cambios entre ${nombre} y Cloudbeds`);
+            const cabecera = elemento("thead"), encabezado = elemento("tr");
+            for (const texto of ["Dato", nombre === "Proyecto H" ? "Actual en Haku" : "En el Libro", "Cloudbeds"]) {
+                const celda = elemento("th", "", texto); celda.scope = "col"; encabezado.append(celda);
+            }
+            cabecera.append(encabezado);
+            const cuerpo = elemento("tbody");
+            const campos = {total:"Total", pagado:"Pagado", saldo:"Saldo", estado:"Estado", titular:"Titular", entrada:"Entrada", salida:"Salida", cabana:"Cabaña"};
+            for (const cambio of cambios) {
+                const renglon = elemento("tr"), campo = elemento("th", "", campos[cambio.campo] || cambio.campo);
+                campo.scope = "row";
+                renglon.append(campo, elemento("td", "", cambio.fuente), elemento("td", "haku-cloudbeds-informes__valor-diferente", cambio.cloudbeds));
+                cuerpo.append(renglon);
+            }
+            tabla.append(cabecera, cuerpo); bloque.append(tabla);
+        } else bloque.append(elemento("p", "", resultado.detalle));
+        return bloque;
+    }
+
     const seleccionReserva = f => ({ estadiaId: f.estadiaId, numeroCabana: String(f.cabana), fecha: f.fecha });
 
     function abrirReserva(fila, acciones, aviso) {
@@ -566,17 +593,28 @@
                 evidencia.append(elemento("small", "", "Precio total del listado · " + informes.pesos(fila.total)));
             }
             const fuentes = elemento("div", "haku-cloudbeds-informes__fuentes");
-            fuentes.append(bloqueFuente("Proyecto H", fila.proyecto), bloqueFuente("Libro", fila.libro));
-            if (fila.propuestaReserva?.tipo === "tarifa") {
-                const montos = elemento("div", "haku-cloudbeds-informes__montos");
-                for (const [nombre, valor] of [["Actual en Haku", fila.propuestaReserva.datos.total_actual_esperado], ["Según Cloudbeds", fila.propuestaReserva.datos.total_objetivo]]) {
-                    const dato = elemento("span");
-                    dato.append(elemento("small", "", nombre), elemento("strong", "", informes.pesos(valor)));
-                    montos.append(dato);
+            const originales = elemento("div");
+            function actualizarFuentes() {
+                fuentes.replaceChildren(...[["Proyecto H", fila.proyecto], ["Libro", fila.libro]].map(([nombre, r]) =>
+                    fila.resumenReservas ? comparacionReserva(nombre, r, fila) : bloqueFuente(nombre, r)));
+                if (fila.resumenReservas) {
+                    originales.replaceChildren();
+                    for (const [nombre, r] of [["Proyecto H", fila.proyecto], ["Libro", fila.libro]]) {
+                        if (!r.dato && !r.origen) continue;
+                        const original = elemento("div", "haku-cloudbeds-informes__original");
+                        original.append(elemento("strong", "", nombre));
+                        if (r.dato) original.append(elemento("p", "", r.dato));
+                        if (r.origen) original.append(elemento("small", "", origen(r.origen)));
+                        originales.append(original);
+                    }
                 }
-                cuerpo.append(montos);
             }
-            cuerpo.append(evidencia, fuentes);
+            actualizarFuentes();
+            if (fila.resumenReservas) {
+                const respaldo = elemento("details", "haku-cloudbeds-informes__respaldo");
+                respaldo.append(elemento("summary", "", "Respaldo y origen"), evidencia, originales);
+                cuerpo.append(fuentes, respaldo);
+            } else cuerpo.append(evidencia, fuentes);
             if (fila.destino || fila.propuestaReserva) {
                 const acciones = elemento("div", "haku-cloudbeds-informes__acciones");
                 const revision = elemento("section", "haku-cloudbeds-informes__revision-pago");
@@ -587,14 +625,14 @@
                 avisoReserva.setAttribute("role", "status");
                 const verReserva = fila.destino ? abrirReserva(fila, acciones, avisoReserva) : null;
                 incorporarPago(fila, acciones, aviso, revision, verReserva, modelo, cliente, () => {
-                    fuentes.firstElementChild.replaceWith(bloqueFuente("Proyecto H", fila.proyecto));
+                    actualizarFuentes();
                     actualizarIndicadores();
                     actualizarConteo();
                 }, bloquearCierre);
                 aplicarDesdeListado(fila, acciones, aviso, modelo, cliente, despues => {
                     const teniaDestino=Boolean(fila.destino);
                     Object.assign(fila,despues);
-                    fuentes.replaceChildren(bloqueFuente("Proyecto H",fila.proyecto),bloqueFuente("Libro",fila.libro));
+                    actualizarFuentes();
                     if (!teniaDestino && fila.destino) abrirReserva(fila,acciones,avisoReserva);
                     actualizarIndicadores();
                     actualizarConteo();
