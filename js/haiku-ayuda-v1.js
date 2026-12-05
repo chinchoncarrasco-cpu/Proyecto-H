@@ -231,7 +231,8 @@
             {titulo:"Ingresos Manager",detalle:"Abre la guía operativa de ingreso de pagos en Manager.",atajo:"ingresos-manager",rotulo:"Abrir guía"},
             {titulo:"Generar reserva",detalle:"Abre la guía de recepción y registro de reservas.",atajo:"proceso-reservas",rotulo:"Abrir guía"},
             {titulo:"Recibir pago",detalle:"Abre la guía para comprobar y registrar pagos.",atajo:"recibir-pago",rotulo:"Abrir guía"},
-            {titulo:"SII · Nota de crédito y factura",detalle:"Consulta cómo anular una boleta, emitir la factura y registrar el ejemplo Full Day.",atajo:"guia-sii",rotulo:"Abrir guía"}
+            {titulo:"SII · Nota de crédito y factura",detalle:"Consulta cómo anular una boleta, emitir la factura y registrar el ejemplo Full Day.",atajo:"guia-sii",rotulo:"Abrir guía"},
+            {titulo:"SII · Factura de exportación",detalle:"Verifica la habilitación de Haiku, los datos del huésped y el cobro en moneda extranjera. Sigue la emisión del DTE 110.",atajo:"guia-exportacion",rotulo:"Abrir guía"}
         ]},
         {nombre:"Contacto con huéspedes",acciones:[
             {titulo:"Preparar un cobro de saldo",detalle:"Usa el saldo que figura en la ficha y el teléfono del titular. Haku prepara el texto para abrirlo en WhatsApp.",

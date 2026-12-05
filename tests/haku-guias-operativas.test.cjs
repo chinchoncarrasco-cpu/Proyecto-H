@@ -120,7 +120,7 @@ test('la guía sólo lee su catálogo de capturas y nunca registra pagos o reser
     assert.match(source,/No confirman que el pago o la reserva hayan sido registrados/);
 });
 test('los recortes reales tienen una foto completa privada y las demás guías conservan sus archivos',()=>{
-    const path=require('node:path'),archivos=new Set(),recortes=new Set(),fotos=new Set(),capturasSii=new Set();
+    const path=require('node:path'),archivos=new Set(),recortes=new Set(),fotos=new Set(),capturasSii=new Set(),capturasExportacion=new Set();
     for(const g of Object.values(G.guias))for(const p of g.pasos)for(const ref of G.imagenesDe(p)){
         assert.ok(ref.alt&&ref.ancho>0&&ref.alto>0);
         if(g.grupo==='manager'){
@@ -135,8 +135,17 @@ test('los recortes reales tienen una foto completa privada y las demás guías c
             recortes.add(ref.clave);fotos.add(ref.completa.clave);
             continue;
         }
-        assert.match(ref.archivo,/^(?:sii\/)?[a-z-]+\.(png|jpg)$/);
+        assert.match(ref.archivo,/^(?:sii\/(?:exportacion\/)?)?[a-z-]+\.(png|jpg)$/);
         assert.ok(fs.statSync(path.join(__dirname,'../assets/guias',ref.archivo)).size>1000);
+        if(g.grupo==='exportacion'){
+            assert.match(ref.fuente,/^https:\/\/(?:www\.sii\.cl|publico\.transbank\.cl)\//);
+            assert.equal(ref.zoom,true);
+            for(const [x,y,ancho,alto] of ref.marcas||[]){
+                assert.ok(x>=0&&y>=0&&ancho>0&&alto>0&&x+ancho<=100.02&&y+alto<=100.02);
+            }
+            capturasExportacion.add(ref.archivo);
+            continue;
+        }
         if(g.grupo==='sii'){
             assert.match(ref.fuente,/^https:\/\/(?:www\.sii\.cl|sence\.gob\.cl)\//);
             assert.equal(ref.zoom,true);
@@ -149,6 +158,7 @@ test('los recortes reales tienen una foto completa privada y las demás guías c
     assert.equal(fotos.size,28);
     assert.equal(archivos.size,8);
     assert.equal(capturasSii.size,22);
+    assert.equal(capturasExportacion.size,10);
     assert.equal(G.imagenesDe({titulo:'Realizar Check-in en el terminal'}).length,4);
     assert.equal(G.imagenesDe({titulo:'Completar Check-out y recoger vouchers'})[0].titulo,'3 · Check-out');
     assert.deepEqual(G.imagenesDe({titulo:'constructor'}),[]);
@@ -168,6 +178,17 @@ test('SII conserva el orden de anulación y factura y separa los abonos del deta
     assert.match(JSON.stringify(pasos[11]),/17309 si ese es el número que confirma tu PDF/);
     assert.match(JSON.stringify(pasos[17]),/Neto \$100\.840 \+ IVA \$19\.160 = \$120\.000 total/);
     assert.match(JSON.stringify(pasos[17]),/En el SII, factura un Full Day\. En Haku, registra dos abonos/);
+});
+test('Factura de exportación abre en la comprobación de habilitación y conserva los 14 pasos revisados',()=>{
+    const inicio=G.estadoValido({grupo:'exportacion'});
+    assert.deepEqual(inicio,{grupo:'exportacion',id:'sii-exportacion',medio:'',indice:0});
+    const pasos=G.pasosDe(inicio.id);
+    assert.equal(pasos.length,14);
+    assert.match(JSON.stringify(pasos[0]),/Registro de Empresas Hoteleras.*acceso al DTE 110/);
+    assert.match(JSON.stringify(pasos[1]),/Comprobante de ingreso a Chile.*Dirección habitual en el extranjero.*para enviar el PDF/);
+    assert.match(pasos[3].items[0],/Opción en gestión/);
+    assert.match(JSON.stringify(pasos[7]),/tipo de cambio vigente en la fecha de emisión/);
+    assert.equal(pasos.at(-1).titulo,'Fuentes para consultar en el turno');
 });
 test('los recortes de Manager corresponden a los campos o indicaciones de cada paso',()=>{
     const pasosSinCaptura=new Set(['Obtener la cartola Transbank','Aclarar el ingreso en efectivo','Registrar el saldo en efectivo']);

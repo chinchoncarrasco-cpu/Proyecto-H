@@ -93,7 +93,7 @@ const server=http.createServer((req,res)=>{
         assert.equal(await submenu.isVisible(),false);
         await ramaGuia.click();
         assert.equal(await ramaGuia.getAttribute('aria-expanded'),'true');
-        assert.deepEqual(await submenu.getByRole('button').allTextContents(),['Ingresos Manager','Generar reserva','Recibir pago','SII · Nota de crédito y factura']);
+        assert.deepEqual(await submenu.getByRole('button').allTextContents(),['Ingresos Manager','Generar reserva','Recibir pago','SII · Nota de crédito y factura','SII · Factura de exportación']);
         await input.fill('Mi consulta de reserva pendiente');
         await page.locator('#haiku-asistente-archivos').setInputFiles({name:'captura-sintetica.png',mimeType:'image/png',buffer:Buffer.from([137,80,78,71,13,10,26,10])});
         await accion('ingresos-manager');
@@ -470,6 +470,56 @@ const server=http.createServer((req,res)=>{
                 assert.ok(await capturaSii.evaluate(el=>el===document.activeElement));
             }
         }
+        await accion('guia-exportacion');
+        const exportacion=page.locator('.haku-guia-operativa[data-haku-guia-grupo="exportacion"]');
+        const lectura=exportacion.getByRole('region',{name:'Contenido del paso'});
+        const controles=exportacion.getByRole('navigation',{name:'Pasos de la guía'});
+        const salto=exportacion.getByLabel('Ir al paso');
+        await exportacion.getByRole('heading',{name:'Factura de exportación para alojamiento'}).waitFor();
+        assert.equal(await salto.locator('option').count(),14);
+        assert.equal(await salto.locator('optgroup').count(),4);
+        for(const tema of ['claro','oscuro']){
+            await page.evaluate(t=>document.documentElement.dataset.haikuTema=t,tema);
+            for(const width of [1100,390]){
+                await page.setViewportSize({width,height:width===390?720:900});
+                await salto.selectOption('0');
+                const altura=await exportacion.evaluate(e=>e.offsetHeight);
+                await controles.getByRole('button',{name:'Siguiente',exact:true}).click();
+                await exportacion.getByText('3 · Dirección habitual en el extranjero',{exact:true}).waitFor();
+                assert.equal(await exportacion.evaluate(e=>e.offsetHeight),altura);
+                assert.equal(await controles.getByRole('button',{name:'Anterior',exact:true}).isEnabled(),true);
+                await salto.selectOption('7');
+                await exportacion.getByText('Tipo Cambio a Pesos',{exact:true}).waitFor();
+                const antes=await controles.evaluate(el=>el.offsetTop);
+                assert.ok(await lectura.evaluate(el=>{el.scrollTop=el.scrollHeight;return el.scrollTop>0;}));
+                assert.equal(await controles.evaluate(el=>el.offsetTop),antes);
+                assert.ok(await controles.evaluate(el=>el.getBoundingClientRect().bottom<=
+                    el.closest('#haiku-asistente-mensajes').getBoundingClientRect().bottom+1));
+                assert.ok(await lectura.evaluate(el=>el.scrollWidth<=el.clientWidth+1));
+                await exportacion.screenshot({path:path.join(capturasDir,`exportacion-${tema}-${width}.png`)});
+                await exportacion.getByRole('button',{name:'Ampliar captura: Indicador de servicio, país, moneda y tipo de cambio',exact:true}).click();
+                await galeria.locator('img').evaluate(img=>img.decode());
+                await verificarCentroCaptura();
+                assert.equal(await galeria.locator('.haku-guia-captura-marcada__borde').count(),3);
+                await galeria.getByRole('button',{name:'Acercar',exact:true}).click();
+                assert.ok(await galeria.locator('.haku-guia-imagen__vista').evaluate(el=>el.scrollWidth>el.clientWidth));
+                await page.keyboard.press('Escape');
+                await galeria.waitFor({state:'detached'});
+            }
+        }
+        await salto.selectOption('4');
+        await exportacion.getByRole('button',{name:'Ampliar captura: Encabezado de Factura de Exportación',exact:true}).click();
+        assert.match(await galeria.getByRole('link',{name:'Consultar la fuente oficial'}).getAttribute('href'),/#page=3$/);
+        await galeria.getByRole('button',{name:'Siguiente',exact:true}).click();
+        await galeria.locator('img').evaluate(img=>img.decode());
+        assert.match(await galeria.getByRole('link',{name:'Consultar la fuente oficial'}).getAttribute('href'),/#page=1$/);
+        await page.keyboard.press('Escape');
+        await galeria.waitFor({state:'detached'});
+        await controles.getByRole('button',{name:'Anterior',exact:true}).click();
+        await exportacion.getByText(/Opción en gestión para Haiku/).waitFor();
+        await accion('guia-exportacion');
+        assert.equal(await exportacion.count(),1);
+        assert.equal(await salto.inputValue(),'3');
         assert.equal(await page.evaluate(()=>__writes.length),0);assert.equal(await page.evaluate(()=>__calls.length),0);
         // La misma entrada que usa el enlace compartido espera la sesión y aplica los permisos de Haku.
         const urlCaptura=new URL('/?captura-manager=boleta-codigo',page.url());

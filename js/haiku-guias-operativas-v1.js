@@ -363,7 +363,221 @@
             ["Si Haiku solo emite boletas", "El SII ofrece otra ruta en Servicios online → Boleta de ventas y servicios electrónica → Emitir nota de crédito electrónica."]
         ],"En la ruta para emisores solo de boletas cambia el formulario. Antes de reemplazarla por una factura, verifica la habilitación para facturar.","referencia-tutorial.png",666,246,anularBoletaSii)
     ];
+    const pasosExportacion=[
+        {...paso("Factura de exportación para alojamiento",["Guía de recepción de Haiku para cobrar alojamiento sin IVA a turistas extranjeros cuando se acredita la exención del artículo 12 E N.º 17."],[
+            ["1 · Confirma el registro hotelero", "Con el RUT de Haiku, busca la respuesta del SII que aprueba la inscripción en el Registro de Empresas Hoteleras. Revisa que la resolución corresponda a Haiku."],
+            ["2 · Comprueba el acceso al DTE 110", "Selecciona Haiku, abre «Factura de Exportación Electrónica» y comprueba que el formulario cargue con Haiku como emisor."],
+            ["Huésped elegible", "Turista extranjero sin domicilio ni residencia en Chile. Verifica su identidad y su ingreso como turista."],
+            ["Alojamiento y moneda recibida", "Identifica la estadía. Para esta exención, Haiku debe recibir el pago en moneda extranjera. Verifica el abono y guarda el respaldo."],
+        ],"Puedes comprobar el acceso sin llenar, firmar ni enviar una factura. Guarda el folio o la resolución del registro para futuras consultas."), fase:"Antes de emitir",
+            apoyo:{titulo:"DÓNDE REVISAR LA CONFIRMACIÓN", filas:[
+                ["En sii.cl → Servicios online → Peticiones administrativas y otras solicitudes → Consultar estado de peticiones administrativas."],
+                ["Abre la respuesta del trámite. Debe decir qué se autorizó: inscripción hotelera o habilitación del DTE 110. «Recepcionada» y «Admitida» siguen en trámite."],
+                ["Si no encuentras la inscripción, pide a contabilidad el folio o confirma el registro con el SII usando el RUT de Haiku."],
+            ]},
+            enlaces:[
+                ["Consultar estado de peticiones en el SII", "https://www.sii.cl/servicios_online/1037-1140.html"],
+                ["Requisitos del SII", "https://www.sii.cl/preguntas_frecuentes/impuestos_mensuales/001_130_2328.htm"],
+                ["Habilitación del DTE 110", "https://www.sii.cl/preguntas_frecuentes/factura_electronica/001_003_6919.htm"],
+            ],
+        },
+        {...paso("Qué pedirle al huésped antes de facturar",["Pide estos tres datos a la persona que se alojó. Sirven para completar la factura y acreditar su ingreso como turista sin domicilio ni residencia en Chile."],[
+            ["1 · Documento de identidad", "Pide ver el pasaporte o documento de identidad extranjero con que ingresó a Chile. Toma de ahí el nombre completo, el tipo y número de documento y la nacionalidad."],
+            ["2 · Comprobante de ingreso a Chile", "Pide la Tarjeta Única Migratoria (TUM) o el respaldo oficial que acredite el ingreso como turista. Verifica el nombre y la fecha de ingreso."],
+            ["3 · Dirección habitual en el extranjero", "Pide calle, número si corresponde, departamento si aplica, ciudad y país. Es la dirección que se ingresa en «Dirección receptor»."],
+            ["Correo · para enviar el PDF", "Pídele el correo donde quiere recibir la factura. Sirve para la entrega del PDF."],
+        ],"Si el huésped perdió su tarjeta, puede pedir un duplicado a la PDI. Usa el expediente de la reserva para los respaldos con acceso restringido."), fase:"Antes de emitir",
+            apoyo:{titulo:"EJEMPLO FICTICIO · PERSONA NATURAL", filas:[
+                ["Razón social · Camila Pereira da Silva"],
+                ["Identificador · número del pasaporte"],
+                ["Domicilio · calle y número, São Paulo, Brasil"],
+                ["Si paga otra persona por cuenta del huésped, identifica en la factura al huésped que recibió el servicio."],
+            ]},
+            enlaces:[
+                ["Duplicado de tarjeta de turismo · PDI", "https://www.pdichile.cl/tr%C3%A1mites-online/duplicado-de-tarjeta-de-turismo"],
+                ["Circular N.º 56 · SII", "https://www.sii.cl/documentos/circulares/1991/circu56.htm"],
+            ],
+        },
+        {...paso("Comprueba qué moneda recibe Haiku",["CLP significa pesos chilenos y USD significa dólares estadounidenses. Para evaluar la exención, revisa en qué moneda recibió el dinero Haiku."],[
+            ["¿Cuándo aparece «Dólar» en el POS?", "En Hotel/Rent a Car, la opción aparece al tener Bimoneda habilitado. En Check-in reservas el monto; en Check-out confirmas el cargo definitivo."],
+            ["Voucher y liquidación", "Voucher: comprobante del terminal. Liquidación: registro de lo que el operador paga a Haiku. Busca la misma transacción y comprueba la moneda del abono."],
+            ["Si Haiku recibe pesos chilenos", "Si transfieren a Haiku en CLP o el operador le liquida en CLP, la exención hotelera no aplica a ese cobro. Emitir en USD o convertir el monto después no cambia la moneda recibida."],
+        ],"Si la liquidación no indica la moneda, confirma con Transbank y contabilidad cuál recibe Haiku antes de aplicar la exención."), fase:"Antes de emitir",
+            apoyo:{titulo:"Ejemplo · voucher frente a liquidación", filas:[
+                ["Voucher en CLP → Haiku recibe CLP","Ese cobro queda fuera de esta exención, aunque se haya usado una tarjeta extranjera."],
+                ["POS procesa en CLP → Haiku recibe USD","Puede aplicar si la liquidación acredita USD y se cumplen los demás requisitos. Es la modalidad analizada en el Oficio N.º 1187."],
+                ["Haiku recibe USD → la factura muestra CLP de referencia","Ejemplo ficticio · USD 160 × $950 = $152.000 CLP. Ese equivalente sirve para el registro y la factura sigue expresada en USD."],
+            ]},
+            imagenes:[
+                {"archivo":"sii/exportacion/pos.png","titulo":"Selección de moneda en el POS bimoneda","alt":"Selección de moneda en el POS bimoneda","ancho":450,"alto":235,"fuente":"https://publico.transbank.cl/documents/20129/20624289/TBK-HOTELES%2BRENT2_13NOV2023.pdf#page=6","zoom":true,"marcas":[[60.89,3.83,34,43.83]]},
+            ],
+            enlaces:[
+                ["Manual Transbank", "https://publico.transbank.cl/documents/20129/20624289/TBK-HOTELES%2BRENT2_13NOV2023.pdf#page=6"],
+                ["Oficio N.º 1187 · texto y fuente", "https://folium.cl/regulatorio/sii/sii-oficio-2ea4232b-c9a6-4de5-b58f-bb3a0ec33c5b"],
+            ],
+            salto:[3,"Ver Link de Pago Webpay.cl"],
+        },
+        {...paso("Cobra a distancia con Link de Pago",["Opción en gestión para Haiku. Confirma las condiciones del link antes de ofrecer una tarifa sin IVA por esta vía."],[
+            ["Link de Pago Webpay.cl", "Transbank permite generar un enlace para cobrar a distancia y compartirlo por WhatsApp o correo. Está en gestión para Haiku."],
+            ["Confirma la moneda del abono", "Pide a Transbank confirmar por escrito la moneda del cobro y la moneda en que se liquida a Haiku para el producto y código de comercio del enlace."],
+            ["Revisa un respaldo del abono", "Solicita un ejemplo del voucher y del reporte en «Mis Abonos». Identifica el monto, la moneda, el código de la transacción y la cuenta que recibe el dinero."],
+            ["Vincula el cobro con la factura", "El link sirve para cobrar. Si Haiku recibe divisas y cumple los demás requisitos, emite la Factura de Exportación en el SII. Si el operador liquida en CLP, esta exención no corresponde."],
+        ],""), fase:"Antes de emitir",
+            apoyo:{titulo:"QUÉ PEDIRLE A TRANSBANK", filas:[
+                ["¿El enlace que estamos contratando permite que Haiku reciba el abono en USD? ¿Dónde se ve esa moneda en el reporte y en qué cuenta se deposita?"],
+                ["Si mencionan «cobro exento», pide que expliquen por separado cómo liquidan el dinero y cómo se reporta el voucher cuando el comercio emite factura en el SII."],
+            ]},
+            enlaces:[
+                ["Transbank · Qué es Link de Pago Webpay.cl", "https://ayuda.transbank.cl/queeswebpaycl"],
+                ["Transbank · Consultar ventas y moneda del abono", "https://ayuda.transbank.cl/cuando-deposita-transbank"],
+                ["SII · Oficio N.º 1187 sobre pago en divisas", "https://mpgt.cl/images/docs/05/1187-19_06_2020.pdf"],
+            ],
+        },
+        {...paso("Abre Factura de Exportación Electrónica",["En sii.cl entra a Servicios online → Factura electrónica → Sistema de facturación gratuito del SII."],[
+            ["Empresa", "Usa «Seleccione la empresa con la que desea operar» si necesitas cambiar de empresa. Elige Haiku con tu usuario autorizado."],
+            ["Emisión de DTE", "Abre «Emisión de documentos tributarios electrónicos (DTE)» y selecciona «Factura de Exportación Electrónica»."],
+            ["Si el formulario no abre", "Comprueba que esté seleccionado Haiku y que tu usuario tenga permisos. Si el SII indica que el DTE no está habilitado, revisa la petición de autorización con contabilidad."],
+        ],"110 es el código del tipo de documento. No se escribe. Al abrir el formulario, busca «Factura de Exportación» arriba y comprueba que la empresa emisora sea Haiku. «Folio no asignado» es normal antes de emitir."), fase:"Acceso al SII",
+            imagenes:[
+                {"archivo":"sii/exportacion/encabezado-dte.png","titulo":"Encabezado de Factura de Exportación","alt":"Encabezado de Factura de Exportación","ancho":308,"alto":57,"fuente":"https://www.sii.cl/destacados/factura_electronica/guias_ayuda/emitir_factura_exportacion_electronica.pdf#page=3","zoom":true},
+                {"archivo":"sii/exportacion/ruta.png","titulo":"Menú de emisión de documentos del SII","alt":"Menú de emisión de documentos del SII","ancho":858,"alto":728,"fuente":"https://www.sii.cl/destacados/factura_electronica/guias_ayuda/emitir_factura_exportacion_electronica.pdf#page=1","zoom":true,"marcas":[[2.8,56.31,38.23,4.67]]},
+            ],
+            enlaces:[
+                ["Abrir sistema gratuito", "https://www.sii.cl/servicios_online/1039-1183.html"],
+                ["Solicitud de habilitación", "https://www.sii.cl/preguntas_frecuentes/factura_electronica/001_003_6919.htm"],
+            ],
+        },
+        {...paso("Ingresa con el usuario autorizado",["Usa el método de acceso habilitado para el usuario que opera por Haiku. La pantalla puede tener una apariencia distinta a la captura de referencia."],[
+            ["Acceso", "Identifícate en el SII. Si gestionas más de una empresa, confirma que el portal muestra Haiku como empresa activa."],
+            ["Certificado digital", "Ten disponible el certificado del firmante autorizado. Si el SII pide su clave para firmar, usa la del certificado."],
+            ["Antes de continuar", "Si el representante asignó permisos a otro usuario, valida que este pueda abrir el formulario y firmar."],
+        ],""), fase:"Acceso al SII",
+            imagenes:[
+                {"archivo":"sii/exportacion/acceso.png","titulo":"Identificación del usuario en el SII","alt":"Identificación del usuario en el SII","ancho":906,"alto":320,"fuente":"https://www.sii.cl/destacados/factura_electronica/guias_ayuda/emitir_factura_exportacion_electronica.pdf#page=2","zoom":true,"marcas":[[7.4,58.4,73.4,19.36]]},
+            ],
+            enlaces:[
+                ["Guía oficial de emisión", "https://www.sii.cl/destacados/factura_electronica/guias_ayuda/emitir_factura_exportacion_electronica.pdf#page=2"],
+            ],
+        },
+        {...paso("Revisa fecha y datos de Haiku",["La empresa emisora es Haiku. Compara lo que muestra el SII con los datos tributarios de la sucursal que emitirá."],[
+            ["Razón social y RUT", "HAIKU CABAÑAS SPA · 76.411.158-3. Contrasta el encabezado con la empresa seleccionada."],
+            ["Dirección, comuna y ciudad", "Elige el domicilio de emisión registrado para la sucursal. Mi SII → Datos personales y tributarios permite verificar los datos de la empresa."],
+            ["Giro, actividad y contacto", "Usa el giro y la actividad económica de Haiku registrados en el SII. Verifica correo y teléfono si aparecen."],
+            ["Fecha de emisión", "Revisa la fecha que corresponda a la emisión. Las fechas de ingreso y salida se consignan en el detalle del alojamiento."],
+        ],""), fase:"Completar la factura",
+            imagenes:[
+                {"archivo":"sii/exportacion/emisor.png","titulo":"Datos del emisor de la factura","alt":"Datos del emisor de la factura","ancho":747,"alto":197,"fuente":"https://www.sii.cl/destacados/factura_electronica/guias_ayuda/emitir_factura_exportacion_electronica.pdf#page=3","zoom":true,"marcas":[[0,19.77,99.2,77.56]]},
+            ],
+            enlaces:[
+                ["Formulario de referencia", "https://www.sii.cl/destacados/factura_electronica/guias_ayuda/emitir_factura_exportacion_electronica.pdf#page=3"],
+            ],
+        },
+        {...paso("Selecciona hotelería y declara la moneda",["Configura estos campos antes de llenar el precio. Así podrás revisar el total en moneda extranjera y su conversión a pesos."],[
+            ["Indicador Servicio", "Selecciona «Servicios de Hotelería» (código 4)."],
+            ["País destino", "Usa el país extranjero asociado al receptor según los datos de la operación. En el ejemplo, Brasil."],
+            ["Tipo moneda", "En este flujo selecciona USD. La ley exige ingreso en moneda extranjera y la Circular N.º 56 instruye emitir la factura hotelera en dólares. Si se recibe otra divisa, confirma su registro y conversión con contabilidad."],
+            ["Tipo Cambio a Pesos", "Para la factura, usa el tipo de cambio vigente en la fecha de emisión que corresponde al documento. Consulta el valor de esa fecha; el POS o el banco pueden mostrar otro cambio para el cobro."],
+            ["Campos aduaneros", "El alojamiento no tiene embarque. Deja sin completar puertos, bultos, modalidad de venta y cláusula si el SII permite dejarlos vacíos al elegir hotelería."],
+        ],"Si el sistema exige datos de embarque, revisa primero el indicador de servicio. Consulta con contabilidad si la validación persiste."), fase:"Completar la factura",
+            apoyo:{titulo:"EJEMPLO FICTICIO · PAGO Y FACTURA EN FECHAS DISTINTAS", filas:[
+                ["Pago 3 dic · USD 160. Emisión 4 dic · 1 USD = $950 CLP vigente ese día. Conversión para la factura: USD 160 × 950 = $152.000 CLP."],
+                ["Si el pago y la emisión coinciden, usa el valor vigente de ese mismo día. La fecha de emisión debe corresponder al momento en que proceda emitir."],
+            ]},
+            imagenes:[
+                {"archivo":"sii/exportacion/servicio.png","titulo":"Indicador de servicio, país, moneda y tipo de cambio","alt":"Indicador de servicio, país, moneda y tipo de cambio","ancho":741,"alto":171,"fuente":"https://www.sii.cl/destacados/factura_electronica/guias_ayuda/emitir_factura_exportacion_electronica.pdf#page=3","zoom":true,"marcas":[[0.27,0.58,48.58,15.19],[0.27,17.52,48.58,34.46],[50.61,17.52,48.72,15.77]]},
+            ],
+            enlaces:[
+                ["SII · Instructivo para hoteleras", "https://www.sii.cl/pagina/iva/instr_form_3600.pdf#page=4"],
+                ["Banco Central · Consultar el dólar observado", "https://www.bcentral.cl/es/areas/estadisticas/tipos-de-cambios-y-paridades"],
+                ["Formato y campos del DTE", "https://www.sii.cl/factura_electronica/factura_mercado/formato_dte.pdf"],
+                ["Conversión para hoteleras", "https://www.sii.cl/pagina/iva/instr_form_3600.pdf#page=4"],
+            ],
+        },
+        {...paso("Identifica al huésped que recibe el servicio",["Completa esta sección con el documento de identidad y la dirección habitual del huésped que anotaste en el paso 2. Una persona natural puede ser el receptor."],[
+            ["Razón social", "Si el receptor es una persona natural, escribe su nombre completo tal como aparece en su documento. Ejemplo ficticio: Camila Pereira da Silva."],
+            ["N.º Identificador Receptor", "Escribe el número del pasaporte o documento extranjero con que se identificó al ingresar. Este campo identifica al huésped."],
+            ["Dirección, ciudad y país del receptor", "La dirección habitual del huésped en el extranjero es obligatoria en el DTE 110. Anota calle, número y departamento si corresponde, ciudad y país."],
+            ["RUT técnico de exportación", "El DTE usa 55.555.555-5. En la captura del formulario aparece N.º Identificador Receptor. Si el portal muestra el RUT técnico, conserva ese valor y registra aparte la identificación individual."],
+        ],"Si el portal permite referenciar el pasaporte, el formato DTE contempla el tipo «Pasaporte» (813). Usa el documento real y conserva el respaldo del ingreso."), fase:"Completar la factura",
+            imagenes:[
+                {"archivo":"sii/exportacion/receptor.png","titulo":"Datos del receptor de la factura","alt":"Datos del receptor de la factura","ancho":741,"alto":130,"fuente":"https://www.sii.cl/destacados/factura_electronica/guias_ayuda/emitir_factura_exportacion_electronica.pdf#page=3","zoom":true,"marcas":[[0.54,46.33,47.23,20.85]]},
+            ],
+            enlaces:[
+                ["Identificación del receptor · formato DTE", "https://www.sii.cl/factura_electronica/factura_mercado/formato_dte.pdf"],
+                ["Circular N.º 56", "https://www.sii.cl/documentos/circulares/1991/circu56.htm"],
+            ],
+        },
+        {...paso("Ingresa el alojamiento y revisa el total",["Caso ficticio Haiku · Huésped de Brasil, alojado del 12 al 14 de diciembre. Dos noches pactadas a USD 80 por noche y pagadas en USD."],[
+            ["Nombre Producto / Descripción", "Alojamiento en cabaña · 12 al 14 de diciembre de 2026. Puedes usar Descripción para aclarar las fechas y el alcance."],
+            ["Cantidad, unidad y precio", "Cantidad 2 · Unidad noche · Precio unitario 80 USD. Descuento en blanco o 0 si no corresponde."],
+            ["Importes a comparar", "Subtotal y monto exento USD 160,00. Total USD 160,00. Sin recargo de IVA. Equivalente del ejemplo en CLP $152.000 (160 × 950)."],
+            ["Referencias / Info. Pago", "Usa el pasaporte en Referencias si el flujo lo solicita o permite. Si aparece condición de pago y el total ya se recibió, selecciona Contado."],
+        ],"Registra el precio acordado en dólares. Para tinaja, masaje u otros cargos separados, confirma su tratamiento antes de incluirlos como exentos."), fase:"Completar la factura",
+            imagenes:[
+                {"archivo":"sii/exportacion/detalle.png","titulo":"Detalle del alojamiento, referencias y monto exento","alt":"Detalle del alojamiento, referencias y monto exento","ancho":743,"alto":283,"fuente":"https://www.sii.cl/destacados/factura_electronica/guias_ayuda/emitir_factura_exportacion_electronica.pdf#page=3","zoom":true,"marcas":[[0.54,5.66,98.79,16.27],[50.87,64.01,48.18,21.57],[29.07,88.41,13.59,11.32]]},
+            ],
+            enlaces:[
+                ["Campos y validación · guía FE13", "https://www.sii.cl/destacados/factura_electronica/guias_ayuda/emitir_factura_exportacion_electronica.pdf#page=3"],
+            ],
+        },
+        {...paso("Valida, revisa y firma el documento",["Selecciona «Validar y visualizar» cuando el formulario esté completo. Revisa la vista previa antes de firmar."],[
+            ["Compara con la reserva", "Emisor, receptor y su identificación, fechas y servicio. Verifica que sea una Factura de Exportación Electrónica."],
+            ["Cuadra los montos", "Compara USD del cobro, tipo de cambio, monto exento y conversión CLP. Si hay un error, pulsa Corregir."],
+            ["Firma y envía", "Selecciona «Firmar y Enviar» cuando todo coincida. Completa la firma con el certificado del usuario habilitado si el SII lo solicita."],
+        ],"La vista previa tiene un folio pendiente. El envío se confirma en la pantalla siguiente."), fase:"Revisar y respaldar",
+            imagenes:[
+                {"archivo":"sii/exportacion/previa.jpg","titulo":"Vista previa y botón Firmar y Enviar","alt":"Vista previa y botón Firmar y Enviar","ancho":1040,"alto":637,"fuente":"https://www.sii.cl/destacados/factura_electronica/guias_ayuda/emitir_factura_exportacion_electronica.pdf#page=4","zoom":true,"marcas":[[40.48,93.69,11.25,5.82]]},
+            ],
+            enlaces:[
+                ["Validación y firma · guía FE13", "https://www.sii.cl/destacados/factura_electronica/guias_ayuda/emitir_factura_exportacion_electronica.pdf#page=4"],
+            ],
+        },
+        {...paso("Confirma el envío, guarda y entrega el PDF",["Verifica el mensaje «Documento tributario electrónico firmado y enviado». Abre «Ver Documento» para guardar la factura."],[
+            ["En el SII", "Conserva el folio y el PDF. Consulta el historial de DTE si la página se cerró o dudaste del envío antes de volver a emitir."],
+            ["En Haku", "Asocia folio, PDF, moneda, importe, comprobante del cargo y liquidación a la reserva. Guarda el respaldo migratorio con acceso restringido."],
+            ["Para el huésped", "Entrega el PDF al correo confirmado. Si la factura de exportación emitida requiere corrección, consulta la Nota de Crédito de Exportación con contabilidad."],
+        ],""), fase:"Revisar y respaldar",
+            imagenes:[
+                {"archivo":"sii/exportacion/emitida.jpg","titulo":"Confirmación de envío y enlace Ver Documento","alt":"Confirmación de envío y enlace Ver Documento","ancho":606,"alto":292,"fuente":"https://www.sii.cl/destacados/factura_electronica/guias_ayuda/emitir_factura_exportacion_electronica.pdf#page=5","zoom":true,"marcas":[[37.29,41.81,13.37,12.68]]},
+            ],
+            enlaces:[
+                ["Confirmación de envío · guía FE13", "https://www.sii.cl/destacados/factura_electronica/guias_ayuda/emitir_factura_exportacion_electronica.pdf#page=5"],
+                ["Notas de crédito de exportación", "https://www.sii.cl/servicios_online/1039-1183.html"],
+            ],
+        },
+        {...paso("Resuelve los casos especiales antes de emitir",["Cuando cambia el huésped, la moneda recibida o quién cobra, revisa cómo afecta la exención y la documentación."],[
+            ["Pago recibido en CLP", "Si Haiku recibe pesos, no aplica esta exención hotelera para ese cobro. No prometas al huésped devolución de ese IVA en la PDI o en el aeropuerto."],
+            ["Abonos mixtos, grupos u OTA", "Si hay un abono en CLP y otro en divisas, huéspedes con distinta condición o pago por plataforma, confirma qué recibe Haiku, a quién corresponde el servicio y cómo documentar cada parte."],
+            ["Documento anterior emitido", "Si hubo boleta o factura previa, revisa su folio y estado con contabilidad antes de emitir el documento de reemplazo."],
+            ["Full Day o extras separados", "Esta guía cubre alojamiento con pernoctación. Confirma el tratamiento de servicios independientes."],
+        ],""), fase:"Revisar y respaldar",
+            apoyo:{titulo:"ANTES DE EMITIR", filas:[
+                ["Conciliar moneda por abono"],
+                ["Identificar huéspedes y beneficiario"],
+                ["Revisar si existe otro documento"],
+            ]},
+            enlaces:[
+                ["Requisitos de la exención", "https://www.sii.cl/preguntas_frecuentes/impuestos_mensuales/001_130_2328.htm"],
+                ["Oficio sobre IVA y turistas", "https://homer.sii.cl/sacn/oficios/JI1760.pdf#page=2"],
+            ],
+        },
+        {...paso("Fuentes para consultar en el turno",["Usa los enlaces para contrastar el trámite y consultar las pantallas oficiales completas."],[
+        ],""), fase:"Revisar y respaldar",
+            enlaces:[
+                ["Guía FE13 · Emitir Factura de Exportación Electrónica", "https://www.sii.cl/destacados/factura_electronica/guias_ayuda/emitir_factura_exportacion_electronica.pdf"],
+                ["Formato DTE · Receptor, servicio y moneda", "https://www.sii.cl/factura_electronica/factura_mercado/formato_dte.pdf"],
+                ["SII · Requisitos de la exención para hotelería", "https://www.sii.cl/preguntas_frecuentes/impuestos_mensuales/001_130_2328.htm"],
+                ["SII · Circular 26 de 2021", "https://www.sii.cl/normativa_legislacion/circulares/2021/circu26.pdf#page=8"],
+                ["SII · Circular 56 de 1991", "https://www.sii.cl/documentos/circulares/1991/circu56.htm"],
+                ["SII · Habilitación factura de exportación", "https://www.sii.cl/preguntas_frecuentes/factura_electronica/001_003_6919.htm"],
+                ["SII · Oficio 1187 sobre el pago del operador", "https://www4.sii.cl/gabineteAdmInternet/descargaArchivo?acc=download&extension=pdf&id=2ea4232b-c9a6-4de5-b58f-bb3a0ec33c5b&mediaType=application%2Fpdf&nombreDocumento=1187-19%2F06%2F2020.pdf"],
+                ["Transbank · Manual Hoteles y Rent a Car", "https://publico.transbank.cl/documents/20129/20624289/TBK-HOTELES%2BRENT2_13NOV2023.pdf"],
+                ["PDI · Duplicado de tarjeta de turismo", "https://www.pdichile.cl/tr%C3%A1mites-online/duplicado-de-tarjeta-de-turismo"],
+            ],
+        },
+    ];
     const guias={
+        'sii-exportacion':{grupo:'exportacion',nombre:'SII · Factura de exportación',fuente:'SII · Transbank · PDI',pasos:pasosExportacion},
         'sii-completa':{grupo:'sii',nombre:'Anular boleta y emitir factura',resumen:'Flujo completo con el ejemplo Full Day',fuente:'Instructivos del SII',pasos:pasosSii.slice(0,21)},
         'sii-nota':{grupo:'sii',nombre:'Nota de crédito electrónica',resumen:'Anular la boleta original',fuente:'Instructivos del SII',pasos:pasosSii.slice(0,15)},
         'sii-factura':{grupo:'sii',nombre:'Factura electrónica',resumen:'Completar, firmar y guardar la factura',fuente:'Instructivos del SII',pasos:pasosSii.slice(1,6).concat(pasosSii.slice(15,21))},
@@ -422,7 +636,8 @@
     const grupos={manager:{nombre:'Ingresos Manager',descripcion:'Elige qué necesitas hacer en Manager.'},
         reservas:{nombre:'Proceso de reservas',descripcion:'Sigue el proceso completo o elige una etapa.'},
         pagos:{nombre:'Recibir pago',descripcion:'Elige dónde registrar el pago o revisa los pasos para cada medio.'},
-        sii:{nombre:'SII · Nota de crédito y factura',descripcion:'Elige un procedimiento.'}};
+        sii:{nombre:'SII · Nota de crédito y factura',descripcion:'Elige un procedimiento.'},
+        exportacion:{nombre:'SII · Factura de exportación',inicio:'sii-exportacion'}};
     // Capturas recortadas y aplanadas: sólo controles; nunca los originales con datos de huéspedes.
     const raizImagenes=root.document?.currentScript?.src?new URL('../assets/guias/',root.document.currentScript.src).href:'assets/guias/';
     const captura=(archivo,titulo,alt,ancho,alto)=>({archivo,titulo,alt,ancho,alto});
@@ -557,6 +772,7 @@
     const congelar=x=>{if(x&&typeof x==='object'&&!Object.isFrozen(x)){Object.values(x).forEach(congelar);Object.freeze(x);}return x;};
     congelar(guias);congelar(medios);congelar(grupos);congelar(apoyos);congelar(etiquetas);congelar(recortesManager);
     function imagenesDe(p){
+        if(p?.imagenes)return p.imagenes;
         if(p?.imagenSii)return [p.imagenSii];
         if(p?.recortes)return p.recortes.map(([,id])=>recortesManager[id]);
         return Object.hasOwn(apoyos,p?.titulo)?apoyos[p.titulo]:[];
@@ -570,6 +786,28 @@
             img.after(aviso);
         },{once:true});
         img.src=raizImagenes+ref.archivo;
+    }
+    function montarImagenPublica(padre,ref,miniatura=false){
+        const d=root.document,img=d.createElement('img');
+        if(miniatura)img.loading='lazy';
+        if(!ref.marcas?.length){
+            padre.append(img);
+        }else{
+            const marco=d.createElement('span');
+            marco.className='haku-guia-captura-marcada';
+            marco.style.setProperty('--guia-captura-ancho',ref.ancho+'px');
+            marco.style.setProperty('--guia-captura-proporcion',ref.ancho/ref.alto);
+            marco.append(img);
+            for(const [left,top,width,height] of ref.marcas){
+                const marca=d.createElement('span');
+                marca.className='haku-guia-captura-marcada__borde';
+                marca.setAttribute('aria-hidden','true');
+                Object.assign(marca.style,{left:left+'%',top:top+'%',width:width+'%',height:height+'%'});
+                marco.append(marca);
+            }
+            padre.append(marco);
+        }
+        cargarImagen(img,ref);
     }
     const capturasPrivadas=new Map();
     const panelHaku=()=>root.document?.getElementById('haiku-asistente-panel');
@@ -705,10 +943,7 @@
         const esManager=Boolean(imagenes[indice].completa);
         const esSii=Boolean(imagenes[indice].zoom);
         if(esManager)dialog.classList.add('haku-guia-imagen--manager');
-        if(esSii){
-            dialog.classList.add('haku-guia-imagen--sii');
-            dialog.style.setProperty('--guia-captura-ancho',imagenes[indice].ancho+'px');
-        }
+        if(esSii)dialog.classList.add('haku-guia-imagen--sii');
         dialog.setAttribute('aria-label','Captura del manual');dialog.setAttribute('role','dialog');dialog.setAttribute('aria-modal','true');
         const head=d.createElement('header'),titulo=d.createElement('strong'),cerrar=d.createElement('button');
         cerrar.type='button';cerrar.textContent='Cerrar';cerrar.addEventListener('click',()=>dialog.close());
@@ -733,13 +968,19 @@
         const nav=d.createElement('nav');nav.setAttribute('aria-label','Capturas del paso');
         const anterior=d.createElement('button'),siguiente=d.createElement('button'),contador=d.createElement('span');
         anterior.type=siguiente.type='button';anterior.textContent='Anterior';siguiente.textContent='Siguiente';
+        const fuente=esSii?d.createElement('a'):null;
         const mostrar=()=>{
             const ref=imagenes[indice];titulo.textContent=ref.titulo;vista.replaceChildren();
             if(esManager){
                 montarCapturaCompleta(vista,ref.completa);
                 void cargarCapturasPrivadas(vista);
             }else{
-                const img=d.createElement('img');cargarImagen(img,ref);vista.append(img);
+                montarImagenPublica(vista,ref);
+                if(fuente){
+                    dialog.style.setProperty('--guia-captura-ancho',ref.ancho+'px');
+                    fuente.href=ref.fuente;
+                }
+                vista.scrollTo(0,0);
             }
             contador.textContent=`${indice+1} de ${imagenes.length}`;contador.setAttribute('aria-live','polite');
             anterior.disabled=indice===0;siguiente.disabled=indice===imagenes.length-1;
@@ -753,10 +994,8 @@
         });
         nav.append(anterior,contador,siguiente);nav.hidden=imagenes.length<2;
         dialog.append(head,vista,nav);
-        if(esSii){
-            const fuente=d.createElement('a');
+        if(fuente){
             fuente.className='haku-guia-imagen__fuente';
-            fuente.href=imagenes[indice].fuente;
             fuente.target='_blank';fuente.rel='noopener noreferrer';
             fuente.textContent='Consultar la fuente oficial';
             dialog.append(fuente);
@@ -778,7 +1017,7 @@
     }
     function estadoValido(estado={}){
         const grupo=Object.hasOwn(grupos,estado.grupo)?estado.grupo:'manager';
-        const id=Object.hasOwn(guias,estado.id)&&guias[estado.id].grupo===grupo?estado.id:'';
+        const id=Object.hasOwn(guias,estado.id)&&guias[estado.id].grupo===grupo?estado.id:grupos[grupo].inicio||'';
         const medio=Object.hasOwn(medios,estado.medio)?estado.medio:'';
         const pasos=pasosDe(id,medio),indice=Number(estado.indice);
         const limite=id==='reserva-completa'&&!medio?pasos.length-1:pasos.length;
@@ -786,6 +1025,7 @@
     }
     function renderizar(card,estado,enfocar=false){
         const d=root.document,s=estadoValido(estado),g=grupos[s.grupo],guia=guias[s.id],pasos=pasosDe(s.id,s.medio);
+        const esExportacion=s.grupo==='exportacion',esTributaria=esExportacion||s.grupo==='sii';
         retirarCapturas(card);
         card.className='haku-guia-operativa';card.dataset.hakuGuiaGrupo=s.grupo;card.dataset.hakuGuiaId=s.id;
         card.dataset.hakuGuiaPaso=String(s.indice);card.dataset.hakuGuiaMedio=s.medio;card.replaceChildren();
@@ -793,7 +1033,8 @@
         const cambiar=parche=>{renderizar(card,{...s,...parche},true);root.HAIKU_ASISTENTE_HISTORIAL_V1?.guardar?.();};
         const boton=(padre,texto,accion,clase='')=>{const b=nodo(padre,'button',clase,texto);b.type='button';b.addEventListener('click',accion);return b;};
         const head=nodo(card,'header','haku-guia__cabecera'),meta=nodo(head,'div','haku-guia__meta');
-        if(guia){
+        if(esExportacion)nodo(meta,'span','haku-guia__etiqueta',pasos[s.indice]?.fase||'DTE 110');
+        else if(guia){
             const volver=boton(meta,'← '+g.nombre,()=>cambiar({id:'',indice:0,medio:''}),'haku-guia__volver');
             volver.setAttribute('aria-label','← Opciones');
         }else nodo(meta,'span','haku-guia__etiqueta','ACCIONES RÁPIDAS');
@@ -817,17 +1058,27 @@
             }
         }else{
             const cuerpo=nodo(card,'div','haku-guia__cuerpo');
+            if(esExportacion&&s.indice<pasos.length){
+                cuerpo.classList.add('haku-guia__lectura');
+                cuerpo.tabIndex=0;
+                cuerpo.setAttribute('role','region');
+                cuerpo.setAttribute('aria-label','Contenido del paso');
+            }
             if(s.indice>=pasos.length){
                 nodo(cuerpo,'strong','haku-guia__fin','Fin de la guía');
-                nodo(cuerpo,'p','',s.grupo==='sii'?'Consulta el resultado del trámite y el PDF en el SII.':'Estos pasos son una guía. No confirman que el pago o la reserva hayan sido registrados.');
+                nodo(cuerpo,'p','',esTributaria?'Consulta el resultado del trámite y el PDF en el SII.':'Estos pasos son una guía. No confirman que el pago o la reserva hayan sido registrados.');
                 boton(cuerpo,'Volver a los pasos',()=>cambiar({indice:0}),'haku-guia__principal');
             }else{
                 const p=pasos[s.indice];
-                if(s.grupo==='sii'&&pasos.length>2){
-                    const control=nodo(cuerpo,'label','haku-guia__indice','Ir al paso');
+                if(esTributaria&&pasos.length>2){
+                    const control=nodo(esExportacion?head:cuerpo,'label','haku-guia__indice','Ir al paso');
                     const selector=nodo(control,'select','');
+                    let seccion=selector,fase;
                     pasos.forEach((valor,indice)=>{
-                        nodo(selector,'option','',`${indice+1}. ${valor.titulo}`).value=String(indice);
+                        if(valor.fase&&valor.fase!==fase){
+                            fase=valor.fase;seccion=nodo(selector,'optgroup','');seccion.label=fase;
+                        }
+                        nodo(seccion,'option','',`${indice+1}. ${valor.titulo}`).value=String(indice);
                     });
                     selector.value=String(s.indice);
                     selector.addEventListener('change',()=>cambiar({indice:Number(selector.value)}));
@@ -848,7 +1099,8 @@
                     }
                 };
                 nodo(cuerpo,'h4','haku-guia__paso-titulo',p.titulo);
-                if(p.items?.length){
+                if(esExportacion)nodo(cuerpo,'p','haku-guia__intro-paso',p.items[0]);
+                else if(p.items?.length){
                     const lista=nodo(cuerpo,'ol','haku-guia__instrucciones');
                     p.items.forEach((texto,indice)=>{
                         const li=nodo(lista,'li','',texto);
@@ -874,16 +1126,32 @@
                     }
                 }
                 if(p.nota)nodo(cuerpo,'p','haku-guia__nota',p.nota);
+                if(p.apoyo){
+                    const apoyo=nodo(cuerpo,'aside','haku-guia__apoyo-exportacion');
+                    nodo(apoyo,'h5','',p.apoyo.titulo);
+                    for(const [texto,detalle] of p.apoyo.filas){
+                        if(detalle)nodo(apoyo,'strong','',texto);
+                        nodo(apoyo,'p','',detalle||texto);
+                    }
+                }
                 const imagenes=s.grupo==='manager'?[]:imagenesDe(p);
                 if(imagenes.length){
                     const galeria=nodo(cuerpo,'div','haku-guia__capturas'+(imagenes.length>1?' haku-guia__capturas--varias':''));
                     imagenes.forEach((ref,index)=>{
                         const b=boton(galeria,'',()=>ampliarImagen(imagenes,index,b),'haku-guia__captura');
                         b.setAttribute('aria-label','Ampliar captura: '+ref.titulo);b.setAttribute('aria-haspopup','dialog');
-                        const img=nodo(b,'img','');img.loading='lazy';cargarImagen(img,ref);
-                        if(imagenes.length>1)nodo(b,'span','',ref.titulo);
+                        montarImagenPublica(b,ref,true);
+                        if(imagenes.length>1||esExportacion)nodo(b,'span','haku-guia__leyenda',ref.titulo);
                     });
-                    nodo(cuerpo,'small','haku-guia__capturas-ayuda',s.grupo==='sii'?'Pulsa la captura para ampliar':'Capturas del manual · pulsa para ampliar');
+                    nodo(cuerpo,'small','haku-guia__capturas-ayuda',esTributaria?'Pulsa la captura para ampliar':'Capturas del manual · pulsa para ampliar');
+                }
+                if(p.salto)boton(cuerpo,p.salto[1],()=>cambiar({indice:p.salto[0]}),'haku-guia__salto');
+                if(p.enlaces){
+                    const lista=nodo(cuerpo,'ul','haku-guia__tutoriales');
+                    for(const [texto,url] of p.enlaces){
+                        const enlace=nodo(nodo(lista,'li',''),'a','',texto);
+                        enlace.href=url;enlace.target='_blank';enlace.rel='noopener noreferrer';
+                    }
                 }
                 if(s.id==='sii-referencias'){
                     const lista=nodo(cuerpo,'ul','haku-guia__tutoriales');
