@@ -138,6 +138,16 @@
         return el;
     };
     const fechaVisible=f=>String(f || "").split("-").reverse().join("/");
+    const fechaFicha = new Intl.DateTimeFormat("es-CL", {
+        day:"2-digit", month:"short", year:"numeric", timeZone:"UTC"
+    });
+    function fechasFicha(entrada,salida) {
+        const desde=new Date(entrada+"T00:00:00Z"), hasta=new Date(salida+"T00:00:00Z");
+        if (!Number.isFinite(+desde) || !Number.isFinite(+hasta) || hasta<desde)
+            return [fechaVisible(entrada),fechaVisible(salida)].filter(Boolean).join(" → ");
+        if (entrada===salida) return fechaFicha.format(desde);
+        return fechaFicha.formatRange?.(desde,hasta) || [fechaFicha.format(desde),fechaFicha.format(hasta)].join(" → ");
+    }
     function mensaje(tipo,texto) {
         const el=elemento("div",texto,"haiku-asistente-mensaje haiku-asistente-mensaje--"+tipo);
         doc.getElementById("haiku-asistente-mensajes")?.append(el);
@@ -299,6 +309,7 @@
     async function responderFicha(q,campo,texto) {
         buscandoFicha=true;
         const {out,articulo}=prepararRespuesta(campo,texto,q.editar?"Ubicar reserva para editar":"Buscar reserva");
+        articulo.classList.add("haku-busqueda-reservas");
         const estado=elemento("p",q.error || "Buscando en Proyecto H…");
         estado.setAttribute("role","status");
         articulo.append(estado);
@@ -306,21 +317,35 @@
             if (q.error) return;
             const candidatas=await buscarFichas(q);
             if (!candidatas.length) {estado.textContent="No encontré esa reserva. Comprueba el titular, la cabaña y la fecha.";return;}
-            estado.textContent=candidatas.length===1 ?
-                (q.editar ? "Abre la ficha y pulsa Editar reserva o elige el estado." : "Reserva encontrada.") :
-                "Encontré varias estadías. Elige la cabaña y las fechas que corresponden.";
-            const lista=elemento("ul");
+            const cabecera=elemento("header","","haku-busqueda-reservas__cabecera");
+            const titulo=articulo.firstElementChild;
+            if (!q.editar) titulo.textContent=candidatas.length===1?"Reserva encontrada":"Reservas encontradas";
+            cabecera.append(titulo,elemento("span",candidatas.length===1?"1 resultado":candidatas.length+" resultados",
+                "haku-busqueda-reservas__cantidad"));
+            articulo.prepend(cabecera);
+            estado.textContent=q.editar ? "Abre la ficha y pulsa Editar reserva o elige el estado." : "";
+            const lista=elemento("ul","","haku-busqueda-reservas__lista");
+            candidatas.sort((a,b)=>b.fecha_ingreso.localeCompare(a.fecha_ingreso));
             for (const f of candidatas) {
                 const cab=String(f.cabanas.numero);
-                const titulo=[f.reservas.titular_nombre,"CAB "+cab,fechaVisible(f.fecha_ingreso)+" → "+fechaVisible(f.fecha_salida)].join(" · ");
+                const titular=f.reservas.titular_nombre;
+                const fechas=fechasFicha(f.fecha_ingreso,f.fecha_salida);
                 const li=elemento("li");
-                li.append(botonAccion(titulo,async boton => {
+                const boton=botonAccion("",async boton => {
                     const seleccion={estadiaId:f.id,numeroCabana:cab,...(q.fecha?{fecha:q.fecha}:{})};
                     const inspector=root.HAIKU_INSPECTOR_V1;
                     const abierta=inspector?.abrirReserva ? await inspector.abrirReserva(f.reserva_id,boton,seleccion) :
                         await root.HAIKU_RESUMEN_RESERVA_SITES_V1?.abrirPorId?.(f.reserva_id,boton,seleccion);
                     if (!abierta) throw new Error("No pude abrir la estadía verificada. Actualiza la consulta.");
-                },estado));
+                },estado);
+                boton.className="haku-busqueda-reservas__resultado";
+                boton.setAttribute("aria-label",`Abrir reserva de ${titular} · CAB ${cab} · ${fechas}`);
+                const distintivo=elemento("span","","haku-busqueda-reservas__cabana");
+                distintivo.append(elemento("span","CAB"),elemento("strong",cab.padStart(2,"0")));
+                const datos=elemento("span","","haku-busqueda-reservas__datos");
+                datos.append(elemento("strong",titular),elemento("small",fechas));
+                boton.append(distintivo,datos,elemento("span","Abrir","haku-busqueda-reservas__abrir"));
+                li.append(boton);
                 lista.append(li);
             }
             articulo.append(lista);
