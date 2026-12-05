@@ -78,6 +78,39 @@ test("El XLSX de reservas compara las tres fuentes con tolerancia de 6 pesos y c
     assert.ok(comparar(conflitivas, destinoVacio).every(f => !f.propuestaReserva));
 });
 
+test("El cobro del huésped por Airbnb queda separado de la liquidación al alojamiento", () => {
+    const encabezado = [...columnasReservas, "Hotel Collect Booking Flag", "Third Party Confirmation Number"];
+    const valores = filaReserva.map((v,i) => ({1:"Airbnb (API)",6:160000,8:0})[i] ?? v);
+    const cargar = indicador => api.parsearXLSX([{
+        hoja:"Sheet1", primeraFila:1, filas:[encabezado,[...valores,indicador,"HM90TEST32"]]
+    }],"Reservas.xlsx");
+    const hoja = {...libro, reservas:[{...libro.reservas[0], cobertura_pagos:true, pagos:[{
+        tipo_movimiento:"alojamiento", clasificacion_financiera:"pago_real", estado_pago:"registrado_en_libro",
+        pago_recibido:true, medio_pago:"airbnb_prepaid_card", fecha_comprobante:entrada,
+        moneda:"CLP", monto:160000, origen:{hoja:"Nov26", celda:"B8"}
+    }]}]};
+    const cotejar = (doc,pagado) => comparar(api.preparar([doc]), {
+        proyecto:{totales:new Map([["r", {total_alojamiento:160000, pagado_alojamiento:pagado, saldo_alojamiento:160000-pagado}]])},
+        libro:{hojas:[hoja]}
+    })[0];
+
+    const canal = cotejar(cargar("No"),0);
+    assert.equal(canal.cobraHotel,false);
+    assert.equal(canal.referenciaCanal,"HM90TEST32");
+    assert.equal(canal.cobroAirbnb,true);
+    assert.equal(canal.liquidacionAirbnb,true);
+    assert.equal(canal.proyecto.estado,"por_verificar");
+    assert.ok(!canal.proyecto.diferencias?.some(d => d.campo === "saldo" || d.campo === "pagado"));
+    assert.equal(canal.saldo,0);
+    assert.equal(canal.comprobantesLibro.comprobantes[0].fecha,entrada);
+    assert.equal(canal.propuestaReserva,null);
+
+    assert.equal(cotejar(cargar("No"),160000).proyecto.estado,"coincide");
+    assert.equal(cotejar(cargar(""),0).cobroAirbnb,true);
+    assert.equal(cotejar(cargar("Sí"),0).cobroAirbnb,false);
+    assert.ok(api.preparar([cargar("Yes"),cargar("No")]).every(r=>r.conflicto));
+});
+
 test("El XLSX reconoce grupos y Full Day sin aplicar cambios individuales", () => {
     const grupo = filaReserva.map((v, i) => i === 3 ? "Cabaña Loft Clásica 4, Cabaña Dos Ambientes (7), Cabaña Mini Loft(C10)"
         : i === 10 ? 6 : v);

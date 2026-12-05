@@ -106,6 +106,7 @@
         personas: ["guestcount", "numerodehuespedes", "cantidaddehuespedes"],
         canal: ["reservationsource", "origendelareserva", "canaldereserva"],
         tercero: ["thirdpartyconfirmationnumber", "numerodeconfirmaciondeterceros"],
+        cobraHotel: ["hotelcollectbookingflag", "cobroporelhotel"],
         plan: ["rateplanspublicnames", "nombrespublicosdeplanestarifarios"], planPrivado: ["rateplansprivatenames"],
         debito: ["debito", "debit"], credito: ["credito", "credit"]
     };
@@ -154,6 +155,18 @@
         };
     }
 
+    function cobraHotel(valor) {
+        const indicador = clave(valor);
+        if (["yes", "si", "true", "1"].includes(indicador)) return true;
+        if (["no", "false", "0"].includes(indicador)) return false;
+        return null;
+    }
+
+    function pagoAirbnbPorConciliar(fila) {
+        return fila.resumenReservas && fila.tipo === "reserva" &&
+            clave(fila.canal).startsWith("airbnb") && fila.cobraHotel !== true && fila.pagado > 0;
+    }
+
     function parsearXLSX(tablas, archivo) {
         const filas = [], tipos = new Set(), filtros = [];
         for (const tabla of tablas) {
@@ -190,7 +203,7 @@
                         multiple:categorias.length > 1, cantidadCabanas:categorias.length,
                         total:dinero(raw.total), pagado:dinero(raw.pagado), saldo:dinero(raw.saldo),
                         devolucion:dinero(raw.devolucion), habitacionesNeto:dinero(raw.habitacionesNeto),
-                        canal:texto(raw.canal), referenciaCanal:idCloudbeds(raw.tercero) });
+                        canal:texto(raw.canal), referenciaCanal:idCloudbeds(raw.tercero), cobraHotel:cobraHotel(raw.cobraHotel) });
                     continue;
                 }
                 filas.push(cancelacion ? { ...base, tipo: "cancelacion", canceladaEn: fecha(raw.canceladaEn), noches } : { ...base, ...movimiento(raw) });
@@ -295,7 +308,7 @@
         if (tipo === "cancelacion" && id) return JSON.stringify([tipo, id, entrada, salida]);
         if (tipo === "reserva") return JSON.stringify([tipo, id, titular, cabana, entrada, salida, estado, total, fila.cabanas,
             fila.resumenReservas ? [fila.pagado, fila.saldo, fila.devolucion, fila.personas, fila.fullDay, fila.noches,
-                fila.habitacionesNeto, fila.cantidadCabanas] : null]);
+                fila.habitacionesNeto, fila.cantidadCabanas, clave(fila.canal), fila.cobraHotel] : null]);
         if (tipo === "nota") return JSON.stringify([tipo, id, creadaEn, horaNota, estadoNota, tipoNota, normalizar(nota)]);
         return JSON.stringify([tipo, id, titular, cabana, entrada, salida, registradoEn, horaRegistro, servicioEn,
             codigo, referencia, descripcion, debito, credito, normalizar(nota)]);
@@ -917,6 +930,7 @@
         const reservasProyecto = proyecto?.reservas || [];
         const compararFila = original => {
             let fila = original;
+            const cobroAirbnb = pagoAirbnbPorConciliar(fila);
             const p = elegirEstadia(fila, reservasProyecto, true);
             const l = elegirEstadia(fila, reservasLibro, false);
             const noProyecto = revision("Proyecto H no está disponible para esta consulta.");
@@ -927,7 +941,7 @@
                 : "La misma fila aparece más de una vez en un informe. Comprueba si son movimientos distintos.")
                 : fila.noches != null && noches !== null && fila.noches !== noches * (fila.multiple && fila.cantidadCabanas ? fila.cantidadCabanas : 1)
                     ? revision("Las noches declaradas en Cloudbeds difieren de las fechas de la estadía.") : null;
-            let ph = general || noProyecto, li = general || noLibro, alojamiento, propuesta;
+            let ph = general || noProyecto, li = general || noLibro, alojamiento, propuesta, liquidacionAirbnb;
             if (!general && fila.resumenReservas && fila.multiple && fila.tipo==="reserva") {
                 const ps = proyecto?.disponible ? comparacionGrupo(fila,reservasProyecto,true) : [];
                 const ls = cobertura(hojas,fila.entrada,"geometria") ? comparacionGrupo(fila,reservasLibro,false) : [];
@@ -938,7 +952,7 @@
                     : revision("No pude identificar una estadía única en cada cabaña del grupo.");
                 const reservasGrupo = [...new Map(ps.map(r => [r.reservaId, r])).values()];
                 return {...fila,proyecto:agrupar(ps,reservasGrupo.map(r=>financieroProyecto(r,proyecto?.totales))),
-                    libro:agrupar(ls,ls.map(financieroLibro)),destino:null};
+                    libro:agrupar(ls,ls.map(financieroLibro)),destino:null,cobroAirbnb};
             }
             if (!general && ["reserva", "cancelacion"].includes(fila.tipo)) {
                 if (proyecto?.disponible) ph = compararEstadia(fila, p) || (p.duda ? revision(p.duda) :
@@ -953,12 +967,19 @@
                             : resultado("falta", "No encontré esta estadía en las hojas del Libro revisadas."));
                 }
                 if (fila.resumenReservas && fila.tipo==="reserva") {
-                    if (libro?.finanzas) fila = ajustarResumenConLibro(fila,l.fila);
-                    const fin=financieroProyecto(p.fila,proyecto?.totales);
-                    const libroFin=libro?.finanzas ? financieroLibro(l.fila) : null;
-                    propuesta=propuestaReserva(fila,p,l,ph,li,fin,libroFin);
-                    ph=conFinanzas(fila,ph,fin);
-                    li=conFinanzas(fila,li,libroFin);
+                    if (libro?.finanzas && !cobroAirbnb) fila = ajustarResumenConLibro(fila,l.fila);
+                    const fin = financieroProyecto(p.fila,proyecto?.totales);
+                    const libroFin = libro?.finanzas && !cobroAirbnb ? financieroLibro(l.fila) : null;
+                    propuesta = propuestaReserva(fila,p,l,ph,li,fin,libroFin);
+                    if (cobroAirbnb) {
+                        ph = conFinanzas(fila,ph,fin && {total:fin.total});
+                        liquidacionAirbnb = fin && Number.isSafeInteger(fin.pagado) && !cerca(fin.pagado,fila.pagado);
+                        if (liquidacionAirbnb && ph.estado === "coincide")
+                            ph = {...ph,estado:"por_verificar",detalle:"Revisa la liquidación de Airbnb para esta reserva."};
+                    } else {
+                        ph = conFinanzas(fila,ph,fin);
+                        li = conFinanzas(fila,li,libroFin);
+                    }
                 }
             } else if (!general && fila.tipo === "nota") {
                 if (proyecto?.disponible) ph = p.fila && proyecto.notasDisponibles
@@ -1010,7 +1031,7 @@
                 estadiaId: p.fila.estadiaId, cabana: p.fila.cabana, fecha: p.fila.entrada };
             return { ...fila, titular: fila.titular || (p.evidencia === "id" ? p.fila.titular : null),
                 proyecto: ph, libro: li, destino, continuidadLibroPendiente:Boolean(l.fila?.reservaLibro.continuidad_mensual_por_revisar), comprobantesLibro: libro?.finanzas ? comprobantesReservaLibro(fila,l.fila) : null,
-                propuestaReserva: propuesta, pagoIncorporable: pagoIncorporable(fila, p.fila, l.fila, destino, ph, li, alojamiento) };
+                cobroAirbnb, liquidacionAirbnb, propuestaReserva: propuesta, pagoIncorporable: pagoIncorporable(fila, p.fila, l.fila, destino, ph, li, alojamiento) };
         };
         return filas.map(compararFila);
     }
