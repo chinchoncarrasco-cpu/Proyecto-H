@@ -34,6 +34,10 @@ function fuentes(tema) {
     });
     const cab3=estadia("33333333-3333-4333-8333-333333333333",uno,3);
     const cab10=estadia("44444444-4444-4444-8444-444444444444",dos,10);
+    window.prepararBuscadorDePrueba=()=>{
+        cab10.fecha_ingreso="2026-12-03";
+        cab10.fecha_salida="2026-12-03";
+    };
     const tablas={
         reserva_estadias:[cab3,cab10],
         reservas:[{...uno,estadias:[cab3]},{...dos,estadias:[cab10]}],
@@ -309,7 +313,7 @@ async function ayuda(browser,ancho,tema,webview=false) {
         await ficha.getByLabel("Fecha",{exact:true}).fill("12/11/2026");
         await ficha.getByRole("button",{name:"Enviar a Haku"}).click();
         assert.equal(await ficha.count(),0);
-        const resultadoFicha=page.locator(".haku-orden").filter({hasText:"Buscar reserva"});
+        const resultadoFicha=page.locator(".haku-busqueda-reservas");
         await resultadoFicha.getByRole("button",{name:/Inés Lucía Rojas Vera · CAB 3/}).waitFor();
         assert.equal(await page.locator(".haiku-asistente-mensaje--usuario").last().innerText(),
             "Haku, abre la ficha de Inés Lucía Rojas Vera en CAB 3 el 12/11/2026");
@@ -393,6 +397,40 @@ async function ayuda(browser,ancho,tema,webview=false) {
         assert.equal(envios.length,1);
         assert.equal(envios[0].nombre,"haiku-asistente-reserva");
         assert.equal(envios[0].body.mensaje,texto);
+        assert.deepEqual(errores,[]);
+    } finally {await page.close();}
+}
+
+async function buscarReservaCompacta(browser,ancho,tema,webview) {
+    const {page,errores}=await abrir(browser,ancho,tema,webview);
+    try {
+        await page.evaluate(()=>prepararBuscadorDePrueba());
+        const campo=page.locator("#haiku-asistente-texto");
+        await campo.fill("Haku, busca reserva de Inés Lucía Rojas Vera");
+        await campo.press("Control+Enter");
+        const busqueda=page.locator(".haku-busqueda-reservas");
+        await busqueda.getByRole("heading",{name:"Reservas encontradas"}).waitFor();
+        assert.equal(await busqueda.getByText("2 resultados",{exact:true}).count(),1);
+        const filas=busqueda.getByRole("button");
+        const primera=filas.first();
+        assert.match(await primera.getAttribute("aria-label"),/CAB 10 · 03 dic 2026$/);
+        assert.match(await filas.last().getAttribute("aria-label"),/CAB 3 · 12.*13.*nov.*2026$/);
+        const medidas=await primera.evaluate(el=>({
+            altura:el.getBoundingClientRect().height,
+            fondo:getComputedStyle(el).backgroundColor,
+            titular:getComputedStyle(el.querySelector(".haku-busqueda-reservas__datos > strong")).color,
+            desborde:el.scrollWidth>el.clientWidth+1
+        }));
+        assert.ok(medidas.altura>=44 && medidas.altura<=48,JSON.stringify(medidas));
+        assert.equal(medidas.fondo,tema==="oscuro"?"rgb(43, 38, 45)":"rgb(250, 246, 243)");
+        assert.equal(medidas.titular,tema==="oscuro"?"rgb(244, 236, 239)":"rgb(44, 35, 41)");
+        assert.equal(medidas.desborde,false);
+        await primera.focus();
+        await primera.press("Enter");
+        assert.deepEqual(await page.evaluate(()=>prueba.fichas),[{
+            id:"22222222-2222-4222-8222-222222222222",
+            seleccion:{estadiaId:"44444444-4444-4444-8444-444444444444",numeroCabana:"10"}
+        }]);
         assert.deepEqual(errores,[]);
     } finally {await page.close();}
 }
@@ -624,6 +662,8 @@ async function respuestas(browser, ancho, tema, webview) {
     try {
         await comandos(browser);
         for (const tema of ["claro","oscuro"]) {
+            await buscarReservaCompacta(browser,1280,tema,false);
+            await buscarReservaCompacta(browser,320,tema,true);
             await respuestas(browser,1280,tema,false);
             await respuestas(browser,390,tema,true);
         }
