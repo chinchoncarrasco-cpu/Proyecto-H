@@ -22,7 +22,8 @@
     const GRUPOS_GUIA = new Map([
         ["ingresos-manager", "manager"],
         ["proceso-reservas", "reservas"],
-        ["recibir-pago", "pagos"]
+        ["recibir-pago", "pagos"],
+        ["guia-sii", "sii"]
     ]);
 
     const adjuntos = [];
@@ -83,6 +84,7 @@
                                 <button type="button" data-haiku-accion-rapida="ingresos-manager">Ingresos Manager</button>
                                 <button type="button" data-haiku-accion-rapida="proceso-reservas">Generar reserva</button>
                                 <button type="button" data-haiku-accion-rapida="recibir-pago">Recibir pago</button>
+                                <button type="button" data-haiku-accion-rapida="guia-sii">SII · Nota de crédito y factura</button>
                             </div>
                         </div>
                         <button type="button" data-haiku-accion-rapida="tareas-hoy">Tareas de hoy</button>

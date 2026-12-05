@@ -93,7 +93,7 @@ const server=http.createServer((req,res)=>{
         assert.equal(await submenu.isVisible(),false);
         await ramaGuia.click();
         assert.equal(await ramaGuia.getAttribute('aria-expanded'),'true');
-        assert.deepEqual(await submenu.getByRole('button').allTextContents(),['Ingresos Manager','Generar reserva','Recibir pago']);
+        assert.deepEqual(await submenu.getByRole('button').allTextContents(),['Ingresos Manager','Generar reserva','Recibir pago','SII · Nota de crédito y factura']);
         await input.fill('Mi consulta de reserva pendiente');
         await page.locator('#haiku-asistente-archivos').setInputFiles({name:'captura-sintetica.png',mimeType:'image/png',buffer:Buffer.from([137,80,78,71,13,10,26,10])});
         await accion('ingresos-manager');
@@ -411,6 +411,40 @@ const server=http.createServer((req,res)=>{
         await page.keyboard.press('Escape');
         await reservas.getByRole('button',{name:'Siguiente',exact:true}).click();
         assert.match(await reservas.innerText(),/Completar Check-out/);
+        await accion('guia-sii');
+        const sii=page.locator('.haku-guia-operativa[data-haku-guia-grupo="sii"]');
+        await sii.getByRole('button',{name:'Videos y capturas de referencia',exact:true}).click();
+        assert.equal(await sii.getByRole('link',{name:'Tutorial 1 de Guadalupe'}).getAttribute('href'),'https://youtu.be/44vpJjszWvc');
+        await sii.getByRole('button',{name:'← Opciones',exact:true}).click();
+        await sii.getByRole('button',{name:'Anular boleta y emitir factura',exact:true}).click();
+        await sii.getByLabel('Ir al paso').selectOption('17');
+        const capturaSii=sii.getByRole('button',{name:'Ampliar captura: Ingresa el Full Day y sus valores',exact:true});
+        for(const tema of ['claro','oscuro']){
+            await page.evaluate(t=>document.documentElement.dataset.haikuTema=t,tema);
+            for(const width of [1100,390]){
+                await page.setViewportSize({width,height:width===390?720:660});
+                await capturaSii.click();
+                await galeria.locator('img').evaluate(img=>img.decode());
+                await galeria.getByRole('button',{name:'Acercar',exact:true}).click();
+                const vista=galeria.locator('.haku-guia-imagen__vista');
+                assert.ok(await vista.evaluate(el=>el.scrollWidth>el.clientWidth));
+                if(width===1100){
+                    assert.ok(await vista.evaluate(el=>el.scrollHeight>el.clientHeight));
+                    const caja=await vista.boundingBox();
+                    await page.mouse.move(caja.x+120,caja.y+90);
+                    await page.mouse.down();
+                    await page.mouse.move(caja.x+30,caja.y+35,{steps:4});
+                    await page.mouse.up();
+                    assert.ok(await vista.evaluate(el=>el.scrollLeft>0&&el.scrollTop>0));
+                }
+                await galeria.getByRole('button',{name:'Ajustar',exact:true}).click();
+                assert.ok(await vista.evaluate(el=>el.scrollWidth<=el.clientWidth+1));
+                await galeria.screenshot({path:path.join(capturasDir,`sii-${tema}-${width}.png`)});
+                await page.keyboard.press('Escape');
+                await galeria.waitFor({state:'detached'});
+                assert.ok(await capturaSii.evaluate(el=>el===document.activeElement));
+            }
+        }
         assert.equal(await page.evaluate(()=>__writes.length),0);assert.equal(await page.evaluate(()=>__calls.length),0);
         // La misma entrada que usa el enlace compartido espera la sesión y aplica los permisos de Haku.
         const urlCaptura=new URL('/?captura-manager=boleta-codigo',page.url());
