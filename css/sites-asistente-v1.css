@@ -89,6 +89,61 @@
 .haku-guia-imagen__fuente {
     display: inline-block; margin-top: 8px; color: var(--guia-acento); font-size: 11px;
 }
+.haku-guia-operativa[data-haku-guia-grupo="exportacion"] .haku-guia__indice { margin: 0; }
+.haku-guia-operativa[data-haku-guia-grupo="exportacion"] .haku-guia__lectura {
+    box-sizing: border-box;
+    block-size: clamp(176px, calc(100dvh - 380px), 432px);
+    padding-inline-end: 6px;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scrollbar-gutter: stable;
+}
+@media (max-width: 700px) {
+    .haku-guia-operativa[data-haku-guia-grupo="exportacion"] .haku-guia__lectura {
+        block-size: clamp(136px, calc(100dvh - 430px), 372px);
+    }
+}
+.haku-guia__intro-paso { margin: 0; color: var(--guia-suave); }
+.haku-guia-operativa[data-haku-guia-grupo="exportacion"] .haku-guia__datos {
+    grid-template-columns: minmax(0, 1fr);
+}
+.haku-guia-operativa[data-haku-guia-grupo="exportacion"] .haku-guia__datos dt {
+    padding: 7px 0 2px; color: var(--guia-acento); font-weight: 600;
+}
+.haku-guia-operativa[data-haku-guia-grupo="exportacion"] .haku-guia__datos dd {
+    padding: 0 0 7px; border-top: 0;
+}
+.haku-guia__apoyo-exportacion {
+    margin-block: 10px; padding: 9px 10px; border-radius: 6px; background: var(--guia-seleccion);
+}
+.haku-guia__apoyo-exportacion h5 { margin: 0; color: var(--guia-acento); font: inherit; font-weight: 650; }
+.haku-guia__apoyo-exportacion p { margin: 5px 0 0; }
+.haku-guia__apoyo-exportacion strong { display: block; margin-top: 7px; }
+.haku-guia__apoyo-exportacion strong + p { margin-top: 1px; }
+.haiku-asistente-root .haiku-asistente-panel .haku-guia-operativa .haku-guia__salto { margin-top: 8px; }
+.haku-guia-operativa[data-haku-guia-grupo="exportacion"] .haku-guia__capturas--varias {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.haku-guia-captura-marcada { position: relative; display: block; }
+.haku-guia-operativa .haku-guia__captura .haku-guia-captura-marcada {
+    width: min(100%, var(--guia-captura-ancho), calc(148px * var(--guia-captura-proporcion)));
+    margin-inline: auto;
+}
+.haku-guia-operativa .haku-guia__captura .haku-guia-captura-marcada img,
+.haku-guia-imagen--sii .haku-guia-imagen__vista .haku-guia-captura-marcada img {
+    width: 100%; height: auto; max-height: none;
+}
+.haku-guia-captura-marcada__borde {
+    position: absolute; pointer-events: none; box-shadow: inset 0 0 0 1.5px #91384f; border-radius: 2px;
+}
+.haku-guia-captura-marcada img[hidden] ~ .haku-guia-captura-marcada__borde { display: none; }
+.haku-guia-imagen--sii .haku-guia-captura-marcada {
+    width: min(100%, var(--guia-captura-ancho), calc((100dvh - 145px) * var(--guia-captura-proporcion)));
+    margin-inline: auto;
+}
+.haku-guia-imagen--sii .haku-guia-imagen__vista--real .haku-guia-captura-marcada {
+    width: max(200%, var(--guia-captura-ancho)); margin-inline: 0;
+}
 .haku-guia__imagen-error { display: block; padding: 10px; font-size: 11px; }
 html[data-haiku-tema="oscuro"] .haiku-asistente-root .haiku-asistente-panel .haku-guia-operativa,
 html[data-haiku-tema="oscuro"] .haku-guia-imagen {
@@ -97,7 +152,7 @@ html[data-haiku-tema="oscuro"] .haku-guia-imagen {
 }
 
 /* Ejemplos de Manager junto a la indicación o el campo al que pertenecen. */
-html .haiku-asistente-root .haiku-asistente-panel .haku-guia-operativa:is([data-haku-guia-grupo="manager"], [data-haku-guia-grupo="sii"]),
+html .haiku-asistente-root .haiku-asistente-panel .haku-guia-operativa:is([data-haku-guia-grupo="manager"], [data-haku-guia-grupo="sii"], [data-haku-guia-grupo="exportacion"]),
 .haku-guia-imagen:is(.haku-guia-imagen--manager, .haku-guia-imagen--sii) {
     --guia-acento: var(--cereza-acento);
     --guia-suave: var(--cereza-secundario);
