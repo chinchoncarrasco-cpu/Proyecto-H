@@ -120,7 +120,7 @@ test('la guía sólo lee su catálogo de capturas y nunca registra pagos o reser
     assert.match(source,/No confirman que el pago o la reserva hayan sido registrados/);
 });
 test('los recortes reales tienen una foto completa privada y las demás guías conservan sus archivos',()=>{
-    const path=require('node:path'),archivos=new Set(),recortes=new Set(),fotos=new Set();
+    const path=require('node:path'),archivos=new Set(),recortes=new Set(),fotos=new Set(),capturasSii=new Set();
     for(const g of Object.values(G.guias))for(const p of g.pasos)for(const ref of G.imagenesDe(p)){
         assert.ok(ref.alt&&ref.ancho>0&&ref.alto>0);
         if(g.grupo==='manager'){
@@ -135,13 +135,20 @@ test('los recortes reales tienen una foto completa privada y las demás guías c
             recortes.add(ref.clave);fotos.add(ref.completa.clave);
             continue;
         }
-        assert.match(ref.archivo,/^[a-z-]+\.(png|jpg)$/);
+        assert.match(ref.archivo,/^(?:sii\/)?[a-z-]+\.(png|jpg)$/);
         assert.ok(fs.statSync(path.join(__dirname,'../assets/guias',ref.archivo)).size>1000);
+        if(g.grupo==='sii'){
+            assert.match(ref.fuente,/^https:\/\/(?:www\.sii\.cl|sence\.gob\.cl)\//);
+            assert.equal(ref.zoom,true);
+            capturasSii.add(ref.archivo);
+            continue;
+        }
         archivos.add(ref.archivo);
     }
     assert.equal(recortes.size,51);
     assert.equal(fotos.size,28);
     assert.equal(archivos.size,8);
+    assert.equal(capturasSii.size,22);
     assert.equal(G.imagenesDe({titulo:'Realizar Check-in en el terminal'}).length,4);
     assert.equal(G.imagenesDe({titulo:'Completar Check-out y recoger vouchers'})[0].titulo,'3 · Check-out');
     assert.deepEqual(G.imagenesDe({titulo:'constructor'}),[]);
@@ -150,6 +157,17 @@ test('los recortes reales tienen una foto completa privada y las demás guías c
         const p=G.pasosDe('reserva-completa',medio).find(p=>p.titulo==='Abrir Añadir pago en Cloudbeds');
         assert.equal(G.imagenesDe(p)[0].archivo,'cloudbeds-anadir-pago.png');
     }
+});
+test('SII conserva el orden de anulación y factura y separa los abonos del detalle facturado',()=>{
+    const pasos=G.pasosDe('sii-completa');
+    assert.equal(pasos.length,21);
+    assert.equal(pasos[0].titulo,'Antes de entrar al SII');
+    assert.equal(pasos[14].titulo,'Guarda la nota emitida');
+    assert.equal(pasos[15].titulo,'Abre Factura electrónica');
+    assert.equal(pasos.at(-1).titulo,'Guarda y comparte el PDF');
+    assert.match(JSON.stringify(pasos[11]),/17309 si ese es el número que confirma tu PDF/);
+    assert.match(JSON.stringify(pasos[17]),/Neto \$100\.840 \+ IVA \$19\.160 = \$120\.000 total/);
+    assert.match(JSON.stringify(pasos[17]),/En el SII, factura un Full Day\. En Haku, registra dos abonos/);
 });
 test('los recortes de Manager corresponden a los campos o indicaciones de cada paso',()=>{
     const pasosSinCaptura=new Set(['Obtener la cartola Transbank','Aclarar el ingreso en efectivo','Registrar el saldo en efectivo']);

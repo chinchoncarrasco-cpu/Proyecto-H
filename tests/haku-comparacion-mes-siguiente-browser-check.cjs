@@ -128,7 +128,7 @@ async function consultasPendientes(browser, ancho) {
             assert.equal(await page.locator('#haiku-asistente-enviar').isDisabled(),true);
             const disponibles = await page.locator('[data-haiku-accion-rapida]:not(:disabled)')
                 .evaluateAll(botones => botones.map(boton => boton.dataset.haikuAccionRapida));
-            assert.deepEqual(disponibles,['ingresos-manager','proceso-reservas','recibir-pago']);
+            assert.deepEqual(disponibles,['ingresos-manager','proceso-reservas','recibir-pago','guia-sii']);
             // Ni input sintético ni un clic forzado deben desbloquear o sustituir la consulta activa.
             await page.evaluate(()=>{
                 document.getElementById('haiku-asistente-texto').dispatchEvent(new Event('input',{bubbles:true}));

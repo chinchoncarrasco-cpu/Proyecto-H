@@ -2,7 +2,7 @@
 (function(root){
     'use strict';
     if(root.HAIKU_GUIAS_OPERATIVAS_V1)return;
-    const fuentes={manager:'INGRESOS MANAGER.docx',reservas:'PROCESO DE RESERVAS.docx',pagos:'PROCESO DE RESERVAS.docx'};
+    const fuentes={manager:'INGRESOS MANAGER.docx',reservas:'PROCESO DE RESERVAS.docx',pagos:'PROCESO DE RESERVAS.docx',sii:'Instructivos del SII'};
     const paso=(titulo,items,datos=[],nota='',recortes)=>({titulo,items,datos,nota,...(recortes&&{recortes})});
     const fechaBancoDDMMAA='Fecha del banco en formato DDMMAA';
     const numeroTarjeta='Último dígito del año del cobro + código de autorización + mes (2 dígitos). Conserva los ceros del código; sustituye cada letra por 0.';
@@ -243,7 +243,131 @@
     const medios={webpay:{nombre:'WebPay',pasos:webpayLibro},transferencia:{nombre:'Transferencia',pasos:transferenciaLibro},
         booking:{nombre:'Booking',pasos:bookingLibro},airbnb:{nombre:'Airbnb',pasos:airbnbLibro},
         pos:{nombre:'Tarjeta en recepción',pasos:posLibro},efectivo:{nombre:'Efectivo',pasos:efectivoLibro}};
+    const anularBoletaSii='https://www.sii.cl/ayudas/boleta_electronica_voucher/anular_una_boleta_electronica_estando_inscrito_en_facturacion_electronica.pdf';
+    const emitirFacturaSii='https://www.sii.cl/destacados/factura_electronica/guias_ayuda/emitir_factura_electronica.pdf';
+    const formularioFacturaSence='https://sence.gob.cl/sites/default/files/noticias-files/factura_sii-como_agregar_oc.pdf';
+    const pasoSii=(titulo,instruccion,datos,nota,archivo,ancho,alto,fuente)=>({
+        ...paso(titulo,[instruccion],datos,nota),
+        imagenSii:{archivo:'sii/'+archivo,titulo,alt:'Pantalla del SII · '+titulo,ancho,alto,fuente,zoom:true}
+    });
+    const pasosSii=[
+        pasoSii("Antes de entrar al SII", "Ten a mano la boleta original, los datos de facturación del cliente y un usuario autorizado para firmar por Haiku.",[
+            ["Boleta original", "Folio, fecha, tipo afecta o exenta, total y receptor si aparece."],
+            ["Datos del cliente", "RUT, razón social, giro, dirección, comuna y correo para enviar el PDF."],
+            ["Acceso para firmar", "Confirma que Haiku figure como emisor y que el usuario tenga disponible su certificado digital."]
+        ],"Para reemplazar una boleta por factura, comprueba que puedes abrir el formulario de factura antes de firmar la anulación.","servicios-en-linea.png",482,381,anularBoletaSii),
+        pasoSii("Abre Factura electrónica", "Desde la portada de sii.cl abre Servicios online y elige Factura electrónica.",[
+            ["Opción", "Servicios online → Factura electrónica."]
+        ],"Esta ruta corresponde a Haiku si opera en el sistema gratuito de facturación del SII.","servicios-en-linea.png",482,381,anularBoletaSii),
+        pasoSii("Entra al sistema gratuito", "En el menú de Factura electrónica, abre Sistema de facturación gratuito del SII.",[
+            ["Opción", "Sistema de facturación gratuito del SII."]
+        ],"","sistema-gratuito.png",1120,475,anularBoletaSii),
+        pasoSii("Abre el selector de empresa", "En el sistema gratuito, pulsa Seleccione la empresa con la que desea operar.",[
+            ["Opción", "Seleccione la empresa con la que desea operar."]
+        ],"","seleccionar-empresa.png",483,384,anularBoletaSii),
+        pasoSii("Identifícate en el SII", "Ingresa con un usuario autorizado. El portal muestra los métodos de identificación disponibles.",[
+            ["Inicio de sesión", "Clave Tributaria, ClaveÚnica o certificado digital, según las opciones habilitadas."]
+        ],"La identificación para entrar y la firma electrónica del documento son pasos distintos.","autenticacion.png",482,376,anularBoletaSii),
+        pasoSii("Selecciona Haiku", "En el listado, elige la empresa emisora y continúa.",[
+            ["Razón social", "HAIKU CABAÑAS SPA"],
+            ["RUT emisor", "76.411.158-3"]
+        ],"Si Haiku no figura, coordina el acceso con una persona autorizada antes de seguir.","seleccion-haiku.png",480,391,anularBoletaSii),
+        pasoSii("Abre Nota de crédito electrónica", "En Emisión de documentos tributarios electrónicos (DTE), selecciona Nota de crédito electrónica.",[
+            ["Documento original", "Antes de elegir ruta, revisa si estás corrigiendo una boleta de ventas o una factura."]
+        ],"","menu-nota-credito.png",1120,442,anularBoletaSii),
+        pasoSii("Opción de abajo · Nota de crédito en blanco", "Si emitiste una boleta en e-Boleta del SII, selecciona la opción inferior de esta pantalla. La ruta es la misma si te pagaron por transferencia o con tarjeta.",[
+            ["Boleta emitida en e-Boleta", "Selecciona «Nota de crédito (en blanco)». Luego ingresa el folio de la boleta del SII en Referencias."],
+            ["¿Por qué dice «no emitidos por el portal SII»?", "Aquí «portal» se refiere al sistema de facturación. La boleta emitida en e-Boleta del SII también se anula con la opción inferior."]
+        ],"En Referencias, usa el folio de la boleta del SII. Registra el medio de pago real en el respaldo de la operación.","nota-en-blanco.png",930,190,anularBoletaSii),
+        pasoSii("Verifica los datos del emisor", "Haiku es la empresa que emite la nota. Revisa la fecha de emisión y verifica los datos que trae el SII al seleccionar Haiku.",[
+            ["RUT y razón social", "El RUT identifica a la empresa ante el SII · 76.411.158-3. La razón social es el nombre legal · Haiku Cabañas SpA."],
+            ["Dirección, comuna y ciudad", "Son los datos del domicilio o sucursal. Consulta «Direcciones» y elige la dirección de Haiku que corresponda."],
+            ["Giro", "Es la descripción del negocio. Consulta «Actividades económicas» para verificar el giro registrado de Haiku."],
+            ["Act. Econ. · Actividad económica", "Es la actividad inscrita ante el SII. En «Actividades económicas» puedes revisar la descripción y el código registrado para alojamiento."],
+            ["Correo y teléfono", "Son los datos de contacto de Haiku. Consúltalos en «Teléfonos y Correos electrónicos»."]
+        ],"Dónde consultar · Con acceso a Haiku, entra a Mi SII → Datos personales y tributarios. También puedes cotejar el encabezado de una factura reciente emitida por Haiku.","datos-emisor.png",1056,340,anularBoletaSii),
+        pasoSii("Completa los datos del receptor", "Ve a Datos receptor e ingresa el RUT del comprador según los casos que se indican aquí.",[
+            ["Si tienes el RUT del comprador", "Ingresa el RUT del comprador de esa boleta. Puedes usarlo aunque la boleta no lo traiga impreso."],
+            ["Si no logras obtener sus datos", "Solo en ese caso, el SII permite usar el RUT de Haiku como receptor · 76.411.158-3."],
+            ["Revisa los datos del receptor", "Verifica el nombre o razón social y el domicilio del receptor. Completa los campos obligatorios que queden pendientes."]
+        ],"Si Haiku queda como receptor, el SII indica clasificar la nota en «No incluir» en el Registro de Compras y Ventas.","datos-receptor.png",1056,557,anularBoletaSii),
+        pasoSii("Ingresa el detalle de la boleta", "Ejemplo de anulación total. Full Day de $120.000 pagado por transferencia. Los valores de abajo suponen que la boleta es afecta a IVA y trae una sola línea sin descuento.",[
+            ["Nombre Producto", "Full Day, si ese es el servicio que aparece en tu boleta."],
+            ["Descrip.", "Déjala sin marcar si el nombre del servicio basta."],
+            ["Cantidad", "1, si la boleta original registra un solo Full Day."],
+            ["Unidad", "Opcional. Déjala en blanco si la boleta no especifica una unidad."],
+            ["Precio", "100840 en este ejemplo afecto. Si la boleta muestra el neto, copia el valor original."],
+            ["% Desc.", "En blanco si la boleta no registra descuento."],
+            ["SubTotal", "Lo calcula el SII. En este ejemplo queda $100.840 antes del IVA."],
+            ["Cod. Producto / Imp. Adic.", "Déjalos sin marcar si la boleta original no los incluye."]
+        ],"Antes de firmar, comprueba que el total sea $120.000. En el ejemplo afecto, el IVA es $19.160. Si tu boleta dice exenta, copia el monto exento original y revisa que el IVA quede en $0.","detalle-boleta.png",1034,200,anularBoletaSii),
+        pasoSii("Referencia la boleta y valida", "Marca «Referencias» para mostrar los campos donde vinculas la boleta. La fecha que ves en la captura es de ejemplo.",[
+            ["Tipo de documento", "Selecciona «Boleta elec.» si la original es afecta a IVA. Si dice exenta, elige «Boleta exenta elec.»."],
+            ["Ind.", "Déjala sin marcar. Es el indicador de referencia global, para varios documentos del mismo tipo que no se detallan uno por uno."],
+            ["Folio Ref.", "Es el número impreso en la boleta del SII. Escribe 17309 si ese es el número que confirma tu PDF."],
+            ["Fecha Ref.", "Copia la fecha de emisión impresa en la boleta original."],
+            ["Tipo de anulación", "En el desplegable, elige «ANULA DOC DE REFERENCIA» para anular la boleta completa."],
+            ["Razón de referencia", "En el cuadro de texto, escribe «Se anula la boleta para emitir factura por la misma operación»."]
+        ],"Pulsa «Validar y visualizar». Compara en la vista previa el tipo de documento, el folio, la fecha y el total con la boleta que estás anulando.","referencias-boleta.png",1056,518,anularBoletaSii),
+        pasoSii("Revisa la vista previa", "Compara la vista previa con la boleta original. Corrige cualquier diferencia antes de firmar.",[
+            ["Revisa el encabezado", "Haiku como emisor y el receptor que corresponde."],
+            ["Revisa la referencia", "Tipo, folio y razón de la anulación."],
+            ["Revisa los montos", "Neto, IVA o exento según corresponda, y total de la boleta."]
+        ],"Usa Corregir para volver al formulario. Firma cuando los datos cuadren.","previa-nota.png",480,392,anularBoletaSii),
+        pasoSii("Firma con el certificado digital", "Pulsa Firmar. Si el certificado está centralizado y el portal lo solicita, ingresa su clave en la pantalla de firma.",[
+            ["Quién firma", "La persona autorizada para emitir por Haiku."],
+            ["Si el portal no permite firmar", "Confirma con contabilidad el usuario y el certificado antes de volver a intentar."]
+        ],"","firma-nota.png",1120,310,anularBoletaSii),
+        pasoSii("Guarda la nota emitida", "Cuando el portal confirme el envío, abre Ver documento y guarda una copia.",[
+            ["Registra en el respaldo", "Folio de la nota, folio de la boleta original, fecha y total."],
+            ["Si no aparece confirmación", "Consulta los documentos emitidos antes de volver a enviar."]
+        ],"Si la corrección corresponde a un período ya declarado, revisa con contabilidad la rectificación del F29 indicada en el instructivo.","nota-emitida.png",481,391,anularBoletaSii),
+        pasoSii("Abre Factura electrónica", "Vuelve al sistema gratuito, con Haiku seleccionado, y abre la opción Factura electrónica dentro de Emisión de DTE.",[
+            ["Ruta", "Servicios online → Factura electrónica → Sistema gratuito → Emisión de DTE → Factura electrónica."],
+            ["Tipo de factura", "Este ejemplo usa factura afecta. Si la operación es exenta, selecciona el documento correspondiente."]
+        ],"","menu-factura.png",1264,635,emitirFacturaSii),
+        pasoSii("Completa los datos del comprador", "Ingresa primero el RUT de la empresa compradora. Si el SII autocompleta sus datos, compáralos con los que te envió el cliente.",[
+            ["RUT del comprador", "Escribe el RUT de la empresa que recibirá la factura, con su dígito verificador."],
+            ["Razón social", "Es el nombre legal de la empresa compradora. Confirma el que te entregó el cliente."],
+            ["Dirección, comuna y ciudad", "Usa el domicilio de facturación que indicó la empresa. Si el SII ofrece varias direcciones, confirma cuál corresponde."],
+            ["Giro", "Es la actividad comercial de la empresa compradora. Pídelo con los datos de facturación y verifica el giro que carga el SII."],
+            ["Tipo de Compra", "Es una clasificación sugerida para el Registro de Compras del cliente. Confírmala si el cliente solicita una distinta."],
+            ["Contacto", "Campo opcional para el nombre o correo de la persona de contacto. Confirma a qué correo debes enviar la factura."],
+            ["RUT solicita", "Es el RUT personal de quien pide la factura a nombre de la empresa. Si el formulario lo requiere, pídeselo a esa persona."]
+        ],"Antes de seguir, revisa también la fecha de emisión, el tipo de venta y la forma de pago de la operación.","comprador-factura.png",1128,278,formularioFacturaSence),
+        pasoSii("Ingresa el Full Day y sus valores", "Usa el mismo Full Day de $120.000 de la nota de crédito. Este ejemplo supone una sola línea afecta a IVA, sin descuentos.",[
+            ["Nombre Producto y cantidad", "Completa una fila con «Full Day» y cantidad 1 si es un solo servicio. Las filas corresponden a servicios facturados."],
+            ["Precio unitario neto", "Ingresa 100840, sin puntos, si coincide con el neto original."],
+            ["Resultado que debes verificar", "Neto $100.840 + IVA $19.160 = $120.000 total."],
+            ["Forma de pago", "En el selector, elige «Contado» si ya recibiste todo el pago. Si queda saldo, elige «Crédito». El medio de pago específico es opcional."],
+            ["Dos pagos del mismo Full Day", "En el SII, factura un Full Day. En Haku, registra dos abonos, $60.000 con tarjeta y $60.000 por transferencia, con sus comprobantes."]
+        ],"Pulsa «Validar y visualizar» y verifica que la factura muestre el Full Day y un total de $120.000.","detalle-factura.png",1128,455,formularioFacturaSence),
+        pasoSii("Valida la factura antes de firmar", "Pulsa Validar y visualizar. Revisa el documento completo antes de seleccionar Firmar y enviar.",[
+            ["Comprador y servicio", "RUT, razón social, giro, domicilio, fechas y detalle."],
+            ["Importes", "Neto, IVA y total. Si usas una referencia, verifica que corresponda al receptor."]
+        ],"Si reemplaza una boleta, verifica que corresponda a la misma operación y al mismo pago antes de firmar.","previa-factura.png",870,624,emitirFacturaSii),
+        pasoSii("Firma y verifica el envío", "Selecciona Firmar y enviar y completa la firma con el usuario autorizado. Comprueba el mensaje de confirmación.",[
+            ["Pantalla de firma", "Usa el certificado digital si el portal lo solicita."],
+            ["Resultado", "Confirma que el documento quedó firmado y enviado. Abre Ver documento."]
+        ],"","factura-firmada.png",872,194,emitirFacturaSii),
+        pasoSii("Guarda y comparte el PDF", "Desde Ver documento, abre la representación de la factura y guárdala como PDF o imprímela si corresponde.",[
+            ["Para el cliente", "Envía la copia al correo de facturación acordado."],
+            ["Para el respaldo", "Asocia el folio y PDF de la factura a la reserva. Si reemplaza una boleta, guarda ambos folios y la nota de crédito."]
+        ],"En el respaldo de la reserva, conserva el medio de pago que se usó realmente.","pdf-factura.png",1221,878,emitirFacturaSii),
+        pasoSii("Las dos opciones de nota de crédito", "Este recorte del primer tutorial muestra el menú que explica Guadalupe. Para la boleta de ventas, la guía oficial indica la opción en blanco.",[
+            ["Opción superior", "Para un DTE recuperable del portal de facturación, como la factura que usa el tutorial."],
+            ["Opción inferior", "Para seguir el flujo de anulación de boleta que se documenta en esta guía."]
+        ],"","opciones-nota.png",920,177,anularBoletaSii),
+        pasoSii("Así se ve la referencia de la boleta", "El segundo tutorial muestra el área donde se indican el tipo de documento, el folio y el motivo de referencia.",[
+            ["Antes de firmar", "Compara estos datos con los de la boleta que vas a anular."],
+            ["Si Haiku solo emite boletas", "El SII ofrece otra ruta en Servicios online → Boleta de ventas y servicios electrónica → Emitir nota de crédito electrónica."]
+        ],"En la ruta para emisores solo de boletas cambia el formulario. Antes de reemplazarla por una factura, verifica la habilitación para facturar.","referencia-tutorial.png",666,246,anularBoletaSii)
+    ];
     const guias={
+        'sii-completa':{grupo:'sii',nombre:'Anular boleta y emitir factura',resumen:'Flujo completo con el ejemplo Full Day',fuente:'Instructivos del SII',pasos:pasosSii.slice(0,21)},
+        'sii-nota':{grupo:'sii',nombre:'Nota de crédito electrónica',resumen:'Anular la boleta original',fuente:'Instructivos del SII',pasos:pasosSii.slice(0,15)},
+        'sii-factura':{grupo:'sii',nombre:'Factura electrónica',resumen:'Completar, firmar y guardar la factura',fuente:'Instructivos del SII',pasos:pasosSii.slice(1,6).concat(pasosSii.slice(15,21))},
+        'sii-referencias':{grupo:'sii',nombre:'Videos y capturas de referencia',resumen:'Tutoriales de Guadalupe y capturas del SII',fuente:'Instructivos del SII',pasos:pasosSii.slice(21)},
         'manager-boleta':{grupo:'manager',nombre:'Ingresar boleta de alojamiento',resumen:'Folio, cabaña y pagos',fuente:'Procedimiento de recepción',pasos:boletaManager},
         'manager-airbnb':{grupo:'manager',nombre:'Cuadrar pago Airbnb',resumen:'Boleta, abono y diferencia',fuente:'Procedimiento de recepción',pasos:airbnbManager},
         'manager-transferencia':{grupo:'manager',nombre:'Agregar transferencia',resumen:'Comprobante nuevo · ARE + ABB$',pasos:transferencia(false)},
@@ -297,7 +421,8 @@
     };
     const grupos={manager:{nombre:'Ingresos Manager',descripcion:'Elige qué necesitas hacer en Manager.'},
         reservas:{nombre:'Proceso de reservas',descripcion:'Sigue el proceso completo o elige una etapa.'},
-        pagos:{nombre:'Recibir pago',descripcion:'Elige dónde registrar el pago o revisa los pasos para cada medio.'}};
+        pagos:{nombre:'Recibir pago',descripcion:'Elige dónde registrar el pago o revisa los pasos para cada medio.'},
+        sii:{nombre:'SII · Nota de crédito y factura',descripcion:'Elige un procedimiento.'}};
     // Capturas recortadas y aplanadas: sólo controles; nunca los originales con datos de huéspedes.
     const raizImagenes=root.document?.currentScript?.src?new URL('../assets/guias/',root.document.currentScript.src).href:'assets/guias/';
     const captura=(archivo,titulo,alt,ancho,alto)=>({archivo,titulo,alt,ancho,alto});
@@ -432,6 +557,7 @@
     const congelar=x=>{if(x&&typeof x==='object'&&!Object.isFrozen(x)){Object.values(x).forEach(congelar);Object.freeze(x);}return x;};
     congelar(guias);congelar(medios);congelar(grupos);congelar(apoyos);congelar(etiquetas);congelar(recortesManager);
     function imagenesDe(p){
+        if(p?.imagenSii)return [p.imagenSii];
         if(p?.recortes)return p.recortes.map(([,id])=>recortesManager[id]);
         return Object.hasOwn(apoyos,p?.titulo)?apoyos[p.titulo]:[];
     }
@@ -557,26 +683,50 @@
             if(!marca.hidden&&vista.classList.contains('haku-guia-imagen__vista--real'))centrarRecorte(vista);
         });
     }
+    function arrastrarCaptura(vista){
+        let inicio;
+        vista.addEventListener('pointerdown',e=>{
+            if(e.pointerType!=='mouse'||e.button!==0||!vista.classList.contains('haku-guia-imagen__vista--real'))return;
+            inicio={x:e.clientX+vista.scrollLeft,y:e.clientY+vista.scrollTop};
+            vista.setPointerCapture(e.pointerId);
+            vista.classList.add('haku-guia-imagen__vista--arrastre');
+            e.preventDefault();
+        });
+        vista.addEventListener('pointermove',e=>{
+            if(inicio)vista.scrollTo(inicio.x-e.clientX,inicio.y-e.clientY);
+        });
+        vista.addEventListener('lostpointercapture',()=>{
+            inicio=null;
+            vista.classList.remove('haku-guia-imagen__vista--arrastre');
+        });
+    }
     function ampliarImagen(imagenes,indice,origen){
         const d=root.document,dialog=d.createElement('dialog');dialog.className='haku-guia-imagen';
         const esManager=Boolean(imagenes[indice].completa);
+        const esSii=Boolean(imagenes[indice].zoom);
         if(esManager)dialog.classList.add('haku-guia-imagen--manager');
+        if(esSii){
+            dialog.classList.add('haku-guia-imagen--sii');
+            dialog.style.setProperty('--guia-captura-ancho',imagenes[indice].ancho+'px');
+        }
         dialog.setAttribute('aria-label','Captura del manual');dialog.setAttribute('role','dialog');dialog.setAttribute('aria-modal','true');
         const head=d.createElement('header'),titulo=d.createElement('strong'),cerrar=d.createElement('button');
         cerrar.type='button';cerrar.textContent='Cerrar';cerrar.addEventListener('click',()=>dialog.close());
         head.append(titulo);const vista=d.createElement('div');vista.className='haku-guia-imagen__vista';
-        if(esManager){
+        if(esManager||esSii){
             const tamano=d.createElement('button');
-            tamano.type='button';tamano.textContent='Tamaño real';tamano.setAttribute('aria-pressed','false');
+            const rotulo=esSii?'Acercar':'Tamaño real';
+            tamano.type='button';tamano.textContent=rotulo;tamano.setAttribute('aria-pressed','false');
             tamano.addEventListener('click',()=>{
                 const real=vista.classList.toggle('haku-guia-imagen__vista--real');
                 tamano.setAttribute('aria-pressed',String(real));
-                tamano.textContent=real?'Ajustar':'Tamaño real';
-                if(real)centrarRecorte(vista);
+                tamano.textContent=real?'Ajustar':rotulo;
+                if(real&&esManager)centrarRecorte(vista);
                 else vista.scrollTo(0,0);
             });
             vista.tabIndex=0;
-            vista.setAttribute('aria-label','Captura completa con el recorte marcado');
+            vista.setAttribute('aria-label',esSii?'Captura desplazable al acercar':'Captura completa con el recorte marcado');
+            if(esSii)arrastrarCaptura(vista);
             head.append(tamano);
         }
         head.append(cerrar);
@@ -603,6 +753,14 @@
         });
         nav.append(anterior,contador,siguiente);nav.hidden=imagenes.length<2;
         dialog.append(head,vista,nav);
+        if(esSii){
+            const fuente=d.createElement('a');
+            fuente.className='haku-guia-imagen__fuente';
+            fuente.href=imagenes[indice].fuente;
+            fuente.target='_blank';fuente.rel='noopener noreferrer';
+            fuente.textContent='Consultar la fuente oficial';
+            dialog.append(fuente);
+        }
         dialog.addEventListener('close',()=>{
             if(esManager)retirarCapturas(dialog);
             dialog.remove();
@@ -661,10 +819,19 @@
             const cuerpo=nodo(card,'div','haku-guia__cuerpo');
             if(s.indice>=pasos.length){
                 nodo(cuerpo,'strong','haku-guia__fin','Fin de la guía');
-                nodo(cuerpo,'p','','Estos pasos son una guía. No confirman que el pago o la reserva hayan sido registrados.');
+                nodo(cuerpo,'p','',s.grupo==='sii'?'Consulta el resultado del trámite y el PDF en el SII.':'Estos pasos son una guía. No confirman que el pago o la reserva hayan sido registrados.');
                 boton(cuerpo,'Volver a los pasos',()=>cambiar({indice:0}),'haku-guia__principal');
             }else{
                 const p=pasos[s.indice];
+                if(s.grupo==='sii'&&pasos.length>2){
+                    const control=nodo(cuerpo,'label','haku-guia__indice','Ir al paso');
+                    const selector=nodo(control,'select','');
+                    pasos.forEach((valor,indice)=>{
+                        nodo(selector,'option','',`${indice+1}. ${valor.titulo}`).value=String(indice);
+                    });
+                    selector.value=String(s.indice);
+                    selector.addEventListener('change',()=>cambiar({indice:Number(selector.value)}));
+                }
                 const recortes=new Map(p.recortes);
                 const principal=p.recortes?.find(([clave])=>typeof clave==='string')?.[0];
                 const agregarRecorte=(padre,clave)=>{
@@ -716,7 +883,15 @@
                         const img=nodo(b,'img','');img.loading='lazy';cargarImagen(img,ref);
                         if(imagenes.length>1)nodo(b,'span','',ref.titulo);
                     });
-                    nodo(cuerpo,'small','haku-guia__capturas-ayuda','Capturas del manual · pulsa para ampliar');
+                    nodo(cuerpo,'small','haku-guia__capturas-ayuda',s.grupo==='sii'?'Pulsa la captura para ampliar':'Capturas del manual · pulsa para ampliar');
+                }
+                if(s.id==='sii-referencias'){
+                    const lista=nodo(cuerpo,'ul','haku-guia__tutoriales');
+                    const videos=['https://youtu.be/44vpJjszWvc','https://youtu.be/EZNIhkiDSjk'];
+                    videos.forEach((url,indice)=>{
+                        const enlace=nodo(nodo(lista,'li',''),'a','','Tutorial '+(indice+1)+' de Guadalupe');
+                        enlace.href=url;enlace.target='_blank';enlace.rel='noopener noreferrer';
+                    });
                 }
                 if(p.opciones){
                     const opciones=nodo(cuerpo,'div','haku-guia__medios');
