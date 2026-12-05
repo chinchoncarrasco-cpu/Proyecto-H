@@ -66,11 +66,19 @@
 }
 .haku-guia-operativa .haku-guia__tutoriales { margin: 8px 0; padding-inline-start: 18px; }
 .haku-guia-operativa .haku-guia__tutoriales a { color: var(--guia-acento); }
+.haku-guia-imagen.haku-guia-imagen--sii {
+    position: fixed; inset: 0; margin: auto;
+    width: min(calc(var(--guia-captura-ancho) + 26px), 1040px, calc(100vw - 24px));
+    height: fit-content;
+}
 .haku-guia-imagen--sii header { flex-wrap: wrap; gap: 6px; }
 .haku-guia-imagen--sii header strong { flex: 1 1 150px; }
 .haku-guia-imagen--sii .haku-guia-imagen__vista {
     max-height: calc(100dvh - 145px); padding: 0; margin-top: 8px;
     overflow: auto; overscroll-behavior: contain;
+}
+.haku-guia-imagen--sii .haku-guia-imagen__vista:not(.haku-guia-imagen__vista--real) img {
+    width: auto; max-width: 100%; max-height: calc(100dvh - 145px); margin-inline: auto;
 }
 .haku-guia-imagen--sii .haku-guia-imagen__vista--real { cursor: grab; }
 .haku-guia-imagen--sii .haku-guia-imagen__vista--real img {
