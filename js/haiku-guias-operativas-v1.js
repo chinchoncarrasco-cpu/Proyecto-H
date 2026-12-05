@@ -255,13 +255,13 @@
             ["Boleta original", "Folio, fecha, tipo afecta o exenta, total y receptor si aparece."],
             ["Datos del cliente", "RUT, razón social, giro, dirección, comuna y correo para enviar el PDF."],
             ["Acceso para firmar", "Confirma que Haiku figure como emisor y que el usuario tenga disponible su certificado digital."]
-        ],"Para reemplazar una boleta por factura, comprueba que puedes abrir el formulario de factura antes de firmar la anulación.","servicios-en-linea.png",482,381,anularBoletaSii),
+        ],"Para reemplazar una boleta por factura, comprueba que puedes abrir el formulario de factura antes de firmar la anulación.","servicios-en-linea-hd.png",2340,960,"https://www.sii.cl/"),
         pasoSii("Abre Factura electrónica", "Desde la portada de sii.cl abre Servicios online y elige Factura electrónica.",[
             ["Opción", "Servicios online → Factura electrónica."]
-        ],"Esta ruta corresponde a Haiku si opera en el sistema gratuito de facturación del SII.","servicios-en-linea.png",482,381,anularBoletaSii),
+        ],"Esta ruta corresponde a Haiku si opera en el sistema gratuito de facturación del SII.","servicios-en-linea-hd.png",2340,960,"https://www.sii.cl/"),
         pasoSii("Entra al sistema gratuito", "En el menú de Factura electrónica, abre Sistema de facturación gratuito del SII.",[
             ["Opción", "Sistema de facturación gratuito del SII."]
-        ],"","sistema-gratuito.png",1120,475,anularBoletaSii),
+        ],"","sistema-gratuito-hd.png",2340,1150,"https://www.sii.cl/servicios_online/1039-.html"),
         pasoSii("Abre el selector de empresa", "En el sistema gratuito, pulsa Seleccione la empresa con la que desea operar.",[
             ["Opción", "Seleccione la empresa con la que desea operar."]
         ],"","seleccionar-empresa.png",483,384,anularBoletaSii),

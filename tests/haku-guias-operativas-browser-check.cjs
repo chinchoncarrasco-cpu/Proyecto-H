@@ -417,6 +417,30 @@ const server=http.createServer((req,res)=>{
         assert.equal(await sii.getByRole('link',{name:'Tutorial 1 de Guadalupe'}).getAttribute('href'),'https://youtu.be/44vpJjszWvc');
         await sii.getByRole('button',{name:'← Opciones',exact:true}).click();
         await sii.getByRole('button',{name:'Anular boleta y emitir factura',exact:true}).click();
+        const verificarCentroCaptura=async()=>{
+            const {x,y,width,height}=await galeria.boundingBox();
+            const viewport=page.viewportSize();
+            assert.ok(Math.abs(x+width/2-viewport.width/2)<2,'la captura se centra horizontalmente');
+            assert.ok(Math.abs(y+height/2-viewport.height/2)<2,'la captura se centra verticalmente');
+        };
+        await page.setViewportSize({width:1920,height:920});
+        await sii.getByRole('button',{name:'Ampliar captura: Antes de entrar al SII',exact:true}).click();
+        await galeria.locator('img').evaluate(async img=>{
+            await img.decode();
+            if(img.naturalWidth<1800)throw new Error('La portada del SII requiere la captura de alta resolución');
+        });
+        await verificarCentroCaptura();
+        await page.screenshot({path:path.join(capturasDir,'sii-portada-centrada.png')});
+        await page.keyboard.press('Escape');
+        await galeria.waitFor({state:'detached'});
+        await sii.getByLabel('Ir al paso').selectOption('3');
+        await sii.getByRole('button',{name:'Ampliar captura: Abre el selector de empresa',exact:true}).click();
+        assert.ok(await galeria.locator('img').evaluate(async img=>{
+            await img.decode();
+            return img.getBoundingClientRect().width<=img.naturalWidth;
+        }),'la vista inicial conserva el tamaño nativo de una captura pequeña');
+        await page.keyboard.press('Escape');
+        await galeria.waitFor({state:'detached'});
         await sii.getByLabel('Ir al paso').selectOption('17');
         const capturaSii=sii.getByRole('button',{name:'Ampliar captura: Ingresa el Full Day y sus valores',exact:true});
         for(const tema of ['claro','oscuro']){
@@ -425,6 +449,7 @@ const server=http.createServer((req,res)=>{
                 await page.setViewportSize({width,height:width===390?720:660});
                 await capturaSii.click();
                 await galeria.locator('img').evaluate(img=>img.decode());
+                await verificarCentroCaptura();
                 await galeria.getByRole('button',{name:'Acercar',exact:true}).click();
                 const vista=galeria.locator('.haku-guia-imagen__vista');
                 assert.ok(await vista.evaluate(el=>el.scrollWidth>el.clientWidth));
