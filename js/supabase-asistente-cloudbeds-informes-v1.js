@@ -231,7 +231,7 @@
         }
         let preparacionPagosLibro;
         for(const f of comparadas){f.pagosLibroPreparados=[];f.revisionPagosLibro=[];f.pagosLibroRegistrados=false;}
-        const conComprobantes=comparadas.filter(f=>f.resumenReservas&&!f.multiple&&!f.conflicto&&!f.repetida&&
+        const conComprobantes=comparadas.filter(f=>f.resumenReservas&&!f.cobroAirbnb&&!f.multiple&&!f.conflicto&&!f.repetida&&
             f.comprobantesLibro?.reservaLibro&&f.proyecto.estado!=="coincide");
         if(conComprobantes.length){
             try{
@@ -372,7 +372,17 @@
         return acciones.join("; ");
     }
 
+    function notaCobroAirbnb(fila) {
+        const pago = informes.pesos(fila.pagado);
+        const cobro = fila.cobraHotel === false ? `Airbnb cobró al huésped ${pago} según Cloudbeds.` :
+            `Cloudbeds informa ${pago} pagados. Verifica quién realizó el cobro.`;
+        const saldo = fila.saldo === 0 ? " Saldo del huésped $0 según el informe." : "";
+        const respaldo = " Verifica el monto y la fecha de la liquidación en el comprobante de Airbnb antes de registrarla en Haku.";
+        return cobro + saldo + respaldo;
+    }
+
     function motivoRevisionReserva(fila) {
+        if (fila.cobroAirbnb && !fila.conflicto && !fila.repetida) return notaCobroAirbnb(fila);
         if(fila.revisionPagosLibro?.length)return unico(fila.revisionPagosLibro).join(" · ");
         if(fila.pagosLibroRegistrados&&!fila.propuestaReserva)return "Los comprobantes ya están registrados. La diferencia pendiente corresponde a " +
             ((fila.proyecto.diferencias||[]).map(d=>d.campo).join(", ")||"los datos de la reserva") + ".";
@@ -413,7 +423,8 @@
         } else if (fila.proyecto.estado !== "coincide") {
             let motivo = "Revisar identidad y respaldo";
             const campos = (fila.proyecto.diferencias || []).map(d => d.campo);
-            if (fila.revisionPagosLibro?.length) motivo = fila.revisionPagosLibro[0];
+            if (fila.cobroAirbnb && !fila.conflicto && !fila.repetida) motivo = "Revisar liquidación de Airbnb";
+            else if (fila.revisionPagosLibro?.length) motivo = fila.revisionPagosLibro[0];
             else if (fila.continuidadLibroPendiente) motivo = "Revisar continuidad entre meses";
             else if (fila.revisionTarifa) motivo = "Revisar tarifa: " + fila.revisionTarifa;
             else if (propuesta) motivo = "Falta permiso para aplicar el cambio";
@@ -681,6 +692,10 @@
             if (fila.resumenReservas) {
                 evidencia.append(elemento("small","",partes(fila.canal, fila.referenciaCanal && `Ref. del canal ${fila.referenciaCanal}`,
                     fila.personas && `${fila.personas} huéspedes`,fila.cabanas?.map(informes.cab).join(", "),fila.fullDay && "Full Day")));
+                if (fila.cobroAirbnb && !fila.conflicto && !fila.repetida && !fila.liquidacionAirbnb && fila.proyecto.estado === "coincide") {
+                    evidencia.append(elemento("small","",fila.cobraHotel === false
+                        ? "Cobro del huésped gestionado por Airbnb." : "Verifica quién gestionó el cobro de Airbnb."));
+                }
                 evidencia.append(elemento("small","",partes(
                     fila.total!=null && `Total ${informes.pesos(fila.total)}`,fila.pagado!=null && `Pagado ${informes.pesos(fila.pagado)}`,
                     fila.saldo!=null && `Saldo ${informes.pesos(fila.saldo)}`,fila.devolucion>0 && `Reembolso ${informes.pesos(fila.devolucion)}`)));
