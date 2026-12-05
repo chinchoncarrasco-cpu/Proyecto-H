@@ -106,6 +106,7 @@ function arnes() {
             ["3", "libre-libre"], ["4", "libre-libre"], ["5", "libre-ingresa"]])]
     ]);
     let payments = [{ numeroCabana: "3", monto: 20000 }, { numeroCabana: "3", monto: 15000 }];
+    let pagosCanal = [];
     let charges = [];
     let services = [
         { id: "s1", numeroCabana: "6", fechaServicio: DIA, estadoServicio: "pendiente" },
@@ -161,7 +162,8 @@ function arnes() {
             },
             HAIKU_PAGOS_PENDIENTES_SUPABASE_V1: {
                 estaListo: () => true,
-                obtener: fecha => fecha === DIA ? payments.map(item => ({ ...item })) : []
+                obtener: fecha => fecha === DIA ? payments.map(item => ({ ...item })) : [],
+                obtenerCobrosCanal: fecha => new Set(fecha === DIA ? pagosCanal : [])
             },
             haikuSupabase: {
                 rpc() { writes.push("rpc"); throw Error("El filtro no llama RPC"); },
@@ -222,6 +224,7 @@ function arnes() {
     return { api, cards, clear, count, serviceCount, operationCounts, context, dates, details, document, list, next,
         metrics, notify, rows, select, visible, writes, reads,
         setPayments: value => { payments = value; },
+        setPagosCanal: value => { pagosCanal = value; },
         setCharges: value => { charges = value; },
         setServices: value => { services = value; } };
 }
@@ -322,6 +325,23 @@ test("COBROS y filtro comparten el saldo canónico de check-in, incluido CAB 2",
         "Cobro pendiente de ingreso");
     assert.equal(celda.querySelector(".sites-resumen-valor").dataset.cobroVisual, "pendiente");
     assert.deepEqual(h.writes, []);
+});
+
+test("el alojamiento pagado en Airbnb muestra liquidación pendiente sin entrar al filtro de cobros", () => {
+    const h = arnes();
+    h.api.setOperation(DIA, 4, {estado_operativo:"sale-ingresa",ingreso_reserva_id:"airbnb",salida_reserva_id:"otra"});
+    h.setPagosCanal(["airbnb"]);
+    h.setPayments([{tipo:"checkin",numeroCabana:"2",reservaId:"directa",monto:160000}]);
+    h.notify("haiku:resumen-pagos-actualizados");
+    const celda=h.rows[3].querySelector(".sites-resumen-celda--cobros");
+    assert.equal(celda.querySelector(".sites-resumen-valor").textContent,"Pagado en Airbnb");
+    assert.equal(celda.querySelector(".sites-resumen-subvalor").textContent,"Liquidación por verificar");
+    h.select("pagos");
+    assert.deepEqual(h.visible(),[2]);
+    h.setPayments([{tipo:"servicio",numeroCabana:"4",reservaId:"otra",monto:30000}]);
+    h.notify("haiku:resumen-pagos-actualizados");
+    assert.deepEqual(h.visible(),[4]);
+    assert.equal(celda.querySelector(".sites-resumen-valor").textContent,"Saldo $30.000");
 });
 
 test("check-in con saldo cero confirmado se muestra Pagado; sin cargos queda neutro", async () => {

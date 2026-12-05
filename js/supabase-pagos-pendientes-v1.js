@@ -12,6 +12,7 @@
 
     const cachePorFecha = new Map();
     const cacheBovesPorFecha = new Map();
+    const cacheCobrosCanalPorFecha = new Map();
     const cargasPorFecha = new Map();
 
     let canal = null;
@@ -92,7 +93,7 @@
         return { ingresos, salidas };
     }
 
-    function sumarSaldos(cargos, tipoCargo) {
+    function sumarCargos(cargos, tipoCargo, campo = "saldo_cargo") {
         const saldos = new Map();
 
         (cargos || [])
@@ -106,11 +107,41 @@
                 );
                 saldos.set(
                     cargo.reserva_id,
-                    actual + Number(cargo.saldo_cargo || 0)
+                    actual + Number(cargo[campo] || 0)
                 );
             });
 
         return saldos;
+    }
+
+    async function leerCobrosCanal(ids) {
+        if (!ids.length) return new Map();
+        const { data, error } = await cliente.from("pagos")
+            .select("reserva_id,monto,datos_origen")
+            .in("reserva_id", ids)
+            .eq("tipo_movimiento", "pago")
+            .eq("estado", "pendiente")
+            .eq("datos_origen->>source_kind", "cloudbeds_airbnb_liquidacion");
+        if (error) throw error;
+        const cobros = new Map();
+        for (const p of data || []) {
+            const origen = p.datos_origen;
+            const monto = Number(p.monto);
+            if (origen?.source_kind !== "cloudbeds_airbnb_liquidacion" || origen.hotel_collect !== false ||
+                origen.saldo_huesped_reportado_cloudbeds !== 0 || origen.monto_pagado_reportado_cloudbeds !== monto ||
+                !Number.isSafeInteger(monto) || monto <= 0) continue;
+            cobros.set(p.reserva_id, cobros.has(p.reserva_id) ? null : monto);
+        }
+        return cobros;
+    }
+
+    function alojamientoCubiertoPorCanal(montoCanal, total, saldo) {
+        return Number.isSafeInteger(montoCanal) && montoCanal > 0 &&
+            montoCanal === Number(total) && Number(saldo) > 0 && Number(saldo) <= montoCanal;
+    }
+
+    function obtenerCobrosCanal(fecha) {
+        return new Set(cacheCobrosCanalPorFecha.get(fecha));
     }
 
     function ordenarPendientes(pendientes) {
@@ -194,7 +225,7 @@
                 return { pendientes: [], boves: [], cargos: [] };
             }
 
-            const [cargosR, reservasR] = await Promise.all([
+            const [cargosR, reservasR, cobrosCanal] = await Promise.all([
                 cliente
                     .from("vista_estado_cargos")
                     .select(
@@ -204,23 +235,26 @@
                 cliente
                     .from("reservas")
                     .select("id,bove_cierre")
-                    .in("id", ids)
+                    .in("id", ids),
+                leerCobrosCanal([...new Set(ingresos.map(item => item.reservaId))])
             ]);
 
             if (cargosR.error) throw cargosR.error;
             if (reservasR.error) throw reservasR.error;
 
             const cargos = cargosR.data || [];
-            const saldoAlojamiento = sumarSaldos(
+            const saldoAlojamiento = sumarCargos(
                 cargos,
                 "alojamiento"
             );
-            const saldoServicios = sumarSaldos(cargos, "servicio");
+            const totalAlojamiento = sumarCargos(cargos, "alojamiento", "monto_ajustado");
+            const saldoServicios = sumarCargos(cargos, "servicio");
             const reservas = new Map(
                 (reservasR.data || []).map(item => [item.id, item])
             );
             const pendientes = [];
             const bovesPendientes = [];
+            const alojamientoPagadoAlCanal = new Set();
 
             ingresos.forEach(item => {
                 if (!saldoAlojamiento.has(item.reservaId)) return;
@@ -228,6 +262,10 @@
                 const saldo = Number(
                     saldoAlojamiento.get(item.reservaId) || 0
                 );
+                if (alojamientoCubiertoPorCanal(cobrosCanal.get(item.reservaId), totalAlojamiento.get(item.reservaId), saldo)) {
+                    alojamientoPagadoAlCanal.add(item.reservaId);
+                    return;
+                }
 
                 // Conservamos la secuencia operativa existente:
                 // mientras queda saldo de alojamiento, primero se recuerda
@@ -277,12 +315,13 @@
             const resultado = ordenarPendientes(pendientes);
             const resultadoBoves = ordenarPendientes(bovesPendientes);
 
-            return { pendientes: resultado, boves: resultadoBoves, cargos };
+            return { pendientes: resultado, boves: resultadoBoves, cargos, alojamientoPagadoAlCanal };
     }
 
     function publicarPagos(fechaISO, datos, avisar = true) {
         cachePorFecha.set(fechaISO, datos.pendientes);
         cacheBovesPorFecha.set(fechaISO, datos.boves);
+        cacheCobrosCanalPorFecha.set(fechaISO, datos.alojamientoPagadoAlCanal);
         fechaVisible = fechaISO;
         if (avisar) actualizarPantalla(fechaISO, datos.pendientes);
         else {
@@ -550,6 +589,9 @@
 
     window.HAIKU_PAGOS_PENDIENTES_SUPABASE_V1 = Object.freeze({
         obtener,
+        obtenerCobrosCanal,
+        leerCobrosCanal,
+        alojamientoCubiertoPorCanal,
         estaListo,
         refrescar: cargar
     });

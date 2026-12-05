@@ -383,8 +383,10 @@
         try {
             const ingresos = await ingresosDia(fecha, opciones.operacion);
             const ids = [...new Set(ingresos.map(i => i.reservaId))];
-            const [saldos, pagos, cierres, servicios] = await Promise.all([
-                saldosAlojamiento(ids), pagosSaldo(ids), cierresBove(ids), totalesServicios(ids)
+            const puenteCobros = window.HAIKU_PAGOS_PENDIENTES_SUPABASE_V1;
+            const [saldos, pagos, cierres, servicios, cobrosCanal] = await Promise.all([
+                saldosAlojamiento(ids), pagosSaldo(ids), cierresBove(ids), totalesServicios(ids),
+                puenteCobros?.leerCobrosCanal?.(ids)
             ]);
             if (opciones.preparacion && ids.some(id => !saldos.has(id) || !cierres.has(id) ||
                 saldos.get(id)?.saldo_alojamiento == null ||
@@ -418,13 +420,15 @@
                     saldo_alojamiento: 0
                 };
                 const total = Number(estado.total_alojamiento || 0);
-                const saldo = Number(estado.saldo_alojamiento || 0);
+                const saldoFinanciero = Number(estado.saldo_alojamiento || 0);
+                const pagadoAlCanal = puenteCobros?.alojamientoCubiertoPorCanal?.(cobrosCanal?.get(item.reservaId), total, saldoFinanciero);
+                const saldo = pagadoAlCanal ? 0 : saldoFinanciero;
                 const pagosCompletos = saldo <= 0;
                 const cierre = cierres.get(item.reservaId) || null;
                 const cierreCompleto = pagosCompletos && Boolean(cierre?.bove_cierre);
                 const pagosReserva = pagosPorReserva.get(item.reservaId) || [];
                 const totalServicios = Number(servicios.get(item.reservaId) || 0);
-                if (!cierreCompleto) pendientes++;
+                if (!cierreCompleto && !pagadoAlCanal) pendientes++;
 
                 const tarjeta = document.createElement("div");
                 tarjeta.className = "pago-checkin-item haiku-saldo-v4 haiku-saldo-v5" +
@@ -441,14 +445,14 @@
                     <div class="pago-checkin-nuevo">
                         <div class="pago-checkin-cabecera">
                             <div class="pago-checkin-identidad"><strong>CAB ${item.numero}</strong><span>· ${escapar(item.titular || "Sin titular")}</span></div>
-                            <span class="pago-checkin-estado">${cierreCompleto ? "✓ Completo" : pagosCompletos ? "BOVE pendiente" : "Pendiente"}</span>
+                            <span class="pago-checkin-estado">${pagadoAlCanal ? "Pagado en Airbnb" : cierreCompleto ? "✓ Completo" : pagosCompletos ? "BOVE pendiente" : "Pendiente"}</span>
                         </div>
                         <div class="pago-checkin-resumen-nuevo">
                             <div class="haiku-saldo-resumen-celda"><span>Total reserva</span><strong>${dinero(total)}</strong></div>
-                            <div class="haiku-saldo-resumen-celda"><span>Saldo pendiente</span><strong>${dinero(saldo)}</strong></div>
+                            <div class="haiku-saldo-resumen-celda"><span>${pagadoAlCanal ? "Saldo del huésped" : "Saldo pendiente"}</span><strong>${dinero(saldo)}</strong></div>
                         </div>
                         ${pagosReserva.length ? `<details class="haiku-saldo-detalle" ${cierreCompleto ? "" : "open"}><summary>${cierreCompleto ? "Ver detalle de pagos" : `Pagos registrados (${pagosReserva.length})`}</summary><div class="haiku-saldo-pagos-lista">${pagosHtml}</div></details>` : ""}
-                        ${pagosCompletos ? htmlBove(cierre, usuarios) : htmlFormulario(saldo, borrador)}
+                        ${pagadoAlCanal ? '<p class="haiku-checkin-servicios-pendiente">Liquidación de Airbnb por verificar.</p>' : pagosCompletos ? htmlBove(cierre, usuarios) : htmlFormulario(saldo, borrador)}
                         ${cierreCompleto ? htmlServiciosCheckout(totalServicios, cierre, usuarios) : ""}
                     </div>`;
 
@@ -473,15 +477,21 @@
         if (!id || fecha !== fechaActual()) return null;
         const ingreso = (await ingresosDia(fecha)).find(item => String(item.reservaId) === id);
         if (!ingreso) return null;
-        const saldos = await saldosAlojamiento([id]);
+        const puenteCobros = window.HAIKU_PAGOS_PENDIENTES_SUPABASE_V1;
+        const [saldos, cobrosCanal] = await Promise.all([
+            saldosAlojamiento([id]), puenteCobros?.leerCobrosCanal?.([id])
+        ]);
         const estado = saldos.get(id);
         if (!estado) return null;
+        const total = Number(estado.total_alojamiento || 0);
+        const saldo = Number(estado.saldo_alojamiento || 0);
+        const pagadoAlCanal = puenteCobros?.alojamientoCubiertoPorCanal?.(cobrosCanal?.get(id), total, saldo);
         return {
             reservaId: id,
             cabana: ingreso.numero,
             titular: ingreso.titular || "Sin titular",
-            total: Number(estado.total_alojamiento || 0),
-            saldo: Number(estado.saldo_alojamiento || 0)
+            total,
+            saldo: pagadoAlCanal ? 0 : saldo
         };
     }
 

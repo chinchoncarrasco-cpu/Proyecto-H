@@ -625,7 +625,7 @@
             });
     }
 
-    function pintarCobros(fila, fecha, pendientes, operaciones, lectura) {
+    function pintarCobros(fila, fecha, pendientes, operaciones, lectura, cobrosCanal) {
         const celda = fila.querySelector?.(".sites-resumen-celda--cobros");
         const valor = celda?.querySelector(".sites-resumen-valor");
         const detalle = celda?.querySelector(".sites-resumen-subvalor");
@@ -644,7 +644,15 @@
             visual = "pendiente";
         } else if (pendientes && fila.dataset.resumenFecha === fecha && operaciones) {
             const objetivos = objetivosCobro(operaciones.get(numero));
-            if (cobrosConocidos.clave === lectura?.clave) {
+            const pagoCanal = objetivos.some(objetivo => {
+                const [reservaId, tipo] = objetivo.split("|");
+                return tipo === "alojamiento" && cobrosCanal?.has(reservaId);
+            });
+            if (pagoCanal) {
+                principal = "Pagado en Airbnb";
+                secundario = "Liquidación por verificar";
+                visual = "pagado";
+            } else if (cobrosConocidos.clave === lectura?.clave) {
                 const conocidos = objetivos.map(id => cobrosConocidos.cargos.get(id)).filter(Boolean);
                 if (conocidos.length && conocidos.every(cargo => cargo.cero)) {
                     principal = conocidos.some(cargo => cargo.conMonto) ? "Pagado" : "Sin cobro pendiente";
@@ -680,7 +688,8 @@
         const operaciones = historial.get(fecha) || operacionFiltrada.get(fecha);
         const lecturaCobros = operaciones ? identidadLecturaCobros(fecha, operaciones) : null;
         cargarCobrosConocidos(fecha, operaciones, lecturaCobros);
-        filas.forEach(fila => pintarCobros(fila, fecha, pendientes, operaciones, lecturaCobros));
+        const cobrosCanal = window.HAIKU_PAGOS_PENDIENTES_SUPABASE_V1?.obtenerCobrosCanal?.(fecha);
+        filas.forEach(fila => pintarCobros(fila, fecha, pendientes, operaciones, lecturaCobros, cobrosCanal));
         if (servicios) texto(document.getElementById?.("contador-servicios"), String(servicios.length));
         const operacionDisponible = !window.haikuSesion ||
             (filas.every(fila => fila.dataset.resumenFecha === fecha) &&

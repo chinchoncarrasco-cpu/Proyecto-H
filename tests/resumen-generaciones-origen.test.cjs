@@ -6,6 +6,43 @@ const vm = require('node:vm');
 
 const leer = nombre => fs.readFileSync(path.join(__dirname, '..', 'js', nombre), 'utf8');
 
+test('el cobro documentado de Airbnb elimina el pendiente de recepción y conserva el saldo financiero', async () => {
+    const fecha = '2026-12-04';
+    const cobro = {reserva_id:'airbnb',monto:331200,datos_origen:{
+        source_kind:'cloudbeds_airbnb_liquidacion',hotel_collect:false,
+        saldo_huesped_reportado_cloudbeds:0,monto_pagado_reportado_cloudbeds:331200
+    }};
+    const filas = ['airbnb','directa'].map((id,i)=>({numero:i+4,estado_operativo:'libre-ingresa',ingreso_reserva_id:id}));
+    const cargos = filas.map(row=>({reserva_id:row.ingreso_reserva_id,tipo_cargo:'alojamiento',
+        estado:'activo',saldo_cargo:331200,monto_ajustado:331200}));
+    const tablas = {pagos:[cobro],vista_estado_cargos:cargos,reservas:[]};
+    let productor;
+    const window = {
+        HAIKU_RESUMEN_REFRESH_V1:{registrar(_nombre,def){productor=def;}},
+        haikuSupabase:{from:tabla=>{
+            const q={select:()=>q,in:()=>q,eq:()=>q,then:ok=>ok({data:tablas[tabla]})};
+            return q;
+        }},
+        addEventListener(){}
+    };
+    const document = {addEventListener(){},getElementById(){return null;}};
+    vm.runInContext(leer('supabase-pagos-pendientes-v1.js'),vm.createContext({window,document}));
+    window.haikuSesion={};
+    const cargar=()=>productor.completar({fecha,datos:{operacion:{filas}}});
+    const pagos=await cargar();
+    assert.deepEqual(Array.from(pagos.pendientes,p=>p.reservaId),['directa']);
+    assert.equal(pagos.cargos[0].saldo_cargo,331200);
+    assert.deepEqual(Array.from(pagos.alojamientoPagadoAlCanal),['airbnb']);
+    productor.publicar({fecha,datos:{pagos}});
+    assert.equal(window.HAIKU_PAGOS_PENDIENTES_SUPABASE_V1.obtenerCobrosCanal(fecha).has('airbnb'),true);
+
+    cobro.datos_origen.saldo_huesped_reportado_cloudbeds=20000;
+    assert.deepEqual(Array.from((await cargar()).pendientes,p=>p.reservaId),['airbnb','directa']);
+    cobro.datos_origen.saldo_huesped_reportado_cloudbeds=0;
+    cargos[0].monto_ajustado=351200;
+    assert.deepEqual(Array.from((await cargar()).pendientes,p=>p.reservaId),['airbnb','directa']);
+});
+
 function instalarCargaRealDeCabanas(contexto) {
     const codigo = leer('cabanas.js');
     const inicio = codigo.indexOf('function cargarCabanasDia(fecha, origen = ');
