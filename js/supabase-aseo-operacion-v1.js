@@ -9,6 +9,7 @@
 
     const ZONA_HORARIA = "America/Santiago";
     const CATEGORIA_SOLICITUD = "aseo_express";
+    const CAMPOS_SOLICITUD = "id,fecha_operativa,cabana_id,reserva_id,categoria,descripcion,estado";
     const TIPOS_SOLICITUD = Object.freeze({
         aseo_express: "Solicita Express",
         reposicion_carbon: "Reposición de Carbón",
@@ -66,6 +67,7 @@
     let temporizadorRevisor = null;
     let temporizadorRefresco = null;
     let ultimaActualizacion = 0;
+    let versionSolicitudes = 0;
 
     function cliente() {
         return window.haikuSupabase || null;
@@ -256,23 +258,24 @@
         );
     }
 
-    async function cargarReferencias() {
+    async function cargarReferencias({ soloCabanas = false, signal } = {}) {
         const supabase = cliente();
         if (!supabase) throw new Error("Cliente Supabase no disponible.");
 
         if (!cabanasPorNumero.size) {
-            const { data, error } = await supabase
+            const consulta = supabase
                 .from("cabanas")
                 .select("id,numero")
                 .eq("activa", true)
                 .order("numero", { ascending: true });
+            const { data, error } = await limitarConsulta(consulta, signal);
             errorSiExiste(error);
             (data || []).forEach(cabana => {
                 cabanasPorNumero.set(String(cabana.numero), cabana);
             });
         }
 
-        if (!itemsPorClave.size) {
+        if (!soloCabanas && !itemsPorClave.size) {
             const { data, error } = await supabase
                 .from("checklist_items")
                 .select("id,nombre")
@@ -408,13 +411,28 @@
             });
     }
 
+    function limitarConsulta(consulta, signal) {
+        return signal && typeof consulta.abortSignal === "function" ? consulta.abortSignal(signal) : consulta;
+    }
+
+    function respuestaSolicitudIncierta(respuesta, signal) {
+        return signal?.aborted || respuesta?.status === 0 || respuesta?.status >= 500 ||
+            ["57014", "PGRST003"].includes(respuesta?.error?.code);
+    }
+
     async function guardarSolicitud(fecha, numero, descripcion, categoria = CATEGORIA_SOLICITUD) {
         if (!Object.hasOwn(TIPOS_SOLICITUD, categoria)) throw new Error("Tipo de solicitud inválido.");
         descripcion = String(descripcion || "").trim() || TIPOS_SOLICITUD[categoria];
-        await cargarReferencias();
+        const signal = globalThis.AbortSignal?.timeout?.(8_000);
+        try {
+            await cargarReferencias({ soloCabanas: true, signal });
+        } catch (error) {
+            if (signal?.aborted) throw new Error("No se pudo consultar la cabaña a tiempo. Intenta nuevamente.");
+            throw error;
+        }
         const ref = cabanasPorNumero.get(String(numero));
         const cabana = cabanaCache(fecha, String(numero));
-        if (!ref || !descripcion.trim()) return null;
+        if (!ref) throw new Error("No se encontró la cabaña seleccionada.");
 
         const reservaId = /^[0-9a-f-]{36}$/i.test(String(cabana?.reservaId || ""))
             ? cabana.reservaId
@@ -434,27 +452,39 @@
             observacion_cierre: null
         };
 
-        const { data, error } = await cliente()
+        const consulta = cliente()
             .from("solicitudes")
             .upsert(payload, { onConflict: "fecha_operativa,cabana_id,categoria" })
-            .select("id,fecha_operativa,cabana_id,categoria,descripcion,estado")
-            .single();
-        errorSiExiste(error);
-        return data;
+            .select(CAMPOS_SOLICITUD);
+        const respuesta = await limitarConsulta(consulta, signal).single();
+        if (!respuestaSolicitudIncierta(respuesta, signal)) {
+            errorSiExiste(respuesta.error);
+            if (respuesta.data?.id) return respuesta.data;
+        }
+        // Una respuesta perdida puede llegar después de que la transacción se confirmó.
+        const comprobacion = cliente().from("solicitudes").select(CAMPOS_SOLICITUD)
+            .eq("fecha_operativa", fecha).eq("cabana_id", ref.id).eq("categoria", categoria);
+        const confirmada = await limitarConsulta(comprobacion, globalThis.AbortSignal?.timeout?.(4_000)).maybeSingle();
+        if (!confirmada.error && confirmada.data?.id && confirmada.data.estado === "pendiente" &&
+            confirmada.data.descripcion === payload.descripcion &&
+            (confirmada.data.reserva_id ?? null) === payload.reserva_id) return confirmada.data;
+        throw new Error("No se pudo confirmar la solicitud. El detalle sigue aquí para que puedas reintentar.");
     }
 
     async function cancelarSolicitud(fecha, numero, categoria = CATEGORIA_SOLICITUD) {
         if (!Object.hasOwn(TIPOS_SOLICITUD, categoria)) throw new Error("Tipo de solicitud inválido.");
-        await cargarReferencias();
+        const signal = globalThis.AbortSignal?.timeout?.(8_000);
+        await cargarReferencias({ soloCabanas: true, signal });
         const ref = cabanasPorNumero.get(String(numero));
         if (!ref) return;
 
-        const { error } = await cliente()
+        const consulta = cliente()
             .from("solicitudes")
             .update({ estado: "cancelada" })
             .eq("fecha_operativa", fecha)
             .eq("cabana_id", ref.id)
             .eq("categoria", categoria);
+        const { error } = await limitarConsulta(consulta, signal);
         errorSiExiste(error);
     }
 
@@ -468,8 +498,25 @@
             if (usuario !== usuarioId() || fecha !== fechaOperativa()) throw new Error("La fecha o la sesión cambió.");
             return cancelar ? cancelarSolicitud(fecha, numero, categoria) : guardarSolicitud(fecha, numero, descripcion, categoria);
         });
-        // La relectura queda fuera de la cola: hidratar espera las escrituras.
-        if (usuario === usuarioId() && fecha === fechaOperativa()) await hidratar(fecha);
+        if (usuario === usuarioId() && fecha === fechaOperativa()) {
+            versionSolicitudes++;
+            const local = cabanaCache(fecha, String(numero));
+            if (local) {
+                local.solicitudesTipos = (local.solicitudesTipos || []).filter(fila => fila.categoria !== categoria);
+                if (!cancelar) local.solicitudesTipos.push(resultado);
+                if (categoria === CATEGORIA_SOLICITUD) {
+                    local.solicitudAseoExpress = cancelar ? "" : resultado.descripcion;
+                    if (cancelar) {
+                        ciclosExpressVerificados.delete(claveRevision(fecha, numero));
+                        delete local.aseoExpressCiclo;
+                    }
+                }
+                guardarCache();
+            }
+            // Refrescar la revisión y los demás datos fuera de la confirmación del formulario.
+            if (hidratacionActual) void hidratacionActual.then(() => programarRefresco(0));
+            else programarRefresco(0);
+        }
         return resultado;
     }
 
@@ -690,6 +737,7 @@
 
     async function leerFecha(fecha) {
         const usuarioVerificado = usuarioId();
+        const versionSolicitudesLeida = versionSolicitudes;
         await cargarReferencias();
         const supabase = cliente();
 
@@ -700,7 +748,7 @@
                 .eq("fecha", fecha),
             supabase
                 .from("solicitudes")
-                .select("id,fecha_operativa,cabana_id,categoria,descripcion,estado")
+                .select(CAMPOS_SOLICITUD)
                 .eq("fecha_operativa", fecha)
                 .in("categoria", Object.keys(TIPOS_SOLICITUD)),
             supabase
@@ -732,7 +780,7 @@
                     .eq("fecha", fecha),
                 supabase
                     .from("solicitudes")
-                    .select("id,fecha_operativa,cabana_id,categoria,descripcion,estado")
+                    .select(CAMPOS_SOLICITUD)
                     .eq("fecha_operativa", fecha)
                     .in("categoria", Object.keys(TIPOS_SOLICITUD)),
                 supabase
@@ -769,6 +817,7 @@
 
         return {
             usuarioVerificado,
+            versionSolicitudesLeida,
             aseos: aseosFinal.data || [],
             aseosLegacyIncompatibles: migracionLegacy.incompatibles,
             solicitudes: solicitudesFinal.data || [],
@@ -779,6 +828,7 @@
     }
 
     function aplicarEnCache(fecha, remoto) {
+        if (remoto.versionSolicitudesLeida !== versionSolicitudes) return false;
         const cabanaIdANumero = new Map(
             [...cabanasPorNumero.entries()].map(([numero, ref]) => [String(ref.id), numero])
         );
@@ -879,6 +929,7 @@
         }
 
         guardarCache();
+        return true;
     }
 
     function pintarAseo() {
@@ -978,7 +1029,7 @@
             if (version !== undefined &&
                 version !== window.HAIKU_CHECKLIST_OPTIMISTA_V1?.version()) return;
 
-            aplicarEnCache(fecha, remoto);
+            if (!aplicarEnCache(fecha, remoto)) return;
             fechaHidratada = fecha;
             ultimaActualizacion = Date.now();
 
@@ -1264,7 +1315,7 @@
             },
             publicar: snapshot => {
                 if (!snapshot.datos.aseo || snapshot.datos.aseo.usuarioVerificado !== usuarioId()) return;
-                aplicarEnCache(snapshot.fecha, snapshot.datos.aseo);
+                if (!aplicarEnCache(snapshot.fecha, snapshot.datos.aseo)) return;
                 fechaHidratada = snapshot.fecha;
                 ultimaActualizacion = Date.now();
                 pintarAseo();

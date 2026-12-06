@@ -30,11 +30,14 @@
                 });
             }
             try {
-                await cargarScript("https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2");
+                const [respuesta] = await Promise.all([
+                    fetch("./index.html", { cache: "no-cache" }),
+                    cargarScript("https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2")
+                ]);
                 if (!window.supabase || typeof window.supabase.createClient !== "function") throw new Error("supabase-js no quedó disponible en window.supabase");
-                const version = Date.now();
-                const respuesta = await fetch(`./index.html?v=${version}`, { cache: "no-store" });
                 if (!respuesta.ok) throw new Error(`No fue posible cargar index.html (${respuesta.status})`);
+                // Conservar la caché de recursos entre recargas de una misma publicación.
+                const version = Date.parse(respuesta.headers?.get("last-modified")) || Date.now();
                 let html = await respuesta.text();
                 html = html.replace(/<title>\s*Haiku\s*<\/title>/i, '<title>Panel interno</title>');
                 html = html.replace(/<link rel="icon" type="image\/svg\+xml" href="([^"]+)" data-haku-favicon>/,
@@ -64,7 +67,7 @@
                         background-image: url("assets/haku-cordillera-inverso.svg");
                     }
                 </style>`;
-                const scriptArranquePrivado = `<script>(function(){var raiz=document.documentElement;var terminado=false;function liberar(){if(terminado)return;terminado=true;raiz.classList.remove('haiku-privacidad-arranque');}function loginListo(){var overlay=document.querySelector('.haiku-auth-overlay');if(!overlay||overlay.hidden||window.haikuSesion)return false;var estado=document.getElementById('haiku-auth-estado');var texto=(estado&&estado.textContent||'').trim();if(!texto)return false;return !/comprobando\\s+sesión|validando\\s+acceso/i.test(texto);}function privacidadLista(){try{var api=window.HAIKU_PRIVACIDAD;var estado=api&&typeof api.estado==='function'?api.estado():null;return !!(estado&&(estado.modo!=='oculto'||estado.armado===true));}catch(e){return false;}}function revisar(){if(loginListo()||privacidadLista()){requestAnimationFrame(function(){requestAnimationFrame(liberar);});return;}setTimeout(revisar,16);}revisar();})();<` + '/script>';
+                const scriptArranquePrivado = `<script>(function(){var raiz=document.documentElement;function liberar(){raiz.classList.remove('haiku-privacidad-arranque');}function accesoListo(){var overlay=document.querySelector('.haiku-auth-overlay');return overlay&&!overlay.hidden&&['login','reintentar'].includes(overlay.dataset.estadoAcceso);}function privacidadLista(){try{var api=window.HAIKU_PRIVACIDAD;var estado=api&&typeof api.estado==='function'?api.estado():null;return !!(estado&&(estado.modo!=='oculto'||estado.armado===true));}catch(e){return false;}}function revisar(){if(accesoListo()||privacidadLista()){requestAnimationFrame(function(){requestAnimationFrame(liberar);});return;}setTimeout(revisar,16);}revisar();})();<` + '/script>';
                 html = html.replace('<html lang="es">','<html lang="es" class="haiku-privacidad-arranque haiku-resumen-pendiente haiku-pagos-pendiente haiku-cabanas-pendiente">');
                 html = html.replace('</head>', '<style id="haiku-cabanas-arranque-style">html.haiku-cabanas-pendiente #seccion-cabanas{visibility:hidden}</style>\n</head>');
                 html = html.replace('</head>', `<style id="haiku-pagos-carga-style">html.haiku-pagos-pendiente #seccion-pagos .sites-pagos-metrics,html.haiku-pagos-pendiente #seccion-pagos .sites-pagos-section{visibility:hidden}#pagos-refresh-estado:empty{display:none}#pagos-refresh-estado{margin:6px 0;color:#536b5e;font-size:12px}</style>\n</head>`);

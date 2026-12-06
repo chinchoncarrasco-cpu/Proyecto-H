@@ -67,6 +67,10 @@ const scripts = new Set(['js/historial.js', 'js/calendario.js', 'js/checklist.js
             if (mutation === 'insert' && table === 'revisiones_cabana' && payload.tipo_revision === 'aseo_express') {
               row.plantilla_id = window.__expressTemplate?.version_id ?? null;
             }
+            if (table === 'solicitudes' && window.__requestResponseLost) {
+              window.__requestResponseLost = false;
+              return { data: null, error: { code: 'PGRST003' }, status: 504 };
+            }
             return { data: row, error: null };
           };
           const query = {
@@ -228,9 +232,11 @@ const scripts = new Set(['js/historial.js', 'js/calendario.js', 'js/checklist.js
       await modal.locator('#solicita-cabana').selectOption('3');
       await modal.locator('[value="reposicion_carbon"]').check();
       await page.locator('#solicita-texto').fill('Carbón para Cabaña 3');
+      await page.evaluate(() => { window.__requestResponseLost = true; });
       await page.locator('#guardar-solicita').click();
       await page.waitForFunction(() => !document.querySelector('#panel-agregar-solicita').classList.contains('activo'));
       assert.equal(await page.evaluate(() => window.__requestRows.solicitudes.find(row => row.descripcion === 'Carbón para Cabaña 3').cabana_id), 'cab-3');
+      assert.equal(await page.evaluate(() => window.__requestWrites.filter(write => write.payload.descripcion === 'Carbón para Cabaña 3').length), 1);
       assert.equal(await page.evaluate(() => window.__requestWrites.every(write => (['solicitudes', 'revisiones_cabana'].includes(write.table)
         || write.table === 'revision_items' && write.payload.checklist_item_id === 'express-0'))), true, 'no modifica aseos ni insumos');
       assert.equal(await page.evaluate(() => window.__requestRows.revisiones_cabana.every(row => row.tipo_revision === 'aseo_express')), true, 'conserva la revisión completa');
