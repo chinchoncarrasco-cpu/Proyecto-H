@@ -63,30 +63,39 @@
         if (!cliente()?.rpc || !usuario) { renderizar(); return; }
         const dia = estadoDia(fecha);
         if (dia.lectura) { if (forzar) dia.lectura.repetir = true; return dia.lectura.promesa; }
-        if (!forzar && dia.fresco) { renderizar(); return; }
+        if (!forzar && (dia.fresco || dia.error)) return;
         const sesion = generacion, identidad = usuario;
         const lectura = { repetir: false, promesa: null };
         dia.lectura = lectura;
         lectura.promesa = (async () => {
             do {
                 lectura.repetir = false;
-                let limite;
-                try {
-                    let consulta = cliente().rpc('haiku_tareas_generales_dia_v1', { p_fecha: fecha });
-                    if (typeof consulta.abortSignal === 'function' && globalThis.AbortSignal?.timeout) {
-                        limite = globalThis.AbortSignal.timeout(20_000);
-                        consulta = consulta.abortSignal(limite);
+                for (let intento = 0; intento < 2; intento++) {
+                    if (sesion !== generacion || identidad !== usuarioActual()) return;
+                    let limite, status;
+                    try {
+                        let consulta = cliente().rpc('haiku_tareas_generales_dia_v1', { p_fecha: fecha });
+                        if (typeof consulta.abortSignal === 'function' && globalThis.AbortSignal?.timeout) {
+                            limite = globalThis.AbortSignal.timeout(7_000);
+                            consulta = consulta.abortSignal(limite);
+                        }
+                        const respuesta = await consulta;
+                        status = respuesta.status;
+                        if (sesion !== generacion || identidad !== usuarioActual()) return;
+                        if (respuesta.error) throw respuesta.error;
+                        const { data } = respuesta;
+                        if (!data || data.fecha !== fecha || !Array.isArray(data.tareas) || !Array.isArray(data.anteriores)) throw new Error('No se pudo comprobar la fecha de las tareas.');
+                        dia.datos = data; dia.error = ''; dia.fresco = true;
+                        break;
+                    } catch (error) {
+                        if (sesion !== generacion || identidad !== usuarioActual()) return;
+                        const temporal = limite?.aborted || status === 0 || status >= 500 || ['57014', 'PGRST003'].includes(error?.code);
+                        if (temporal && intento === 0) continue;
+                        dia.error = limite?.aborted ? 'La consulta de tareas tardó demasiado.' :
+                            temporal ? 'El servicio de tareas no respondió.' : error?.message || 'No se pudieron cargar las tareas.';
+                        lectura.repetir = false;
+                        dia.fresco = false;
                     }
-                    const { data, error, status } = await consulta;
-                    if (sesion !== generacion || identidad !== usuarioActual()) return;
-                    if (error) throw status >= 500 ? new Error('El servicio de tareas no respondió.') : error;
-                    if (!data || data.fecha !== fecha || !Array.isArray(data.tareas) || !Array.isArray(data.anteriores)) throw new Error('No se pudo comprobar la fecha de las tareas.');
-                    dia.datos = data; dia.error = ''; dia.fresco = true;
-                } catch (error) {
-                    if (sesion !== generacion || identidad !== usuarioActual()) return;
-                    dia.error = limite?.aborted ? 'La consulta de tareas tardó demasiado.' : error?.message || 'No se pudieron cargar las tareas.';
-                    lectura.repetir = false;
-                    dia.fresco = true;
                 }
                 if (fechaVista === fecha) renderizar();
             } while (lectura.repetir && sesion === generacion);
@@ -222,7 +231,7 @@
         const focoHistorial = document.activeElement?.dataset?.tgOpen;
         if (!forzar && !focoHistorial && !document.activeElement?.hasAttribute?.('data-tg-history-retry') && raiz.contains(document.activeElement) && document.activeElement?.matches?.('input,textarea,select,button')) return;
         const dia = dias.get(fechaVista), datos = dia?.datos;
-        const encabezado = '<div class="cb-section-head"><div><h2 id="cabinsGeneralTasksTitle">Tareas generales</h2><p>Limpieza de áreas comunes y lavandería</p></div><div class="tg-header-actions"><button type="button" class="cb-text-action" data-tg-refresh>Actualizar</button><button type="button" class="cb-outline" data-tg-global-history aria-expanded="' + historialAbierto + '">Historial</button></div></div>';
+        const encabezado = '<div class="cb-section-head"><div><h2 id="cabinsGeneralTasksTitle">Tareas generales</h2><p>Limpieza de áreas comunes y lavandería</p></div><div class="tg-header-actions"><button type="button" class="cb-text-action" data-tg-refresh>Actualizar turno</button><button type="button" class="cb-outline" data-tg-global-history aria-expanded="' + historialAbierto + '">Historial</button></div></div>';
         if (!usuario || usuario !== usuarioActual() || !cliente()?.rpc) {
             raiz.innerHTML = `${encabezado}<p class="tg-meta">Inicia sesión en el panel para consultar las tareas generales.</p>`; return;
         }
@@ -262,7 +271,12 @@
     raiz.addEventListener('click', evento => {
         const boton = evento.target.closest('button');
         if (!boton || !raiz.contains(boton)) return;
-        if (boton.hasAttribute('data-tg-refresh')) { void cargar(fechaVista, { forzar: true }).then(() => renderizar(true)); return; }
+        if (boton.hasAttribute('data-tg-refresh')) {
+            const fecha = fechaVista;
+            void cargar(fecha, { forzar: true }).then(() => renderizar(true));
+            void window.HAIKU_ASEO_OPERACION_V1?.hidratar(fecha);
+            return;
+        }
         if (boton.hasAttribute('data-tg-global-history')) {
             historialAbierto = !historialAbierto; renderizar(true);
             if (historialAbierto) void historial(fechaVista);
@@ -291,7 +305,10 @@
         if (evento.target.matches('.tg-previous')) anterioresAbiertos = evento.target.open;
     }, true);
     raiz.addEventListener('focusout', () => setTimeout(() => { if (!raiz.contains(document.activeElement)) renderizar(); }, 0));
-    window.addEventListener('haiku:auth-ready', () => { reiniciar(); void cargar(fechaActual(), { forzar: true }); });
+    window.addEventListener('haiku:auth-ready', () => {
+        if (usuario === usuarioActual() && dias.get(fechaVista)?.lectura) return;
+        void cargar(fechaActual(), { forzar: true });
+    });
     document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') void cargar(fechaActual(), { forzar: true }); });
     window.HAIKU_TAREAS_GENERALES_V1 = Object.freeze({ cargar, guardar, historial, hora,
         contexto: () => ({ fecha: fechaVista, usuario, datos: dias.get(fechaVista)?.datos || null, guardando: [...pendientes], error: dias.get(fechaVista)?.error || '' }) });

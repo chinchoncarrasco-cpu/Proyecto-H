@@ -15,6 +15,7 @@ async function entorno(consultar, { sesionInicial = null, errorIngreso = null } 
     const { window, document, Event, CustomEvent } = parseHTML(
         `<html><head><link rel="icon" href="${iconoAnonimo}" data-haku-favicon="assets/haku-cordillera.svg"></head><body></body></html>`
     );
+    window.haikuSesion = null;
     const cierres = [], tareas = [];
     let listener, authOcupado = false, consultas = 0, avisos = 0;
     async function notificar(evento, actual) {
@@ -62,6 +63,7 @@ async function entorno(consultar, { sesionInicial = null, errorIngreso = null } 
     return {
         window, cierres, completar, notificar, consultas: () => consultas, avisos: () => avisos,
         error: () => document.getElementById('haiku-auth-error').textContent,
+        pideCredenciales: () => !document.getElementById('haiku-auth-submit').hidden,
         bloqueado: () => !document.querySelector('.haiku-auth-overlay').hidden,
         icono: () => document.querySelector('link[rel="icon"]').getAttribute('href'),
         privacidad(bloqueada) {
@@ -118,6 +120,7 @@ test('la demora al validar no cierra la sesión y permite recuperarla al comprob
         { sesionInicial: sesion });
     assert.match(e.error(), /No pudimos comprobar tu acceso/);
     assert.equal(e.bloqueado(), true);
+    assert.equal(e.pideCredenciales(), false);
     assert.equal(e.window.haikuTienePermiso('reservas.ver'), false);
     assert.deepEqual(e.cierres, []);
     await e.notificar('TOKEN_REFRESHED', sesion);
@@ -126,6 +129,24 @@ test('la demora al validar no cierra la sesión y permite recuperarla al comprob
     assert.equal(e.error(), '');
     assert.equal(e.avisos(), 1);
     assert.deepEqual(e.cierres, []);
+});
+
+test('restaurar una sesión y renovar el token no reinicia el panel con los mismos permisos', async () => {
+    let resolver;
+    const e = await entorno(i => i === 1 ? new Promise(r => { resolver = r; }) : autorizado,
+        { sesionInicial: sesion });
+    assert.equal(e.bloqueado(), true);
+    assert.equal(e.pideCredenciales(), false);
+    resolver(autorizado);
+    await e.completar();
+    await e.notificar('SIGNED_IN', sesion);
+    await e.completar();
+    assert.equal(e.consultas(), 1);
+    await e.notificar('TOKEN_REFRESHED', { ...sesion, access_token: 'token-renovado' });
+    await e.completar();
+    assert.equal(e.consultas(), 2);
+    assert.equal(e.avisos(), 1);
+    assert.equal(e.bloqueado(), false);
 });
 
 test('la cuenta realmente deshabilitada queda bloqueada y se cierra su sesión', async () => {

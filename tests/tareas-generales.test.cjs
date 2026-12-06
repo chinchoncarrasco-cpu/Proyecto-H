@@ -55,24 +55,25 @@ test('sólo confirma datos remotos y escapa nombres y notas al construir el DOM'
     assert.equal(e.llamadas.some(c => c.nombre.includes('guardar')), false);
 });
 
-test('una lectura vencida deja actualizar sin encolar otra consulta durante la demora', async () => {
+test('una lectura vencida reintenta una vez y deja actualizar si vuelve a vencer', async () => {
     const plazos = [];
     const e = await entorno((nombre, args, _, signal) => {
         assert.equal(nombre, 'haiku_tareas_generales_dia_v1');
-        if (plazos.length > 1) return { data: datos(args.p_fecha) };
+        if (plazos.length > 2) return { data: datos(args.p_fecha) };
         return new Promise(resolve => signal.addEventListener('abort', () => resolve({ error: { message: 'AbortError' } })));
     }, { AbortSignal: { timeout(ms) {
-        assert.equal(ms, 20_000);
+        assert.equal(ms, 7_000);
         const control = new AbortController(); plazos.push(control); return control.signal;
     } } });
     assert.match(e.document.querySelector('.tg-meta').textContent, /Cargando/);
     const lectura = e.api.cargar('2026-01-19', { forzar: true });
-    plazos[0].abort(); await lectura;
-    assert.equal(e.llamadas.length, 1);
+    plazos[0].abort(); await esperar();
+    assert.equal(e.llamadas.length, 2);
+    plazos[1].abort(); await lectura;
     assert.match(e.document.querySelector('.tg-error').textContent, /tardó demasiado.*Actualizar/);
     await e.api.cargar('2026-01-19', { forzar: true });
     assert.equal(e.document.querySelector('.tg-error'), null);
-    assert.equal(e.llamadas.length, 2);
+    assert.equal(e.llamadas.length, 3);
     assert.equal(e.api.contexto().datos.tareas.length, 1);
 });
 

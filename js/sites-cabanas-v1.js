@@ -294,6 +294,9 @@
         }
         solicitudGuardando = true; error.textContent = "";
         const panel = $("#panel-agregar-solicita");
+        const guardar = $("#guardar-solicita");
+        const etiquetaGuardar = guardar.textContent;
+        guardar.textContent = "Guardando…";
         panel.setAttribute("aria-busy", "true");
         for (const boton of panel.querySelectorAll("button")) boton.disabled = true;
         for (const control of panel.querySelectorAll('input, select')) control.disabled = true;
@@ -302,11 +305,11 @@
             await api.guardarSolicitudTipo(contextoSolicitud.fecha, numero, categoria, descripcion);
             panel.classList.remove("activo");
             pintar();
-            if (categoria === "aseo_express" && estado.numero === String(numero)) await cambiarModo("aseo_express");
         } catch (causa) {
             error.textContent = causa.message || "No fue posible guardar. El detalle se conserva para reintentar.";
         } finally {
             solicitudGuardando = false;
+            guardar.textContent = etiquetaGuardar;
             panel.setAttribute("aria-busy", "false");
             for (const boton of panel.querySelectorAll("button")) boton.disabled = false;
             for (const control of panel.querySelectorAll('input, select')) {

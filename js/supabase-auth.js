@@ -39,6 +39,10 @@
             display: none !important;
         }
 
+        .haiku-auth-overlay [hidden] {
+            display: none !important;
+        }
+
         .haiku-usuario-chip strong {
             overflow: hidden;
             text-overflow: ellipsis;
@@ -78,12 +82,12 @@
     overlay.innerHTML = `
         <form class="haiku-acceso-card" id="haiku-auth-form">
             <span class="haiku-acceso-icono" aria-hidden="true"></span>
-            <h1 class="haiku-acceso-titulo" id="haiku-auth-titulo">Iniciar sesión</h1>
-            <p class="haiku-acceso-descripcion">
+            <h1 class="haiku-acceso-titulo" id="haiku-auth-titulo">Conectando con Haku</h1>
+            <p class="haiku-acceso-descripcion" data-haiku-login hidden>
                 Ingresa con tu usuario autorizado.
             </p>
 
-            <label class="haiku-acceso-campo">
+            <label class="haiku-acceso-campo" data-haiku-login hidden>
                 Correo
                 <input
                     class="haiku-acceso-input"
@@ -94,7 +98,7 @@
                 >
             </label>
 
-            <label class="haiku-acceso-campo">
+            <label class="haiku-acceso-campo" data-haiku-login hidden>
                 Contraseña
                 <input
                     class="haiku-acceso-input"
@@ -109,8 +113,12 @@
                 id="haiku-auth-submit"
                 class="haiku-acceso-submit"
                 type="submit"
+                data-haiku-login hidden
             >
                 Entrar
+            </button>
+            <button type="button" class="haiku-acceso-submit" id="haiku-auth-retry" hidden>
+                Volver a conectar
             </button>
 
             <div
@@ -164,9 +172,13 @@
     const iconoPestana = document.querySelector("link[data-haku-favicon]");
     const iconoAnonimo = iconoPestana?.getAttribute("href");
     const iconoActivo = iconoPestana?.getAttribute("data-haku-favicon");
+    const tituloAcceso = document.getElementById("haiku-auth-titulo");
+    const botonReintentar = document.getElementById("haiku-auth-retry");
+    const camposIngreso = overlay.querySelectorAll("[data-haiku-login]");
     let privacidadBloqueada = false;
     let turnoSesion = 0;
     let validacionSesion = null;
+    let sesionVerificada = null;
 
     function actualizarIconoPestana() {
         if (iconoActivo && iconoAnonimo) {
@@ -194,6 +206,10 @@
     }
 
     function mostrarLogin(mensaje = "") {
+        overlay.dataset.estadoAcceso = "login";
+        tituloAcceso.textContent = "Iniciar sesión";
+        camposIngreso.forEach(campo => { campo.hidden = false; });
+        botonReintentar.hidden = true;
         overlay.hidden = false;
         if (!overlay.open) overlay.showModal?.();
         chip.hidden = true;
@@ -206,6 +222,17 @@
                 campoEmail.focus();
             }
         });
+    }
+
+    function mostrarConexion(fallida = false) {
+        overlay.dataset.estadoAcceso = fallida ? "reintentar" : "conectando";
+        tituloAcceso.textContent = fallida ? "No pudimos conectar con Haku" : "Conectando con Haku";
+        camposIngreso.forEach(campo => { campo.hidden = true; });
+        botonReintentar.hidden = !fallida;
+        overlay.hidden = false;
+        if (!overlay.open) overlay.showModal?.();
+        chip.hidden = true;
+        mensajeEstado(fallida ? "" : "Recuperando tu sesión…");
     }
 
     function nombreRol(roles = []) {
@@ -228,6 +255,7 @@
     function cerrarSesionLocal(estado) {
         turnoSesion++;
         validacionSesion = null;
+        sesionVerificada = null;
         retirarAcceso();
         campoEmail.value = "";
         campoPassword.value = "";
@@ -243,9 +271,11 @@
         if (validacionSesion?.token === token && validacionSesion?.usuario === usuario) {
             return validacionSesion.promesa;
         }
+        if (window.haikuSesion && sesionVerificada?.token === token && sesionVerificada.usuario === usuario &&
+            Date.now() - sesionVerificada.en < 60_000) return Promise.resolve(true);
         if (window.haikuSesion && window.haikuSesion.auth.id !== usuario) {
             retirarAcceso();
-            mostrarLogin("Validando acceso…");
+            mostrarConexion();
         }
         const turno = ++turnoSesion;
         // Supabase aún mantiene el bloqueo de Auth dentro de onAuthStateChange.
@@ -271,11 +301,12 @@
         } catch (error) {
             if (turno !== turnoSesion) return false;
             retirarAcceso();
+            sesionVerificada = null;
             console.warn("HAIKU · No se pudo comprobar el acceso:", error?.code || error?.name);
             mensajeError(
-                "No pudimos comprobar tu acceso en este momento. Recarga el panel para volver a intentarlo."
+                "No pudimos comprobar tu acceso en este momento. Puedes volver a conectar."
             );
-            mostrarLogin("Acceso por comprobar.");
+            mostrarConexion(true);
             return false;
         }
 
@@ -296,6 +327,11 @@
             Array.isArray(data.permisos)
                 ? data.permisos
                 : [];
+        const anterior = window.haikuSesion;
+        const mismosPermisos = anterior?.auth?.id === session.user.id &&
+            anterior.permisos.length === permisos.length && permisos.every(codigo => anterior.permisos.includes(codigo)) &&
+            nombreRol(anterior.roles) === nombreRol(data.roles);
+        sesionVerificada = { token: session.access_token, usuario: session.user.id, en: Date.now() };
 
         window.haikuSesion = {
             auth: session.user,
@@ -320,7 +356,7 @@
         mensajeError("");
         mensajeEstado("");
 
-        window.dispatchEvent(
+        if (!mismosPermisos) window.dispatchEvent(
             new CustomEvent(
                 "haiku:auth-ready",
                 {
@@ -429,10 +465,10 @@
         }
     );
 
-    (async () => {
+    async function recuperarSesion() {
         bloquearFormulario(true);
         mensajeError("");
-        mensajeEstado("Comprobando sesión…");
+        mostrarConexion();
 
         try {
             const { data, error } =
@@ -453,11 +489,18 @@
                 error
             );
 
-            mostrarLogin(
-                "No fue posible comprobar la sesión."
-            );
+            const vencida = error?.status === 401 ||
+                ["session_not_found", "refresh_token_not_found", "refresh_token_already_used"].includes(error?.code);
+            if (vencida) cerrarSesionLocal("Tu sesión venció. Ingresa para continuar.");
+            else {
+                mensajeError("No fue posible comprobar la sesión.");
+                mostrarConexion(true);
+            }
         } finally {
             bloquearFormulario(false);
         }
-    })();
+    }
+
+    botonReintentar.addEventListener("click", recuperarSesion);
+    void recuperarSesion();
 })();
