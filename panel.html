@@ -37,7 +37,7 @@
                 if (!window.supabase || typeof window.supabase.createClient !== "function") throw new Error("supabase-js no quedó disponible en window.supabase");
                 if (!respuesta.ok) throw new Error(`No fue posible cargar index.html (${respuesta.status})`);
                 // Conservar la caché de recursos entre recargas de una misma publicación.
-                const version = Date.parse(respuesta.headers.get("last-modified")) || Date.now();
+                const version = Date.parse(respuesta.headers?.get("last-modified")) || Date.now();
                 let html = await respuesta.text();
                 html = html.replace(/<title>\s*Haiku\s*<\/title>/i, '<title>Panel interno</title>');
                 html = html.replace(/<link rel="icon" type="image\/svg\+xml" href="([^"]+)" data-haku-favicon>/,
