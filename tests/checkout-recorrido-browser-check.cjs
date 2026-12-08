@@ -24,7 +24,7 @@ const html=`<!doctype html><html lang="es"><head><meta charset="utf-8"><meta nam
    loans['stay-3']={estadia_id:'stay-3',revision:1,items:{batas:{id:'batas',label:'Batas',area:'bano',cantidad:2,devueltos:2,origen:'notas'},cenicero:{id:'cenicero',label:'Cenicero',area:'cocina',cantidad:1,devueltos:1,origen:'manual'},asado:{id:'asado',label:'Asado',area:'terraza',cantidad:1,devueltos:1,origen:'notas'}}};
    const notes=[{estadia_id:'stay-3',textos:['Se prestó un sacacorcho; 2 batas; un set de asado']},{estadia_id:'stay-5',textos:[]}];
    window.haikuSupabase={async rpc(name,p){calls.push({name,p});if(name==='haiku_operacion_dia')return{data:departures};if(name==='haiku_revisiones_checkout_dia_v2')return{data:{fecha:day,puede_editar:true,revisiones:Object.values(rows),prestamos:Object.values(loans),notas_prestamos:notes}};
-    if(name==='haiku_guardar_prestamo_estadia_v1'){const old=loans[p.p_estadia_id]||{estadia_id:p.p_estadia_id,revision:0,items:{}};const next=V.patchWorkflow({prestamos:old.items},p.p_campo,p.p_valor);const row={...old,revision:old.revision+1,items:next.prestamos};loans[p.p_estadia_id]=row;queueMicrotask(()=>callbacks.filter(c=>c.table==='prestamos_estadia').forEach(c=>c.fn({new:row})));return{data:row};}
+    if(name==='haiku_guardar_prestamo_estadia_v1'){if(window.__failLoan===p.p_valor.id){delete window.__failLoan;return{error:{message:'Sin conexión'}};}const old=loans[p.p_estadia_id]||{estadia_id:p.p_estadia_id,revision:0,items:{}};const next=V.patchWorkflow({prestamos:old.items},p.p_campo,p.p_valor);const row={...old,revision:old.revision+1,items:next.prestamos};loans[p.p_estadia_id]=row;queueMicrotask(()=>callbacks.filter(c=>c.table==='prestamos_estadia').forEach(c=>c.fn({new:row})));return{data:row};}
     if(!['haiku_guardar_revision_checkout_v2','haiku_guardar_detalle_checkout_v1','haiku_guardar_recorrido_checkout_v3'].includes(name))throw Error('Consulta inesperada: '+name);
     const k=p.p_cabana_id+':'+p.p_estadia_id;let r={...rows[k]};if(p.p_campo==='hora_out'){r.hora_out=p.p_valor||null;r.hora_out_definida=true;}else if(p.p_campo==='encargado')r.encargado=p.p_valor;
     else if(p.p_campo==='chequeado'){r.chequeados=p.p_valor.checked?[...new Set([...r.chequeados,p.p_valor.id])]:r.chequeados.filter(id=>id!==p.p_valor.id);}else r=V.patchWorkflow(r,p.p_campo,p.p_valor);
@@ -71,6 +71,46 @@ const html=`<!doctype html><html lang="es"><head><meta charset="utf-8"><meta nam
   await detail.locator('[data-co-add]').click();modal=page.locator('dialog.co-dialog');await modal.locator('[data-pick-loan="juegos_mesa"]').click();await modal.locator('input[name=cantidad]').fill('2');await modal.getByRole('button',{name:'Añadir',exact:true}).click();await modal.getByText('Juegos de mesa',{exact:true}).waitFor();await modal.locator('[data-dialog-close]').click();
   await detail.locator('[data-co-return=juegos_mesa]').click();modal=page.locator('dialog.co-dialog');await modal.locator('input[name=devueltos]').fill('1');await modal.getByRole('button',{name:'Listo',exact:true}).click();await modal.waitFor({state:'detached'});
   assert.match(await detail.locator('[data-co-return=juegos_mesa]').textContent(),/1\/2/);
+  const openTowels=async()=>{
+    await detail.locator('[data-co-add]').click();
+    await modal.getByRole('button',{name:'Toallas',exact:true}).click();
+  };
+  await detail.locator('[data-co-add]').click();
+  await modal.getByRole('button',{name:'Toallas turquesas',exact:true}).click();
+  assert.equal(await modal.locator('[name=area]').inputValue(),'bano');
+  await modal.locator('[name=cantidad]').fill('4');
+  await modal.getByRole('button',{name:'Añadir',exact:true}).click();
+  await modal.getByText('Toallas turquesas',{exact:true}).waitFor();
+  await modal.locator('[data-dialog-close]').click();
+
+  await openTowels();
+  assert.deepEqual(await modal.locator('.co-form-row > span').allTextContents(),['Mano','Pie','Cuerpo']);
+  const towelCount=id=>modal.locator('[name=toallas_'+id+']');
+  assert.equal(await towelCount('pie').inputValue(),'0');
+  await modal.getByRole('button',{name:'Sumar toallas de mano',exact:true}).click();
+  await towelCount('cuerpo').fill('3');
+  assert.equal(await modal.locator('[data-total]').textContent(),'Total 4');
+  await page.evaluate(()=>{window.__failLoan='toallas_cuerpo';});
+  await modal.getByRole('button',{name:'Guardar',exact:true}).click();
+  await modal.locator('[data-dialog-error]').filter({hasText:'Quedó pendiente guardar toallas de cuerpo'}).waitFor();
+  assert.equal(await page.evaluate(()=>window.__loans['stay-3'].items.toallas_mano.cantidad),1);
+  await modal.getByRole('button',{name:'Guardar',exact:true}).click();
+  await modal.getByText('Toallas de cuerpo',{exact:true}).waitFor();
+  const towelWrites=await page.evaluate(()=>window.__calls.filter(c=>c.name==='haiku_guardar_prestamo_estadia_v1'&&c.p.p_valor.id.startsWith('toallas_')).map(c=>c.p.p_valor.id));
+  assert.deepEqual(towelWrites,['toallas_turquesas','toallas_mano','toallas_cuerpo','toallas_cuerpo']);
+  await modal.locator('[data-dialog-close]').click();
+  await detail.locator('[data-co-return=toallas_cuerpo]').click();
+  await modal.getByRole('button',{name:'Todo devuelto',exact:true}).click();
+  await modal.getByRole('button',{name:'Listo',exact:true}).click();
+  await modal.waitFor({state:'detached'});
+  assert.match(await detail.locator('[data-co-return=toallas_cuerpo]').textContent(),/3\/3/);
+  assert.match(await detail.locator('[data-co-return=toallas_turquesas]').textContent(),/0\/4/);
+  assert.match(await detail.locator('[data-co-message]').textContent(),/Toallas turquesas x4/);
+  await openTowels();
+  assert.deepEqual(await Promise.all(['mano','pie','cuerpo'].map(id=>towelCount(id).inputValue())),['1','0','3']);
+  assert.equal(await towelCount('cuerpo').getAttribute('min'),'3');
+  await modal.locator('[data-towels-back]').click();
+  await modal.locator('[data-dialog-close]').click();
   await detail.locator('details.co-panel').filter({has:page.locator('[data-co-observations]')}).locator('summary').click();await detail.locator('[data-co-observation=mantencion]').click();modal=page.locator('dialog.co-dialog');await modal.locator('textarea').fill('Revisar la llave de ducha.');await modal.locator('[data-photo-options]').click();assert.equal(await modal.getByRole('button',{name:'Tomar foto',exact:true}).isVisible(),true);const png=await page.evaluate(()=>{const canvas=document.createElement('canvas');canvas.width=10;canvas.height=10;return canvas.toDataURL('image/png').split(',')[1];});await modal.locator('input[name=foto]').setInputFiles({name:'ducha.png',mimeType:'image/png',buffer:Buffer.from(png,'base64')});await modal.getByRole('button',{name:'Guardar',exact:true}).click();await modal.waitFor({state:'detached'});
   assert.match(await detail.locator('[data-co-observations]').textContent(),/Mantención/);assert.doesNotMatch(await detail.locator('[data-co-message]').textContent(),/ducha/);
   const maintenanceDownload=page.waitForEvent('download');await detail.locator('[data-co-download-photo]').click();assert.match((await maintenanceDownload).suggestedFilename(),/^Haku-obs_/);

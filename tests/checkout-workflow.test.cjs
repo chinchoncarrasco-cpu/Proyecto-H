@@ -8,6 +8,13 @@ test('detecta préstamos concretos, conserva cantidades dudosas y no suma notas 
  assert.equal(V.detectLoans([]).length,0,'No hay una lista fija de artículos prestados');
  assert.equal(V.detectLoans(['2 batas','3 batas'])[0].cantidad,null);
 });
+test('las toallas se prestan por tipo y reconocen préstamos manuales anteriores',()=>{
+ const previous={id:'otro_toallas_turquezas',label:'Toallas turquezas',cantidad:4,devueltos:2};
+ assert.equal(V.catalogLoan('Toalla turqueza').id,'toallas_turquesas');
+ assert.equal(V.existingLoan([previous],V.turquoiseTowels),previous);
+ assert.equal(V.catalogLoan('Toalla para pies').id,'toallas_pie');
+ assert.deepEqual(V.detectLoans(['Revisar 3 toallas de cuerpo. Recuperadas: 4 toallas turquezas']),[]);
+});
 test('los ajustes manuales y descartes prevalecen aunque se relean las notas',()=>{
  const manual={cenicero:{id:'cenicero',label:'Cenicero',area:'cocina',cantidad:1,devueltos:1,origen:'manual'},batas:{id:'batas',label:'Batas',area:'bano',cantidad:3,devueltos:2,origen:'notas'},sacacorchos:{descartado:true}};
  const loans=V.loansFor(['2 batas y un sacacorcho'],manual);
