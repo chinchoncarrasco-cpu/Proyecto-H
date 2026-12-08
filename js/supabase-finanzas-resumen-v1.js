@@ -35,10 +35,17 @@
     function detalle(cargos=[],pagos=[]){
         const resumen=calcular(cargos,pagos),activos=cargos.filter(c=>c.estado==='activo');
         const aplicado=sumar(activos,'aplicado_neto');
-        const devoluciones=sumar(pagos.filter(p=>p.tipo_movimiento==='devolucion'&&p.estado==='confirmado'),'monto');
-        const neto=resumen.abono-devoluciones;
-        return {...resumen,saldoCargos:resumen.saldo,saldoNeto:Math.max(resumen.total-neto,0),
-            saldoFavor:Math.max(neto-resumen.total,0),sinAplicar:Math.max(neto-aplicado,0),aplicado};
+        const confirmadas = pagos.filter(p => p.tipo_movimiento === "devolucion" && p.estado === "confirmado");
+        const neto = resumen.abono - sumar(confirmadas, "monto");
+        const reservados = pagos.filter(p => p.tipo_movimiento === "pago" && p.estado === "confirmado" &&
+            p.datos_origen?.destino_pago_pendiente === true).reduce((total, pago) => {
+            const devueltos = confirmadas.filter(d => d.pago_origen_id === pago.id);
+            const devolucionLibre = devueltos.reduce((acum, d) =>
+                acum + Number(d.monto) - sumar(d.pago_aplicaciones, "monto_aplicado"), 0);
+            return total + Math.max(Number(pago.monto) - sumar(pago.pago_aplicaciones, "monto_aplicado") - devolucionLibre, 0);
+        }, 0);
+        return {...resumen,saldoCargos:resumen.saldo,saldoNeto:Math.max(resumen.total-neto+reservados,0),
+            saldoFavor:Math.max(neto-reservados-resumen.total,0),sinAplicar:Math.max(neto-aplicado,0),aplicado};
     }
     window.HAIKU_FINANZAS_RESUMEN_V1 = Object.freeze({ calcular,detalle });
 })();

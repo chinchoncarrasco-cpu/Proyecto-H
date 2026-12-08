@@ -132,7 +132,7 @@
                 .order("creado_en", { ascending: true }),
             cliente
                 .from("pagos")
-                .select("id,monto,tipo_movimiento,etapa_operativa,medio_pago,estado,fecha_pago")
+                .select("id,monto,tipo_movimiento,etapa_operativa,medio_pago,estado,fecha_pago,pago_origen_id,datos_origen,pago_aplicaciones(monto_aplicado)")
                 .eq("reserva_id", reservaId)
                 .order("fecha_pago", { ascending: true }),
             leerBoves(reservaId,core.reserva).then(data=>({data})).catch(error=>({error}))
@@ -499,6 +499,10 @@
         pintarBoves(ficha.boves, ficha.errorBoves);
         pintarServicios(ficha);
         pintarPagos(ficha);
+        window.HAIKU_PAGO_SERVICIO_SIN_FECHA?.montar(
+            document.getElementById("ficha-pago-servicios")?.closest(".ficha-bloque"),
+            reserva, estadia, window.haikuRefrescarFichaSupabaseV2
+        );
         pintarSolicitudes(ficha);
         pintarNotas(ficha);
         window.HAIKU_CHECKOUT_UI_V2?.mountStayLoans(document.getElementById("ficha-reserva-notas")?.closest(".ficha-bloque"),

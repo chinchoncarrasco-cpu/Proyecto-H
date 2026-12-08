@@ -534,6 +534,9 @@
         const fin = new Date(`${String(estadia.fecha_salida).slice(0, 10)}T12:00:00`);
         const noches = Math.max(0, Math.round((fin - inicio) / 86400000));
         pintarFinanzas(ficha);
+        window.HAIKU_PAGO_SERVICIO_SIN_FECHA?.montar(
+            estado.drawer.querySelector(".rd-finance"), reserva, estadia, refrescarFinanzas
+        );
 
         colocar("#sites-resumen-reserva-titulo", nombre);
         colocar("[data-reserva-kicker]", `CABAÑA ${identidad.numeroCabana}`);
