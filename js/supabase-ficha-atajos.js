@@ -148,7 +148,7 @@
             .in("reserva_id", ids)
             .eq("estado", "activo"), cliente
             .from("pagos")
-            .select("id,reserva_id,monto,tipo_movimiento,estado,medio_pago,fecha_pago,folio,codigo_autorizacion,bove,referencia_externa,pago_grupo_id")
+            .select("id,reserva_id,monto,tipo_movimiento,estado,medio_pago,fecha_pago,folio,codigo_autorizacion,bove,referencia_externa,pago_grupo_id,pago_origen_id,datos_origen,pago_aplicaciones(monto_aplicado)")
             .in("reserva_id", ids)
             .in("tipo_movimiento", ["pago", "devolucion"])
             .eq("estado", "confirmado")
