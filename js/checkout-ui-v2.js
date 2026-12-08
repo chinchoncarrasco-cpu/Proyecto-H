@@ -7,13 +7,14 @@
   const chevron='<svg width="11" height="7" viewBox="0 0 12 8" fill="none" aria-hidden="true"><path d="M1 1l5 5 5-5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>';
   const photoSources=()=>'<div class="co-photo-sources" data-photo-sources hidden><button type="button" class="co-button" data-take-photo>Tomar foto</button><button type="button" class="co-button" data-attach-photo>Adjuntar foto</button></div><input type="file" name="foto" accept="image/*" hidden><div data-camera-preview hidden><video autoplay playsinline muted class="co-photo"></video><button type="button" class="co-button" data-capture-photo>Capturar</button><button type="button" class="co-link" data-camera-stop>Cancelar cámara</button></div><p class="co-small" data-photo-name></p>';
   const stamp=()=> 'obs_'+crypto.randomUUID().replace(/-/g,'');
-  const counter=(name,value,min=0,max=99)=>`<div class="co-counter"><button type="button" data-step="-1" data-counter="${esc(name)}" aria-label="Restar ${esc(name)}">−</button><input aria-label="Cantidad de ${esc(name)}" name="${esc(name)}" type="number" inputmode="numeric" min="${min}" max="${max}" step="1" value="${value}"><button type="button" data-step="1" data-counter="${esc(name)}" aria-label="Sumar ${esc(name)}">+</button></div>`;
+  const counter=(name,value,min=0,max=99,label=name)=>`<div class="co-counter"><button type="button" data-step="-1" data-counter="${esc(name)}" aria-label="Restar ${esc(label)}">−</button><input aria-label="Cantidad de ${esc(label)}" name="${esc(name)}" type="number" inputmode="numeric" min="${min}" max="${max}" step="1" value="${value}"><button type="button" data-step="1" data-counter="${esc(name)}" aria-label="Sumar ${esc(label)}">+</button></div>`;
   const chip=(label,attrs='',selected=false)=>`<button type="button" class="co-chip${selected?' is-selected':''}" aria-pressed="${selected}" ${attrs}>${esc(label)}</button>`;
   const areas=()=>V.sectors.map(s=>`<option value="${s.id}">${esc(s.title)}</option>`).join('');
   function number(input,min=0,max=99){const n=Number(input?.value);if(!input?.value?.trim()||!Number.isInteger(n)||n<min||n>max)throw new Error(`Escribe una cantidad entre ${min} y ${max}.`);return n;}
   function dialog(ctx,kind,initial={}) {
     const el=document.createElement('dialog');el.className='co-dialog';el.setAttribute('aria-label','Revisión de salida');
     let busy=false,formKind=kind,chosen=initial.loan||null,observation=initial.observation||null,photo=null,stream=null,cameraRequest=0;
+    let openTowelLoans;
     const originalUser=ctx.user();
     function assertCurrent(){if(!originalUser||ctx.user()!==originalUser||!ctx.current())throw new Error('La fecha, la estadía o la sesión cambió. Abre nuevamente la ficha.');}
     function stopCamera(){cameraRequest++;stream?.getTracks().forEach(t=>t.stop());stream=null;const preview=el.querySelector('[data-camera-preview]');if(preview)preview.hidden=true;}
@@ -21,6 +22,15 @@
     function fail(e){const node=el.querySelector('[data-dialog-error]');if(node)node.textContent=e.message||String(e);}
     function form(){return el.querySelector('form');}
     function input(name){return form().querySelector('[name="'+name+'"]');}
+    function loanChips(query='') {
+      const regular=V.catalog.filter(l=>!l.matches);
+      const visible=regular.filter(l=>!query||V.normalize(l.label).includes(query)).slice(0,6);
+      const turquoise=V.turquoiseTowels;
+      if(!query||V.normalize(turquoise.label).includes(query)||turquoise.matches.test(query))visible.push(turquoise);
+      return visible.map(l=>chip(l.label,`data-pick-loan="${l.id}"`)).join('')
+        +(!query||V.towelLoans.some(l=>V.normalize(l.label).includes(query))?chip('Toallas','data-towel-loans'):'');
+    }
+
     async function submit(action,done=close){if(busy)return;busy=true;for(const b of el.querySelectorAll('button'))b.disabled=true;try{assertCurrent();await action();assertCurrent();busy=false;done();}catch(e){fail(e);}finally{busy=false;for(const b of el.querySelectorAll('button'))b.disabled=b.hasAttribute('data-locked');}}
     function render(next=formKind,options={}) {
       formKind=next;if(options.loan!==undefined)chosen=options.loan;
@@ -41,8 +51,16 @@
       }else if(next==='loan'){
         title=chosen?'Editar préstamo':'+ Préstamo';
         html=`<p class="co-small">CAB ${esc(ctx.cabin)} · esta reserva</p><label class="co-form-label">Artículo<input name="label" maxlength="80" required placeholder="Buscar o escribir artículo" value="${esc(chosen?.label||'')}"></label><input name="item_id" type="hidden" value="${esc(chosen?.id||'')}">`
-          +(!chosen?`<div class="co-chips" data-catalog>${V.catalog.slice(0,6).map(l=>chip(l.label,`data-pick-loan="${l.id}"`)).join('')}</div>`:'')
+          +(!chosen?`<div class="co-chips" data-catalog>${loanChips()}</div>`:'')
           +`<p class="co-small" data-existing></p><div class="co-form-row"><label>Cantidad</label>${counter('cantidad',chosen?.cantidad||1,1)}</div><label class="co-form-label">Área<select name="area">${areas()}</select></label><p class="co-small">${chosen?.origen==='notas'?'El ajuste conserva las notas originales.':'Queda guardado como préstamo manual.'}</p><div class="co-actions"><button type="button" class="co-button" ${chosen?'data-remove-loan':'data-loans-back'}>${chosen?'Quitar':'Cancelar'}</button><button class="co-button co-primary" type="submit">${chosen?'Guardar':'Añadir'}</button></div>`;
+      }else if(next==='towels'){
+        title='Toallas';
+        const loans=ctx.loans();
+        openTowelLoans=new Map(V.towelLoans.map(item=>[item.id,V.existingLoan(loans,item)]));
+        html=V.towelLoans.map(item=>{
+          const old=openTowelLoans.get(item.id);
+          return `<div class="co-form-row"><span>${esc(item.countLabel)}</span>${counter(item.id,old?.cantidad||0,old?Math.max(1,old.devueltos):0,99,item.label.toLowerCase())}</div>`;
+        }).join('')+'<p class="co-small" data-total role="status"></p><div class="co-actions"><button type="button" class="co-button" data-towels-back>Volver</button><button class="co-button co-primary" type="submit">Guardar</button></div>';
       }else if(next==='return'){
         title=chosen.label+' · devolución';html=`<div class="co-form-row"><label>Devueltos de ${chosen.cantidad}</label>${counter('devueltos',chosen.devueltos,0,chosen.cantidad)}</div><div class="co-actions"><button type="button" class="co-button" data-return-all>Todo devuelto</button><button class="co-button co-primary" type="submit">Listo</button></div>`;
       }else if(next==='observation'){
@@ -59,13 +77,41 @@
       if(next==='loan')input('area').value=chosen?.area||'cocina';
       if(next==='observation'){input('tipo').value=observation.tipo;input('area').value=observation.area||'';}
       if(next==='detailPhoto')el.querySelector('[data-photo-sources]').hidden=false;
-      if(next==='quantity')updateTotal();
+      if(next==='quantity'||next==='towels')updateTotal();
       if(next==='inventory'){input('encontrados').id='co-found';updateCount();}
       if(ctx.editable?.()===false)for(const b of el.querySelectorAll('[data-add-loan],[data-edit-loan]')){b.disabled=true;b.setAttribute('data-locked','');}
     }
-    function updateTotal(){const t=el.querySelector('[data-total]');if(t)t.textContent='Total '+V.amenities.reduce((sum,id)=>sum+(Number(input(id)?.value)||0),0);}
+    function updateTotal(){
+      const t=el.querySelector('[data-total]');
+      if(!t)return;
+      const ids=formKind==='towels'?V.towelLoans.map(item=>item.id):V.amenities;
+      t.textContent='Total '+ids.reduce((sum,id)=>sum+(Number(input(id)?.value)||0),0);
+    }
     function updateCount(){if(formKind!=='inventory')return;const raw=input('encontrados').value.trim(),n=Number(raw),valid=Boolean(raw)&&V.units(n),expected=V.inventoryExpected(ctx.cabin,initial.id),missing=Math.max(0,expected-n);el.querySelector('[data-count-result]').textContent=!raw?'Selecciona cuántos encontraste.':!valid?'Escribe una cantidad entre 0 y 99.':missing?(missing===1?'Falta 1 · ':'Faltan '+missing+' · ')+'Se añade a la nota automáticamente.':n>expected?'Hay '+(n-expected)+' de más.':'Completo · Sin faltantes.';const save=el.querySelector('[type=submit]');save.disabled=!valid;save.toggleAttribute('data-locked',!valid);for(const b of el.querySelectorAll('[data-found]')){const selected=valid&&Number(b.dataset.found)===n;b.classList.toggle('is-selected',selected);b.setAttribute('aria-pressed',String(selected));}}
-    function chooseLoan(item){input('item_id').value=item?.id||'';if(item){input('label').value=item.label;const old=ctx.loans().find(l=>l.id===item.id);input('cantidad').value=String(old?.cantidad||1);input('area').value=old?.area||item.area;el.querySelector('[data-existing]').textContent=old?'Ya existe: se actualizará su cantidad.':'';}}
+    function chooseLoan(item){
+      const old=V.existingLoan(ctx.loans(),item);
+      input('item_id').value=old?.id||item.id;
+      input('label').value=item.label;
+      input('cantidad').value=String(old?.cantidad||1);
+      input('area').value=old?.area||item.area;
+      el.querySelector('[data-existing]').textContent=old?'Ya existe: se actualizará su cantidad.':'';
+    }
+    async function saveTowelLoans(changes){
+      for(const {item,cantidad} of changes){
+        assertCurrent();
+        const before=openTowelLoans.get(item.id), latest=V.existingLoan(ctx.loans(),item);
+        if(latest?.id!==before?.id||latest?.cantidad!==before?.cantidad||cantidad<(latest?.devueltos||0)){
+          throw new Error(item.label+' cambió. Vuelve a abrir Toallas para ver el conteo actualizado.');
+        }
+        try{
+          await ctx.save('prestamo',{id:latest?.id||item.id,label:item.label,area:item.area,cantidad,origen:latest?.origen||'manual'});
+        }catch(error){
+          throw new Error('Quedó pendiente guardar '+item.label.toLowerCase()+'. '+(error.message||String(error)));
+        }
+        openTowelLoans.set(item.id,V.existingLoan(ctx.loans(),item));
+      }
+    }
+
     async function saveObservation(remove=false){let uploaded=null;try{
       if(remove){await ctx.save('observacion',{id:observation.id,borrar:true});if(observation.foto_path)void removePhoto(observation.foto_path,ctx.user()).catch(()=>undefined);return;}
       if(photo)uploaded=await uploadPhoto(ctx,observation.id,photo,assertCurrent);
@@ -94,6 +140,10 @@
         else if(formKind==='loan'){
           const label=input('label').value.trim(),id=input('item_id').value||'otro_'+V.normalize(label).replace(/[^a-z0-9]+/g,'_').slice(0,56),existing=chosen||ctx.loans().find(l=>l.id===id);
           const value={id,label,cantidad:number(input('cantidad'),1),area:input('area').value,origen:existing?.origen||'manual'};V.validateMutation('prestamo',value);void submit(()=>ctx.save('prestamo',value),()=>render('loans'));
+        }else if(formKind==='towels'){
+          const changes=V.towelLoans.map(item=>({item,cantidad:number(input(item.id),Number(input(item.id).min))}))
+            .filter(({item,cantidad})=>cantidad>0&&cantidad!==openTowelLoans.get(item.id)?.cantidad);
+          void submit(()=>saveTowelLoans(changes),()=>render('loans'));
         }else if(formKind==='return'){const value={id:chosen.id,label:chosen.label,area:chosen.area,origen:chosen.origen,total:chosen.cantidad,cantidad:number(input('devueltos'),0,chosen.cantidad)};void submit(()=>ctx.save('devolucion',value));}
         else if(formKind==='observation')void submit(()=>saveObservation());
         else if(formKind==='detailPhoto')void submit(()=>saveAreaPhoto());
@@ -121,12 +171,27 @@
       else if(b.hasAttribute('data-add-loan')){chosen=null;render('loan');}
       else if(b.dataset.editLoan)render('loan',{loan:ctx.loans().find(l=>l.id===b.dataset.editLoan)});
       else if(b.hasAttribute('data-loans-back'))render('loans');
+      else if(b.hasAttribute('data-towel-loans'))render('towels');
+      else if(b.hasAttribute('data-towels-back'))render('loan');
       else if(b.hasAttribute('data-remove-loan'))void submit(()=>ctx.save('prestamo',{id:chosen.id,descartado:true}),()=>render('loans'));
       else if(b.dataset.pickLoan)chooseLoan(V.catalog.find(i=>i.id===b.dataset.pickLoan));
       else if(b.hasAttribute('data-return-all'))input('devueltos').value=String(chosen.cantidad);
       else if(b.hasAttribute('data-remove-observation'))void submit(()=>saveObservation(true));
     });
-    el.addEventListener('input',e=>{if(formKind==='quantity')updateTotal();if(formKind==='inventory')updateCount();if(formKind==='loan'&&e.target.name==='label'&&!chosen){const value=V.normalize(e.target.value),known=V.catalog.find(l=>V.normalize(l.label)===value);input('item_id').value=known?.id||'';const list=el.querySelector('[data-catalog]');list.innerHTML=V.catalog.filter(l=>!value||V.normalize(l.label).includes(value)).slice(0,6).map(l=>chip(l.label,`data-pick-loan="${l.id}"`)).join('');}});
+    el.addEventListener('input',e=>{
+      if(formKind==='quantity'||formKind==='towels')updateTotal();
+      if(formKind==='inventory')updateCount();
+      if(formKind!=='loan'||e.target.name!=='label'||chosen)return;
+      const value=V.normalize(e.target.value),known=V.catalogLoan(value);
+      const old=known?.matches?V.existingLoan(ctx.loans(),known):undefined;
+      input('item_id').value=old?.id||known?.id||'';
+      if(known?.matches){
+        input('area').value=old?.area||known.area;
+        if(old?.cantidad)input('cantidad').value=String(old.cantidad);
+      }
+      el.querySelector('[data-existing]').textContent=old?'Ya existe: se actualizará su cantidad.':'';
+      el.querySelector('[data-catalog]').innerHTML=loanChips(value);
+    });
     el.addEventListener('change',e=>{if(e.target.name==='foto'){stopCamera();photo=e.target.files?.[0]||null;el.querySelector('[data-photo-name]').textContent=photo?.name||'';}});
     el.addEventListener('cancel',e=>{e.preventDefault();close();});
     el.addEventListener('click',e=>{if(e.target===el)close();});

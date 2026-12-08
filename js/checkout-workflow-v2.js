@@ -78,6 +78,12 @@
     for (const sector of sectors) { if (sectorProgress(row, sector.id).complete) checked.add(sector.id); else checked.delete(sector.id); }
     return { ...row, chequeados: [...checked] };
   }
+  const turquoiseTowels = { id: 'toallas_turquesas', label: 'Toallas turquesas', area: 'bano', matches: /^toallas? turque[sz]as?$/ };
+  const towelLoans = [
+    { id: 'toallas_mano', label: 'Toallas de mano', countLabel: 'Mano', area: 'bano', matches: /^toallas? (?:de |para )?manos?$/ },
+    { id: 'toallas_pie', label: 'Toallas de pie', countLabel: 'Pie', area: 'bano', matches: /^toallas? (?:de |para )?pies?$/ },
+    { id: 'toallas_cuerpo', label: 'Toallas de cuerpo', countLabel: 'Cuerpo', area: 'bano', matches: /^toallas? (?:de |para )?cuerpo$/ },
+  ];
   const catalog = [
     ['sacacorchos', 'Sacacorcho', 'cocina', 'sacacorchos?'],
     ['cenicero', 'Cenicero', 'cocina', 'ceniceros?'],
@@ -88,9 +94,15 @@
     ['vasos', 'Vasos', 'cocina', 'vasos?'],
     ['paraguas', 'Paraguas', 'living', 'paraguas'],
     ['trapero', 'Trapero', 'living', 'traperos?'],
-  ].map(([id, label, area, pattern]) => ({ id, label, area, pattern }));
+  ].map(([id, label, area, pattern]) => ({ id, label, area, pattern })).concat(turquoiseTowels, towelLoans);
   const observationTypes = [{ id: 'dano', label: 'Daño' }, { id: 'faltante', label: 'Faltante' }, { id: 'olvido', label: 'Olvido' }, { id: 'mantencion', label: 'Mantención' }];
   const normalize = value => String(value || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/\s+/g, ' ').trim();
+  function catalogLoan(text) {
+    const label = normalize(text);
+    return catalog.find(item => normalize(item.label) === label || item.matches?.test(label));
+  }
+  const existingLoan = (loans, item) => loans.find(loan => loan.id === item.id)
+    || (item.matches ? loans.find(loan => item.matches.test(normalize(loan.label))) : undefined);
   const own = (o, k) => Object.prototype.hasOwnProperty.call(o || {}, k);
   const safeId = id => typeof id === 'string' && /^[a-z][a-z0-9_]{0,63}$/.test(id) && !['constructor', 'prototype', '__proto__'].includes(id);
   const units = (value, min = 0) => Number.isInteger(value) && value >= min && value <= 99;
@@ -101,6 +113,7 @@
       for (const raw of normalize(typeof note === 'string' ? note : note.text || note.texto).split(/[;,\n.]+/)) {
         if (/\b(?:no\s+(?:(?:se\s+)?(?:presto|prestaron|entrego|entregaron|dejar|entregar)|hay|llevar)|sin\s+(?:batas?|prestamos?))\b/.test(raw)) continue;
         for (const item of catalog) {
+          if (!item.pattern) continue;
           // Glassware only becomes a loan when an actual lending action is stated.
           if (item.id === 'vasos' && !/\b(?:prest|entreg|dejar|adicional|extra)/.test(raw)) continue;
           const match = new RegExp('\\b(?:' + item.pattern + ')\\b').exec(raw);
@@ -221,5 +234,5 @@
     if (field === 'devolucion') next[value.id] = { label: value.label, area: value.area, cantidad: existing?.cantidad || value.total, origen: existing?.origen || value.origen, ...existing, devueltos: value.cantidad };
     return { ...row, prestamos: next };
   }
-  return { reviewVersion, sectors, points, requiredInventory, tableware, inventory, inventoryExpected, inventoryMissing, inventoryNote, sectorProgress, usageItems, supplies, amenities, catalog, observationTypes, normalize, safeId, units, detectLoans, loansFor, loanSummary, replenishmentLabel, selectedSupply, housekeepingMessage, maintenanceMessage, reviewStatus, validateMutation, patchWorkflow };
+  return { reviewVersion, sectors, points, requiredInventory, tableware, inventory, inventoryExpected, inventoryMissing, inventoryNote, sectorProgress, usageItems, supplies, amenities, catalog, turquoiseTowels, towelLoans, catalogLoan, existingLoan, observationTypes, normalize, safeId, units, detectLoans, loansFor, loanSummary, replenishmentLabel, selectedSupply, housekeepingMessage, maintenanceMessage, reviewStatus, validateMutation, patchWorkflow };
 });
