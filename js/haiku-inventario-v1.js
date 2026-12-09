@@ -280,8 +280,19 @@
             campos = `<div><p>Tipo de movimiento</p><div class="inv-dos-campos">
                 ${boton("tipo-entrada","Entrada",'aria-pressed="true"')}${boton("tipo-salida","Salida",'aria-pressed="false"')}</div></div>
                 <input type="hidden" name="tipo" value="entrada">
-                <label>Artículo<select class="inv-control" name="codigo" required>
-                ${articulos().map(x=>opcion(x.codigo,x.codigo+" · "+x.descripcion,a?.codigo||modelo.seleccion)).join("")}</select></label>
+                <div class="inv-selector-articulo">
+                    <label for="inv-buscar-articulo">Artículo</label>
+                    <div class="inv-campo-buscar">${icono("buscar")}
+                        <input id="inv-buscar-articulo" class="inv-control" type="search" role="combobox"
+                            aria-autocomplete="list" aria-expanded="false" aria-controls="inv-resultados-articulo"
+                            placeholder="Buscar por nombre o código" autocomplete="off" spellcheck="false" required>
+                    </div>
+                    <input type="hidden" name="codigo">
+                    <div class="inv-resultados-articulo" hidden>
+                        <ul id="inv-resultados-articulo" role="listbox" aria-label="Artículos"></ul>
+                        <p role="status" class="inv-subtexto"></p>
+                    </div>
+                </div>
                 <div class="inv-dos-campos"><label>Cantidad<input class="inv-control" name="cantidad" type="number" min="1" step="1" max="2147483647" required></label>
                 <label>Fecha<input class="inv-control" name="fecha" type="date" value="${fechaHoy()}" min="1900-01-01" max="9999-12-31" required></label></div>
                 <div class="inv-ficha-saldo"><div><span class="inv-subtexto">Stock actual</span><strong data-stock-actual></strong></div>
@@ -304,17 +315,127 @@
         dialogo.innerHTML = `<form><div class="inv-cabecera"><h2 id="inv-dialogo-titulo">${titulo}</h2>${boton("cerrar","Cerrar","data-plano")}</div>
             <fieldset>${campos}</fieldset><p role="alert" hidden></p>${acciones}</form>`;
         dialogo.showModal();
-        if (tipo === "movimiento") previsualizarStock();
+        if (tipo === "movimiento") prepararBuscadorMovimiento(a || seleccionado() || articulos()[0]);
+    }
+
+    function prepararBuscadorMovimiento(inicial) {
+        const form = dialogo.querySelector("form");
+        const selector = form.querySelector(".inv-selector-articulo");
+        const input = selector.querySelector("#inv-buscar-articulo");
+        const lista = selector.querySelector('[role="listbox"]');
+        const resultados = lista.parentElement;
+        const estado = resultados.querySelector('[role="status"]');
+        let coincidencias = [], indice = -1;
+
+        function asignarArticulo(articulo) {
+            form.elements.codigo.value = articulo?.codigo || "";
+            input.setCustomValidity(articulo ? "" : "Selecciona un artículo de la lista.");
+            if (articulo) input.value = articulo.codigo+" · "+articulo.descripcion;
+            previsualizarStock();
+        }
+
+        function cerrarResultados() {
+            resultados.hidden = true;
+            input.setAttribute("aria-expanded","false");
+            input.removeAttribute("aria-activedescendant");
+        }
+
+        function resaltar(posicion, desplazar = false) {
+            lista.children[indice]?.setAttribute("aria-selected","false");
+            indice = posicion;
+            const opcionActiva = lista.children[indice];
+            if (!opcionActiva) {
+                input.removeAttribute("aria-activedescendant");
+                return;
+            }
+            opcionActiva.setAttribute("aria-selected","true");
+            input.setAttribute("aria-activedescendant",opcionActiva.id);
+            if (desplazar) opcionActiva.scrollIntoView({block:"nearest"});
+        }
+
+        function mostrarResultados(texto) {
+            const consulta = busqueda(texto);
+            const palabras = consulta.split(/\s+/).filter(Boolean);
+            coincidencias = articulos().filter(articulo => {
+                const textoArticulo = busqueda(articulo.codigo+" "+articulo.descripcion);
+                return palabras.every(palabra => textoArticulo.includes(palabra));
+            });
+            const exacto = coincidencias.findIndex(articulo => busqueda(articulo.codigo) === consulta);
+            if (exacto > 0) coincidencias.unshift(...coincidencias.splice(exacto,1));
+            lista.innerHTML = coincidencias.map((articulo,posicion)=>`<li id="inv-articulo-opcion-${posicion}"
+                role="option" aria-selected="false" data-indice="${posicion}"><span>${codificar(articulo.descripcion)}</span>
+                <small>${codificar(articulo.codigo)}</small></li>`).join("");
+            estado.textContent = coincidencias.length ? "" : "No se encontraron artículos.";
+            estado.hidden = Boolean(coincidencias.length);
+            resultados.hidden = false;
+            resultados.scrollTop = 0;
+            input.setAttribute("aria-expanded","true");
+            indice = -1;
+            resaltar(coincidencias.length ? 0 : -1);
+        }
+
+        function elegir(articulo) {
+            if (!articulo) return;
+            asignarArticulo(articulo);
+            cerrarResultados();
+            form.elements.cantidad.focus();
+        }
+
+        input.addEventListener("input",()=>{
+            asignarArticulo(null);
+            mostrarResultados(input.value);
+        });
+        input.addEventListener("focus",()=>{
+            if (form.elements.codigo.value) input.select();
+            else if (input.value) mostrarResultados(input.value);
+        });
+        input.addEventListener("keydown",e=>{
+            if (e.isComposing) return;
+            if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+                e.preventDefault();
+                if (resultados.hidden) mostrarResultados(form.elements.codigo.value ? "" : input.value);
+                else if (coincidencias.length) {
+                    const paso = e.key === "ArrowDown" ? 1 : -1;
+                    resaltar(Math.max(0,Math.min(coincidencias.length-1,indice+paso)),true);
+                }
+            } else if (e.key === "Enter") {
+                e.preventDefault();
+                if (!resultados.hidden && coincidencias[indice]) elegir(coincidencias[indice]);
+                else if (form.elements.codigo.value) form.elements.cantidad.focus();
+            } else if (e.key === "Escape" && !resultados.hidden) {
+                e.preventDefault();
+                cerrarResultados();
+            }
+        });
+        lista.addEventListener("mousedown",e=>e.preventDefault());
+        lista.addEventListener("click",e=>{
+            const opcion = e.target.closest("[data-indice]");
+            if (opcion) elegir(coincidencias[Number(opcion.dataset.indice)]);
+        });
+        form.addEventListener("pointerdown",e=>{
+            if (!selector.contains(e.target)) cerrarResultados();
+        });
+        input.addEventListener("blur",e=>{
+            if (e.relatedTarget && !selector.contains(e.relatedTarget)) cerrarResultados();
+        });
+
+        asignarArticulo(inicial);
+        input.focus();
     }
 
     function previsualizarStock() {
         const form = dialogo.querySelector("form");
         const a = articulos().find(i=>i.codigo===form.elements.codigo.value);
-        if (!a) return;
+        form.querySelector("[data-stock-actual]").textContent = a ? numero.format(a.stock) : "—";
+        const resultante = form.querySelector("[data-stock-resultante]");
+        if (!a) {
+            resultante.textContent = "—";
+            form.elements.cantidad.setCustomValidity("");
+            return;
+        }
         const cantidad = Number(form.elements.cantidad.value || 0);
         const salida = form.elements.tipo.value === "salida";
-        form.querySelector("[data-stock-actual]").textContent = numero.format(a.stock);
-        form.querySelector("[data-stock-resultante]").textContent = numero.format(a.stock+(salida?-cantidad:cantidad));
+        resultante.textContent = numero.format(a.stock+(salida?-cantidad:cantidad));
         form.elements.cantidad.setCustomValidity(salida&&cantidad>a.stock ? "La cantidad supera el stock disponible." : "");
     }
     function bloqueo(estado) {
@@ -424,9 +545,8 @@
         }
     });
     dialogo.addEventListener("cancel", e=>{ if (guardando) e.preventDefault(); });
-    dialogo.addEventListener("input", ()=>{ if (tipoDialogo==="movimiento") previsualizarStock(); });
-    dialogo.addEventListener("change", e=>{
-        if (tipoDialogo==="movimiento" && e.target.name==="codigo") previsualizarStock();
+    dialogo.addEventListener("input",e=>{
+        if (tipoDialogo==="movimiento" && e.target.name==="cantidad") previsualizarStock();
     });
     cuerpo.addEventListener("click", e => {
         const b = e.target.closest("[data-accion]") || e.target.closest("tr[data-codigo]");

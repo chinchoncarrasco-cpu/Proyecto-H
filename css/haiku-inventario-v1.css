@@ -142,6 +142,41 @@
 .inv-dialogo fieldset { display: grid; gap: 12px; min-width: 0; border: 0; padding: 0; margin: 0; }
 .inv-dialogo label { display: grid; gap: 5px; min-width: 0; color: var(--cereza-texto); font-weight: 600; }
 .inv-dialogo .inv-control { width: 100%; min-height: 44px !important; font-weight: 500 !important; }
+.inv-selector-articulo { position: relative; display: grid; gap: 5px; min-width: 0; }
+.inv-selector-articulo .inv-campo-buscar:focus-within { outline: 2px solid var(--cereza-acento); outline-offset: 1px; }
+#seccion-inventario .inv-selector-articulo .inv-control:focus-visible { outline: none; }
+.inv-resultados-articulo {
+    position: absolute;
+    z-index: 1;
+    inset: calc(100% + 4px) 0 auto;
+    max-height: min(208px,34dvh);
+    overflow: auto;
+    overscroll-behavior: contain;
+    color: var(--cereza-texto);
+    background: var(--cereza-superficie);
+    border: 1px solid var(--cereza-linea-fuerte);
+    border-radius: 8px;
+    box-shadow: 0 6px 16px #0003;
+}
+.inv-resultados-articulo ul { list-style: none; margin: 0; padding: 3px; }
+.inv-resultados-articulo li {
+    display: grid;
+    grid-template-columns: minmax(0,1fr) auto;
+    align-items: center;
+    gap: 8px;
+    box-sizing: border-box;
+    min-height: 38px;
+    padding: 6px 8px;
+    border-radius: 5px;
+    overflow-wrap: anywhere;
+    cursor: pointer;
+}
+.inv-resultados-articulo li:hover, .inv-resultados-articulo li[aria-selected="true"] {
+    color: var(--cereza-acento);
+    background: var(--cereza-seleccion);
+}
+.inv-resultados-articulo li small { color: var(--cereza-secundario); }
+.inv-resultados-articulo p { padding: 8px 11px 11px; }
 .inv-dos-campos { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 10px; }
 #seccion-inventario .inv-boton[aria-pressed="true"] { background: var(--cereza-seleccion); color: var(--cereza-acento); }
 #seccion-inventario .inv-opcion-archivo { display: grid; grid-template-columns: 24px 1fr 18px; text-align: left; gap: 10px; padding: 11px; }
@@ -204,4 +239,6 @@
     .inv-dialogo[data-previa="true"] form { height: 100%; max-height: 100dvh; }
     .inv-vista-archivo { flex: 1; }
     .inv-dialogo form { padding: 16px; }
+    #seccion-inventario .inv-selector-articulo .inv-control { font-size: 16px; }
+    .inv-resultados-articulo li { min-height: 44px; }
 }
