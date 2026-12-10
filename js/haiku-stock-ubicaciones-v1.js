@@ -38,7 +38,7 @@
     let vista = "lugares", lugar = "recepcion", sesion = "", datos = null, error = "", version = 0;
     let cantidades = new Map(), articulos = new Map(), destinosPrestamo = new Map();
     let operacion = null, guardando = false, avisoTimer;
-    let movimientoPendiente = null, mostrarUltimoMovimiento = false;
+    let operacionPendiente = null, mostrarUltimoMovimiento = false;
     let filtroEstado = "", filtroSector = "";
     const ordenarNombres = new Intl.Collator("es-CL", {sensitivity:"base",numeric:true});
     const saldo = (codigo, ubicacion) => cantidades.get(ubicacion)?.get(codigo);
@@ -79,10 +79,10 @@
         }
         if (activa()) {
             renderizar();
-            if (datos && movimientoPendiente !== null) {
-                const codigo = movimientoPendiente;
-                movimientoPendiente = null;
-                abrirOperacion("movimiento","",codigo);
+            if (datos && operacionPendiente) {
+                const {tipo,codigo} = operacionPendiente;
+                operacionPendiente = null;
+                abrirOperacion(tipo,"",codigo);
             }
         }
     }
@@ -404,6 +404,8 @@
 
     function abrirOperacion(tipo, ubicacion, codigo = "", destinoInicial = "") {
         if (!datos?.puede_gestionar || dialogo.open) return;
+        const articuloContado = tipo === "conteo" && !ubicacion ? articulos.get(codigo) : null;
+        if (tipo === "conteo" && !ubicacion && !articuloContado) return;
         const flujos = {
             cargar:["sucia",ubicacion,"Iniciar lavado"],
             secar:[ubicacion,"secando","Pasar a secado"],
@@ -417,7 +419,7 @@
             origen:flujo?.[0] || "",
             destino:flujo?.[1] || (tipo === "conteo" ? ubicacion : ""),
             titulo:flujo?.[2] || (tipo === "conteo" ? "Registrar conteo físico" : "Registrar movimiento"),
-            items:new Map(), esperado:{}, solicitud:null, referencia:"",
+            items:new Map(), esperado:{}, solicitud:null, referencia:"", articuloContado,
         };
         const op = operacion;
         if (["secar","secado_total","descargar"].includes(tipo)) {
@@ -435,9 +437,14 @@
             </div>
             <label data-stock-referencia hidden><span></span><input class="inv-control" name="referencia_externa" maxlength="160"></label>`
             : flujo ? `<p class="stock-secundario">Desde ${esc(sitio(op.origen))} → Hacia ${esc(sitio(op.destino))}</p>`
+            : articuloContado ? `<p><strong>${esc(articuloContado.descripcion)}</strong></p>
+                <label>Ubicación <select class="inv-control" name="lugar-conteo" required>
+                    <option value="">Seleccionar ubicación</option>
+                    ${opciones(ubicacionesInventario().filter(id => !etapas.includes(id) || articuloContado.categoria === "Lencería"),"")}
+                </select></label>`
             : `<p class="stock-secundario">${esc(sitio(op.destino))} · Ingresa la cantidad física de cada artículo.</p>`}
-            <label>Buscar artículo <input type="search" name="buscar" class="inv-control" placeholder="Nombre o código" value="${esc(codigo)}" autocomplete="off"></label>
-            <div class="stock-resultados" data-stock-resultados></div>
+            ${articuloContado ? "" : `<label>Buscar artículo <input type="search" name="buscar" class="inv-control" placeholder="Nombre o código" value="${esc(codigo)}" autocomplete="off"></label>
+            <div class="stock-resultados" data-stock-resultados></div>`}
             <div data-stock-items></div>
             ${editable ? `<details><summary>Fecha y responsable</summary><div class="inv-dos-campos">
                 <label>Fecha <input name="fecha" type="date" class="inv-control" min="1900-01-01" max="9999-12-31"></label>
@@ -453,12 +460,14 @@
         }
         else mostrarItems();
         dialogo.showModal();
-        dialogo.querySelector(editable ? (ubicacion ? '[name="destino"]' : '[name="origen"]') : '[name="buscar"]').focus();
+        dialogo.querySelector(editable ? (ubicacion ? '[name="destino"]' : '[name="origen"]')
+            : articuloContado ? '[name="lugar-conteo"]' : '[name="buscar"]').focus();
     }
 
     function mostrarResultados() {
         const op = operacion;
         const resultados = dialogo.querySelector("[data-stock-resultados]");
+        if (!resultados) return;
         if (!op.accion) {
             resultados.textContent = "Selecciona Desde y Hacia para elegir los artículos.";
             return;
@@ -477,10 +486,10 @@
             const articulo = articulos.get(codigo);
             const actual = saldo(codigo,op.origen || op.destino);
             return `<div class="stock-item">
-                <label><span>${esc(articulo.descripcion)}<small>${actual === undefined ? "Por contar" : numero(actual) + " en este lugar"}</small></span>
+                <label><span>${esc(op.articuloContado ? "Cantidad encontrada" : articulo.descripcion)}<small>${actual === undefined ? "Por contar" : numero(actual) + " en este lugar"}</small></span>
                 <input type="number" inputmode="numeric" class="inv-control" name="cantidad-${esc(codigo)}"
                     min="${op.accion === "conteo" ? 0 : 1}" max="${op.origen ? Math.min(actual,9_999_999) : 9_999_999}" step="1"
-                    value="${esc(n)}" required></label>${btn("quitar-item","Quitar",codigo)}
+                    value="${esc(n)}" required></label>${op.articuloContado ? "" : btn("quitar-item","Quitar",codigo)}
             </div>`;
         }).join("") : "";
         dialogo.querySelector('[type="submit"]').disabled = !op.items.size || !op.accion;
@@ -515,6 +524,11 @@
             if (e) throw e;
             if (op !== operacion) return;
             dialogo.close();
+            if (op.articuloContado) {
+                lugar = op.destino;
+                filtroEstado = "";
+                filtroSector = "";
+            }
             mostrarUltimoMovimiento = op.tipo === "movimiento";
             avisoGuardado.textContent = mostrarUltimoMovimiento ? "Movimiento guardado." : "Stock actualizado.";
             avisoGuardado.hidden = false;
@@ -561,6 +575,16 @@
     });
     dialogo.addEventListener("change", e => {
         if (["origen","destino"].includes(e.target.name)) actualizarRuta();
+        if (e.target.name === "lugar-conteo") {
+            const op = operacion;
+            const {codigo} = op.articuloContado;
+            op.destino = e.target.value;
+            op.esperado = op.destino ? {[codigo]:saldo(codigo,op.destino) ?? null} : {};
+            op.items.clear();
+            if (op.destino) op.items.set(codigo,"");
+            mostrarItems();
+            dialogo.querySelector('input[type="number"]')?.focus();
+        }
     });
     tabs.addEventListener("click", e => {
         const nueva = e.target.closest("[data-stock-vista]")?.dataset.stockVista;
@@ -607,7 +631,7 @@
             datos = null;
             error = "";
             operacion = null;
-            movimientoPendiente = null;
+            operacionPendiente = null;
             guardando = false;
             if (dialogo.open) dialogo.close();
             dialogo.replaceChildren();
@@ -618,14 +642,17 @@
         cargar();
     }
 
-    window.HAIKU_STOCK_UBICACIONES = Object.freeze({
-    registrarMovimiento(codigo = "") {
+    function solicitarOperacion(tipo,codigo) {
         if (!permitida()) return;
         if (vista === "general" || !datos) {
-            movimientoPendiente = codigo;
+            operacionPendiente = {tipo,codigo};
             abrirVista("lugares");
-        } else abrirOperacion("movimiento","",codigo);
-    },
+        } else abrirOperacion(tipo,"",codigo);
+    }
+
+    window.HAIKU_STOCK_UBICACIONES = Object.freeze({
+    registrarMovimiento(codigo = "") { solicitarOperacion("movimiento",codigo); },
+    registrarConteo(codigo) { solicitarOperacion("conteo",codigo); },
     abrir(ubicacion) {
         if (!permitida() || (!Object.hasOwn(destinos,ubicacion) && !/^cab:\d{1,2}$/.test(ubicacion)
             && ![naifi,"lavanderia"].includes(ubicacion))) return;
@@ -644,7 +671,7 @@
         sesion = "";
         datos = null;
         operacion = null;
-        movimientoPendiente = null;
+        operacionPendiente = null;
         guardando = false;
         if (dialogo.open) dialogo.close();
         dialogo.replaceChildren();

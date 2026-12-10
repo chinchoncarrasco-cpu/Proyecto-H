@@ -31,9 +31,11 @@ const puente = `
                 window.haikuSesion = {auth:{id:'native'}};
                 window.dispatchEvent(new Event('haiku:auth-ready'));
             }
+            if (!value.movimiento) movimiento = '';
             if (value.movimiento && movimiento !== value.movimiento) {
                 movimiento = value.movimiento;
-                window.HAIKU_STOCK_UBICACIONES?.registrarMovimiento(movimiento === 'nuevo' ? '' : movimiento);
+                if (movimiento.startsWith('conteo:')) window.HAIKU_STOCK_UBICACIONES?.registrarConteo(movimiento.slice(7));
+                else window.HAIKU_STOCK_UBICACIONES?.registrarMovimiento(movimiento === 'nuevo' ? '' : movimiento);
                 send({type:'movimiento-solicitado',movimiento});
             } else if (value.location && location !== value.location) {
                 location = value.location;

@@ -180,9 +180,10 @@
             <div class="inv-ficha-saldo"><div><span class="inv-subtexto">Stock actual</span><strong>${numero.format(a.stock)}</strong></div>
                 <div><span class="inv-subtexto">Stock mínimo</span><strong>${numero.format(a.stock_minimo)}</strong></div></div>
             <div class="inv-ficha-totales inv-subtexto"><span>Entradas<strong>${numero.format(a.entradas)}</strong></span><span>Salidas<strong>${numero.format(a.salidas)}</strong></span></div>
+            ${gestiona() ? `<div class="inv-acciones">${boton("conteo-ficha","Registrar conteo","data-primario")}${boton("movimiento-ficha","Registrar movimiento")}</div>` : ""}
             <div class="inv-ficha-top inv-ficha-historial"><h3>Últimos movimientos</h3>${boton("ver-historial","Ver historial","data-plano")}</div>
             ${lista}
-            ${gestiona() ? `<div class="inv-acciones">${boton("movimiento-ficha","Registrar movimiento")}${boton("retirar",icono("quitar")+"Quitar de la lista","data-peligro")}</div>` : ""}
+            ${gestiona() ? `<div class="inv-acciones">${boton("retirar",icono("quitar")+"Quitar de la lista","data-peligro")}</div>` : ""}
             </aside>`;
     }
 
@@ -448,6 +449,9 @@
             modelo.filtrosMov.pagina += accion.endsWith("anterior") ? -1 : 1;
             cargarMovimientos();
         } else if (accion === "actualizar") cargarCatalogo();
+        else if (accion === "conteo-ficha") {
+            if (gestiona()) window.HAIKU_STOCK_UBICACIONES?.registrarConteo(modelo.seleccion);
+        }
         else if (accion === "movimiento" || accion === "movimiento-ficha") {
             if (gestiona()) window.HAIKU_STOCK_UBICACIONES?.registrarMovimiento(accion === "movimiento-ficha" ? modelo.seleccion : "");
             return;
