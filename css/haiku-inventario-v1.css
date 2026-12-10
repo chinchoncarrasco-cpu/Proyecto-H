@@ -210,39 +210,66 @@
     margin: 0 0 16px;
     flex-wrap: wrap;
 }
-.stock-secundario, .stock-tabla small, .stock-lista small, .stock-item small {
+.stock-secundario, .stock-lista small, .stock-item small {
     color: var(--cereza-secundario);
     font-size: .875rem;
 }
 #seccion-inventario .stock-secundario { margin: 8px 0; }
-.stock-barra, .stock-acciones, .stock-resultados {
+.stock-acciones, .stock-resultados {
     display: flex;
     flex-wrap: wrap;
     gap: 8px;
     margin: 10px 0;
 }
-.stock-barra label, .stock-dialogo form > label {
+.stock-dialogo form > label {
     display: grid;
     gap: 4px;
     font-weight: 650;
     font-size: .875rem;
 }
-.stock-barra label { flex: 1 1 16rem; }
-.stock-tabla {
-    overflow: auto;
-    max-height: min(65vh, 38rem);
-    border: 1px solid var(--cereza-linea);
-    border-radius: 10px;
-    background: var(--cereza-superficie);
+[data-stock-panel] { container: stock / inline-size; }
+.stock-icono { width: 16px; height: 16px; }
+#seccion-inventario [data-estado="Pendiente"] {
+    --inv-tono: var(--cereza-secundario);
+    --inv-fondo: var(--cereza-relieve);
 }
-.stock-tabla th {
-    position: sticky;
-    top: 0;
-    color: var(--cereza-secundario);
-    background: var(--cereza-superficie);
+.stock-inventario { margin-top: 14px; }
+.stock-filtros { gap: 8px; }
+.stock-filtros select { min-width: 0; flex: 0 1 14rem; }
+.stock-acciones-lugar { flex-wrap: wrap; padding: 0 12px 12px; }
+.stock-tabla { max-height: min(65vh, 38rem); }
+.stock-tabla th { position: sticky; top: 0; }
+.stock-tabla tr:last-child td { border-bottom: 0; }
+.stock-lista-compacta { display: none; margin: 0; padding: 0; list-style: none; }
+.stock-lista small, .stock-item small { display: block; }
+@container stock (max-width: 660px) {
+    .stock-inventario { margin-top: 10px; }
+    .stock-filtros { padding: 9px; }
+    .stock-filtros select { flex: 1 1 100%; }
+    .stock-acciones-lugar { padding: 0 9px 9px; }
+    .stock-acciones-lugar .inv-boton { flex: 1 1 auto; }
+    .stock-tabla { display: none; }
+    .stock-lista-compacta {
+        display: block;
+        border: 0;
+        border-top: 1px solid var(--cereza-linea);
+        border-radius: 0 0 9px 9px;
+    }
+    .stock-fila-compacta {
+        display: grid;
+        align-items: center;
+        grid-template-columns: minmax(0, 1fr) auto auto;
+        gap: 8px;
+        padding: 8px 9px;
+        font-size: .875rem;
+    }
+    .stock-fila-compacta + .stock-fila-compacta { border-top: 1px solid var(--cereza-linea); }
+    .stock-fila-compacta small { display: block; margin-top: 2px; }
+    .stock-fila-compacta > div:first-child { overflow-wrap: anywhere; }
+    .stock-cantidad { text-align: right; font-variant-numeric: tabular-nums; }
+    .stock-metricas .inv-metrica { min-height: 48px; }
+    .stock-metricas .inv-subtexto { font-size: .6875rem; }
 }
-.stock-tabla td, .stock-tabla th { padding: 7px 10px; }
-.stock-tabla small, .stock-lista small, .stock-item small { display: block; }
 .stock-maquinas {
     display: grid;
     grid-template-columns: repeat(auto-fit,minmax(min(100%,17rem),1fr));
@@ -276,11 +303,18 @@
 .stock-dialogo p[role="alert"] { color: var(--cereza-rojo); }
 
 @media (max-width: 600px) {
-    #seccion-inventario .stock-tabs { margin-bottom: 9px; }
+    #seccion-inventario .stock-tabs {
+        margin-bottom: 9px;
+        flex-wrap: nowrap;
+        overflow-x: auto;
+        scrollbar-width: none;
+    }
+    #seccion-inventario .stock-tabs .inv-tab {
+        flex: 1 0 max-content;
+        padding: 10px;
+        white-space: nowrap;
+    }
     .stock-maquinas { grid-template-columns: 1fr; gap: 6px; }
-    .stock-barra label { flex-basis: min(100%,10rem); }
-    .stock-barra .inv-control { width: 100%; min-width: 0; }
-    .stock-tabla td, .stock-tabla th { padding: 6px; font-size: .875rem; }
-    .stock-tabla small, .stock-item small { font-size: .8rem; }
+    .stock-item small { font-size: .8rem; }
     .stock-tarjeta { padding: 7px 8px; }
 }

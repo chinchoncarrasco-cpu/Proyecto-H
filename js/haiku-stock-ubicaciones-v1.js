@@ -36,12 +36,13 @@
     let vista = "lugares", lugar = "recepcion", sesion = "", datos = null, error = "", version = 0;
     let cantidades = new Map(), articulos = new Map(), destinosPrestamo = new Map();
     let operacion = null, guardando = false, avisoTimer;
+    let filtroEstado = "";
     const saldo = (codigo, ubicacion) => cantidades.get(ubicacion)?.get(codigo);
     const cabanas = () => (datos?.cabanas || []).map(n => "cab:" + n);
     const sitio = id => destinos[id] || (id?.startsWith("cab:") ? "CAB " + id.slice(4)
         : destinosPrestamo.has(id) ? "Huéspedes · CAB " + destinosPrestamo.get(id).cabana : id?.startsWith("estadia:") ? "Huéspedes" : "");
-    const btn = (accion, nombre, valor = "", primario = false) =>
-        `<button type="button" class="inv-boton" data-stock-accion="${accion}" value="${esc(valor)}" ${primario ? "data-primario" : ""}>${esc(nombre)}</button>`;
+    const btn = (accion, nombre, valor = "", primario = false, imagen = "") =>
+        `<button type="button" class="inv-boton" data-stock-accion="${accion}" value="${esc(valor)}" ${primario ? "data-primario" : ""}>${imagen ? icono(imagen) : ""}${esc(nombre)}</button>`;
     const opciones = (valores, seleccionado, texto = sitio) => valores.map(id =>
         `<option value="${esc(id)}" ${id === seleccionado ? "selected" : ""}>${esc(texto(id))}</option>`).join("");
     const piezas = ubicacion => [...(cantidades.get(ubicacion) || [])].filter(([codigo, n]) => n > 0 && articulos.has(codigo));
@@ -82,42 +83,100 @@
             `<li><span>${esc(articulos.get(codigo).descripcion)}</span><strong>${numero(n)}</strong></li>`).join("")}</ul>`;
     }
 
-    function verLugar() {
+    const iconos = {
+        articulos: "assets/inventario/articulos.svg",
+        disponibles: "assets/inventario/disponibles.svg",
+        criticos: "assets/inventario/criticos.svg",
+        agotados: "assets/inventario/agotados.svg",
+        buscar: "assets/inventario/buscar.svg",
+        agregar: "assets/inventario/agregar.svg",
+    };
+    const icono = nombre => `<span class="inv-icono stock-icono" aria-hidden="true" style="mask-image:url('${iconos[nombre]}')"></span>`;
+
+    function articulosDelLugar() {
         const claves = lugar === "recepcion"
             ? [...new Set([...recepcion, ...(cantidades.get(lugar)?.keys() || [])])]
             : lugar === "bodega" ? [...articulos.keys()] : [...(cantidades.get(lugar)?.keys() || [])];
-        const filas = claves.map(codigo => articulos.get(codigo)).filter(Boolean).map(articulo => {
-            const {codigo, descripcion, categoria} = articulo;
-            const cantidad = saldo(codigo, lugar);
-            const meta = lugar === "recepcion" && ["LEN30","LEN32"].includes(codigo) ? 16 : null;
-            const estado = cantidad === undefined ? "Por contar" : meta && cantidad < meta ? `Faltan ${meta - cantidad}` : "";
-            return `<tr data-stock-fila="${esc(normalizar(descripcion + " " + codigo + " " + categoria))}">
-                <td><strong>${esc(descripcion)}</strong><small>${esc(categoria)}</small></td>
-                <td>${cantidad === undefined ? "—" : numero(cantidad)}</td>
-                <td>${meta ?? "—"}</td><td>${esc(estado)}</td></tr>`;
-        }).join("");
+        return claves.map(codigo => articulos.get(codigo)).filter(Boolean).map(articulo => {
+            const cantidad = saldo(articulo.codigo, lugar);
+            const meta = lugar === "recepcion" && ["LEN30","LEN32"].includes(articulo.codigo) ? 16 : null;
+            if (cantidad === undefined) return {...articulo, cantidad, meta, estado:"Por contar", tono:"Pendiente", filtro:"contar"};
+            if ((meta !== null && cantidad < meta) || cantidad === 0) return {
+                ...articulo, cantidad, meta, estado:meta ? `Faltan ${meta - cantidad}` : "Agotado",
+                tono:cantidad === 0 ? "Agotado" : "Crítico", filtro:"reponer",
+            };
+            return {...articulo, cantidad, meta, estado:meta ? "Meta cumplida" : "Disponible", tono:"Disponible", filtro:"disponible"};
+        });
+    }
+
+    function resumenLugar(items) {
+        const tarjetas = [
+            ["", "Artículos", "articulos", "total"],
+            ["disponible", "Disponibles", "disponibles", "Disponible"],
+            ["reponer", "Por reponer", "criticos", "Crítico"],
+            ["contar", "Por contar", "agotados", "Pendiente"],
+        ];
+        return `<div class="inv-metricas stock-metricas" role="group" aria-label="Filtrar artículos por estado">
+            ${tarjetas.map(([filtro,label,imagen,tono]) => {
+                const n = filtro ? items.filter(item => item.filtro === filtro).length : items.length;
+                return `<button type="button" class="inv-metrica" data-stock-accion="filtrar-estado" value="${filtro}"
+                    data-estado="${tono}" aria-pressed="${filtroEstado === filtro}">
+                    <span class="inv-metrica-icono">${icono(imagen)}</span>
+                    <span><span class="inv-subtexto">${label}</span><strong>${numero(n)}</strong></span>
+                </button>`;
+            }).join("")}
+        </div>`;
+    }
+
+    function filaLugar(articulo, compacta = false) {
+        const {codigo, descripcion, categoria, cantidad, meta, estado, tono, filtro} = articulo;
+        const atributos = `data-stock-fila="${esc(normalizar(descripcion + " " + codigo + " " + categoria))}" data-stock-estado="${filtro}"`;
+        const chip = `<span class="inv-estado" data-estado="${tono}">${esc(estado)}</span>`;
+        const unidades = cantidad === undefined ? "—" : numero(cantidad);
+        if (compacta) return `<li class="stock-fila-compacta" ${atributos}>
+            <div><strong>${esc(descripcion)}</strong><small class="inv-subtexto">${esc(codigo)} · ${esc(categoria)}</small></div>
+            <div class="stock-cantidad"><strong aria-label="Stock ${unidades}">${unidades}</strong>
+                ${meta === null ? "" : `<small class="inv-subtexto">Meta ${numero(meta)}</small>`}</div>
+            ${chip}
+        </li>`;
+        return `<tr ${atributos}><td class="inv-texto-tabla">${esc(codigo)}</td>
+            <td><strong>${esc(descripcion)}</strong></td>
+            <td class="inv-texto-tabla">${esc(categoria)}</td>
+            <td class="inv-num"><strong>${unidades}</strong></td>
+            <td class="inv-num inv-texto-tabla">${meta ?? "—"}</td><td>${chip}</td></tr>`;
+    }
+
+    function verLugar() {
+        const items = articulosDelLugar();
         const lugares = ["recepcion","bodega","limpia","sucia",...cabanas(),"sin_ubicar"];
-        return `<div class="stock-barra">
-            <label>Ubicación <select class="inv-control" name="stock-lugar">${opciones(lugares,lugar)}</select></label>
-            <label>Buscar artículo <input class="inv-control" type="search" name="stock-buscar" placeholder="Nombre o código"></label>
-        </div>
-        ${datos.puede_gestionar ? botonesLugar(lugar) : ""}
-        ${filas ? `<div class="stock-tabla"><table class="inv-tabla"><thead>
-            <tr><th scope="col">Artículo</th><th scope="col">Stock</th><th scope="col">Meta</th><th scope="col">Estado</th></tr>
-            </thead><tbody>${filas}</tbody></table></div>
-            <p class="stock-secundario" data-stock-sin-resultados hidden>Sin coincidencias.</p>`
-            : '<p class="stock-secundario">Todavía no hay stock registrado en este lugar.</p>'}`;
+        return `${resumenLugar(items)}
+        <div class="inv-tarjeta stock-inventario">
+            <div class="inv-filtros stock-filtros">
+                <select class="inv-control" name="stock-lugar" aria-label="Ubicación">${opciones(lugares,lugar)}</select>
+                <label class="inv-campo-buscar">${icono("buscar")}
+                    <input class="inv-control" type="search" name="stock-buscar" aria-label="Buscar artículo" placeholder="Buscar por nombre o código…" autocomplete="off">
+                </label>
+            </div>
+            ${datos.puede_gestionar ? botonesLugar(lugar) : ""}
+            ${items.length ? `<div class="inv-tabla-wrap stock-tabla"><table class="inv-tabla" aria-label="Stock en ${esc(sitio(lugar))}"><thead>
+                <tr><th scope="col">Código</th><th scope="col">Artículo</th><th scope="col">Categoría</th>
+                <th scope="col" class="inv-num">Stock</th><th scope="col" class="inv-num">Meta</th><th scope="col">Estado</th></tr>
+                </thead><tbody>${items.map(item => filaLugar(item)).join("")}</tbody></table></div>
+                <ul class="inv-lista-movil stock-lista-compacta" aria-label="Artículos en ${esc(sitio(lugar))}">
+                    ${items.map(item => filaLugar(item,true)).join("")}</ul>
+                <p class="inv-vacio" data-stock-sin-resultados role="status" hidden>Sin coincidencias.</p>`
+                : '<p class="inv-vacio">Todavía no hay stock registrado en este lugar.</p>'}
+        </div>`;
     }
 
     function botonesLugar(id) {
-        if (id === "sin_ubicar") return total(id) ? btn("traslado","Asignar ubicación",id,true) : "";
-        return `<div class="stock-acciones">
-            ${btn("conteo","Registrar conteo",id,true)}
-            ${id !== "sucia" ? btn("entrada","Registrar entrada",id) + btn("salida","Registrar salida",id) : ""}
-            ${id === "sucia" ? maquinas.map((maq, i) => btn("cargar", "Cargar lavadora " + (i + 1), maq)).join("")
-                : btn("traslado","Trasladar artículos",id)}
-            ${id.startsWith("cab:") ? btn("recoger","Recoger ropa sucia",id) : ""}
-        </div>`;
+        if (id === "sin_ubicar" && !total(id)) return "";
+        const acciones = id === "sin_ubicar" ? btn("traslado","Asignar ubicación",id,true)
+            : btn("conteo","Registrar conteo",id,true,"agregar")
+            + (id === "sucia" ? maquinas.map((maq, i) => btn("cargar", "Cargar lavadora " + (i + 1), maq)).join("")
+                : btn("traslado","Trasladar artículos",id) + btn("entrada","Registrar entrada",id) + btn("salida","Registrar salida",id))
+            + (id.startsWith("cab:") ? btn("recoger","Recoger ropa sucia",id) : "");
+        return `<div class="inv-acciones stock-acciones-lugar">${acciones}</div>`;
     }
 
     function tarjeta(ubicacion) {
@@ -174,6 +233,8 @@
         const busqueda = panel.querySelector('[name="stock-buscar"]');
         const texto = busqueda?.value || "";
         const tieneFoco = busqueda && document.activeElement === busqueda;
+        const cursor = tieneFoco ? [busqueda.selectionStart,busqueda.selectionEnd] : null;
+        const focoLugar = panel.contains(document.activeElement) && document.activeElement.name === "stock-lugar";
         const titulo = {lugares:"Stock por lugar",lavanderia:"Lavandería",huespedes:"Con huéspedes"}[vista];
         panel.innerHTML = `<header class="inv-cabecera"><h1 id="stock-titulo">${titulo}</h1>${btn("actualizar","Actualizar")}</header>
             ${error ? `<p role="alert">${esc(error)}</p>` : ""}
@@ -183,25 +244,34 @@
         if (input) {
             input.value = texto;
             filtrarLista(texto);
-            if (tieneFoco) input.focus({preventScroll:true});
+            if (tieneFoco) {
+                input.focus({preventScroll:true});
+                input.setSelectionRange(...cursor);
+            }
+            if (focoLugar) panel.querySelector('[name="stock-lugar"]')?.focus({preventScroll:true});
         }
     }
 
     function filtrarLista(texto) {
         const filtro = normalizar(texto);
-        let visibles = 0;
+        let hayResultados = false;
         for (const fila of panel.querySelectorAll("[data-stock-fila]")) {
-            fila.hidden = !fila.dataset.stockFila.includes(filtro);
-            if (!fila.hidden) visibles++;
+            const coincide = fila.dataset.stockFila.includes(filtro) &&
+                (!filtroEstado || fila.dataset.stockEstado === filtroEstado);
+            fila.hidden = !coincide;
+            hayResultados ||= coincide;
         }
         const mensaje = panel.querySelector("[data-stock-sin-resultados]");
-        if (mensaje) mensaje.hidden = visibles > 0;
+        if (mensaje) mensaje.hidden = hayResultados;
     }
 
     function abrirVista(nueva, ubicacion) {
         vista = nueva;
         raiz.setAttribute("aria-labelledby", vista === "general" ? "inventario-titulo" : "stock-titulo");
-        if (ubicacion) lugar = ubicacion;
+        if (ubicacion && ubicacion !== lugar) {
+            lugar = ubicacion;
+            filtroEstado = "";
+        }
         renderizar();
         if (vista === "general") document.dispatchEvent(new Event("haiku:inventario-general-abierto"));
         else cargar();
@@ -360,7 +430,13 @@
         const b = e.target.closest("[data-stock-accion]");
         if (!b) return;
         const accion = b.dataset.stockAccion;
-        if (accion === "actualizar") cargar();
+        if (accion === "filtrar-estado") {
+            filtroEstado = b.value;
+            for (const tarjeta of panel.querySelectorAll('[data-stock-accion="filtrar-estado"]')) {
+                tarjeta.setAttribute("aria-pressed",String(tarjeta === b));
+            }
+            filtrarLista(panel.querySelector('[name="stock-buscar"]').value);
+        } else if (accion === "actualizar") cargar();
         else if (accion === "lugar") abrirVista("lugares",b.value);
         else if (["reservas","cabanas"].includes(accion)) document.querySelector(`[data-seccion="${accion}"]`)?.click();
         else abrirOperacion(accion === "terminar" ? "secado_total" : accion,b.value);
@@ -368,6 +444,7 @@
     panel.addEventListener("change", e => {
         if (e.target.name === "stock-lugar") {
             lugar = e.target.value;
+            filtroEstado = "";
             renderizar();
         }
     });
@@ -379,6 +456,7 @@
         const id = permitida() ? window.haikuSesion.auth.id : "";
         if (id !== sesion) {
             sesion = id;
+            filtroEstado = "";
             ++version;
             datos = null;
             error = "";
