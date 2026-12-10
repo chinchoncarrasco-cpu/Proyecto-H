@@ -64,11 +64,12 @@ const puente = `
         if (['cabanas','reservas'].includes(boton?.dataset.stockAccion)) send({type:'navigate',page:boton.dataset.stockAccion});
     });
 })();`;
-const js = leer('js/haiku-stock-ubicaciones-v1.js');
+const js = leer('js/haiku-stock-ubicaciones-v1.js').replace(/assets\/inventario\/[a-z-]+\.svg/g,
+    ruta => 'data:image/svg+xml;base64,' + Buffer.from(leer(ruta)).toString('base64'));
 if (/<\/script/i.test(js + puente) || /<\/style/i.test(estilos)) throw new Error('Revisa los recursos insertados.');
 const html = `<!doctype html><html lang="es"><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; form-action 'none'; base-uri 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'; script-src 'unsafe-inline'; form-action 'none'; base-uri 'none'">
 <title>Stock de Haiku</title>
 <style>${estilos}
 body { margin:0; background:var(--cereza-lienzo); font:16px system-ui,sans-serif; }
