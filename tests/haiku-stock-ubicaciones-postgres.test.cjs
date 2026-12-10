@@ -42,13 +42,16 @@ test('el stock por lugar conserva el total y sigue préstamos, devoluciones y ca
             'grant execute on function public.haiku_guardar_prestamo_estadia_v1(uuid,text,jsonb) to authenticated;'.length));
         await db.exec(`select set_config('request.jwt.claim.sub','${user}',false),set_config('qa.gestionar','si',false);
             insert into private.haiku_inventario_articulos(codigo,descripcion,categoria,stock_minimo,entradas) values
-              ('LEN30','Batas','Lencería',0,30),('LEN18','Sábanas king','Lencería',0,20),('PL28','Bolsas blancas','Productos de limpieza',0,0);
+              ('LEN30','Batas','Lencería',0,30),('LEN18','Sábanas king','Lencería',0,20),
+              ('MC12','1 tabla de madera','Menaje cabañas',0,4),('AB02','Acondicionador','Amenities de baño',0,2),
+              ('PL28','Bolsas blancas','Productos de limpieza',0,0);
             set role authenticated;`);
         const prestamo = (id,campo,valor,estadia = stay) => db.query(
             'select public.haiku_guardar_prestamo_estadia_v1($1,$2,$3::jsonb)',[estadia,campo,{id,area:'bano',origen:'manual',...valor}]);
         await prestamo('batas','prestamo',{label:'Batas',cantidad:2},legacyStay);
         await db.exec('reset role');
         await db.exec(sql('_haiku_stock_por_ubicacion.sql'));
+        await db.exec(sql('_haiku_inventario_sectores.sql'));
         await db.exec('set role authenticated');
         const mover = (accion,payload,id = randomUUID()) => db.query('select public.haiku_stock_guardar_v1($1,$2::jsonb,$3)',[accion,payload,id]);
         const traslado = (origen,destino,articulos,id) => mover('traslado',{origen,destino,articulos},id);
@@ -59,6 +62,19 @@ test('el stock por lugar conserva el total y sigue préstamos, devoluciones y ca
             .articulos.find(a => a.codigo === codigo).stock;
 
         assert.equal(await saldo('LEN30','sin_ubicar'),30);
+        assert.equal(await saldo('MC12','sin_ubicar'),4);
+        const general = (await db.query("select public.haiku_inventario_leer_v1('existencias') datos")).rows[0].datos;
+        const ubicaciones = await leer();
+        for (const datos of [general,ubicaciones]) {
+            const articulos = new Map(datos.articulos.map(a => [a.codigo,a]));
+            assert.deepEqual(datos.sectores.slice(0,3),['Cortesías','Préstamos','Amenities']);
+            assert.equal(articulos.get('REC06').sector,'Cortesías');
+            assert.equal(articulos.get('LEN30').sector,'Préstamos');
+            assert.equal(articulos.get('LEN30').categoria,'Lencería');
+            assert.equal(articulos.get('AB02').sector,'Amenities');
+            assert.equal(articulos.get('MC12').descripcion,'Tabla de picar de madera');
+            for (const codigo of ['REC19','REC20','REC21','REC22']) assert.equal(articulos.get(codigo).sector,'Préstamos');
+        }
         await assert.rejects(prestamo('batas','prestamo',{label:'Batas',cantidad:3}),/Registra primero el stock/);
         await contar('limpia',{LEN30:20,LEN18:20,LEN32:16});
         await contar('recepcion',{LEN30:0,LEN32:0});

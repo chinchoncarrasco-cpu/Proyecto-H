@@ -92,6 +92,13 @@
 .inv-tabla { width: 100%; border-collapse: collapse; font-size: 13px; table-layout: auto; color: var(--cereza-texto); }
 .inv-tabla th, .inv-tabla td { padding: 10px 10px; border-bottom: 1px solid var(--cereza-linea); text-align: left; vertical-align: middle; }
 .inv-tabla th { background: var(--cereza-relieve); color: var(--cereza-secundario); font-size: 10px; font-weight: 700; text-transform: uppercase; }
+.inv-tabla tr.inv-sector th {
+    position: static;
+    color: var(--cereza-acento);
+    font-size: .75rem;
+    text-transform: none;
+    padding-block: 7px;
+}
 .inv-tabla .inv-num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .inv-tabla tbody tr[data-codigo] { cursor: pointer; }
 .inv-tabla tbody tr[data-codigo]:hover { background: var(--cereza-relieve); }
@@ -180,7 +187,7 @@
     .inv-tabla-wrap.inv-escritorio, .inv-ficha, .inv-paginacion.inv-escritorio { display: none; }
     .inv-filtros { padding: 0 0 10px; }
     .inv-filtros .inv-campo-buscar { flex: 1 1 100%; }
-    .inv-filtros select[name="categoria"], .inv-filtros select[name="estado"] { max-width: calc(52% - 5px); }
+    .inv-filtros select[name="sector"], .inv-filtros select[name="estado"] { max-width: calc(52% - 5px); }
     .inv-distribucion > div.inv-tarjeta, .inv-contenedor-movimientos { border: 0; background: transparent; }
     .inv-lista-movil { display: block; border: 1px solid var(--cereza-linea); border-radius: 10px; overflow: hidden; background: var(--cereza-superficie); }
     .inv-grupo summary { display: flex; justify-content: space-between; align-items: center; padding: 11px 12px; list-style: none; cursor: pointer; font-weight: 650; font-size: 13px; background: var(--cereza-relieve); min-height: 42px; box-sizing: border-box; }
@@ -240,7 +247,16 @@
 .stock-tabla { max-height: min(65vh, 38rem); }
 .stock-tabla th { position: sticky; top: 0; }
 .stock-tabla tr:last-child td { border-bottom: 0; }
-.stock-lista-compacta { display: none; margin: 0; padding: 0; list-style: none; }
+.stock-lista-compacta { display: none; }
+.stock-lista-compacta ul { margin: 0; padding: 0; list-style: none; }
+#seccion-inventario .stock-sector-titulo {
+    background: var(--cereza-relieve);
+    color: var(--cereza-acento);
+    font-size: .8125rem;
+    font-weight: 700;
+    padding: 7px 9px;
+    border-bottom: 1px solid var(--cereza-linea);
+}
 .stock-lista small, .stock-item small { display: block; }
 @container stock (max-width: 660px) {
     .stock-inventario { margin-top: 10px; }

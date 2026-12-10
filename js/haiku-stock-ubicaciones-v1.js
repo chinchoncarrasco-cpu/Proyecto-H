@@ -31,12 +31,13 @@
     const etapas = ["limpia", "sucia", ...maquinas, "secando"];
     const recepcion = ["LEN30","LEN32","PL23","PL28","PL29","REC01","REC02","AB01","AB04","AB02","REC03","REC04",
         "REC05","IC11","IC04","IC10","REC06","REC07","REC08","REC09","REC10","REC11","REC12","REC13","REC14",
-        "REC15","REC16","PL12","REC17","MC07","REC18"];
+        "REC15","REC16","PL12","REC17","MC07","REC18","MC12","REC19","REC20","REC21","REC22"];
 
     let vista = "lugares", lugar = "recepcion", sesion = "", datos = null, error = "", version = 0;
     let cantidades = new Map(), articulos = new Map(), destinosPrestamo = new Map();
     let operacion = null, guardando = false, avisoTimer;
-    let filtroEstado = "";
+    let filtroEstado = "", filtroSector = "";
+    const ordenarNombres = new Intl.Collator("es-CL", {sensitivity:"base",numeric:true});
     const saldo = (codigo, ubicacion) => cantidades.get(ubicacion)?.get(codigo);
     const cabanas = () => (datos?.cabanas || []).map(n => "cab:" + n);
     const sitio = id => destinos[id] || (id?.startsWith("cab:") ? "CAB " + id.slice(4)
@@ -130,24 +131,36 @@
 
     function filaLugar(articulo, compacta = false) {
         const {codigo, descripcion, categoria, cantidad, meta, estado, tono, filtro} = articulo;
-        const atributos = `data-stock-fila="${esc(normalizar(descripcion + " " + codigo + " " + categoria))}" data-stock-estado="${filtro}"`;
+        const atributos = `data-stock-fila="${esc(normalizar([descripcion,codigo,categoria,articulo.sector].join(" ")))}" data-stock-estado="${filtro}"`;
         const chip = `<span class="inv-estado" data-estado="${tono}">${esc(estado)}</span>`;
         const unidades = cantidad === undefined ? "—" : numero(cantidad);
         if (compacta) return `<li class="stock-fila-compacta" ${atributos}>
-            <div><strong>${esc(descripcion)}</strong><small class="inv-subtexto">${esc(codigo)} · ${esc(categoria)}</small></div>
+            <div><strong>${esc(descripcion)}</strong><small class="inv-subtexto">${esc(codigo)}</small></div>
             <div class="stock-cantidad"><strong aria-label="Stock ${unidades}">${unidades}</strong>
                 ${meta === null ? "" : `<small class="inv-subtexto">Meta ${numero(meta)}</small>`}</div>
             ${chip}
         </li>`;
         return `<tr ${atributos}><td class="inv-texto-tabla">${esc(codigo)}</td>
             <td><strong>${esc(descripcion)}</strong></td>
-            <td class="inv-texto-tabla">${esc(categoria)}</td>
             <td class="inv-num"><strong>${unidades}</strong></td>
             <td class="inv-num inv-texto-tabla">${meta ?? "—"}</td><td>${chip}</td></tr>`;
     }
 
+    function agruparSectores(items) {
+        const grupos = new Map((datos.sectores || []).map(sector => [sector,[]]));
+        for (const item of items) {
+            const sector = item.sector || item.categoria;
+            if (!grupos.has(sector)) grupos.set(sector,[]);
+            grupos.get(sector).push(item);
+        }
+        return [...grupos].filter(([, grupo]) => grupo.length).map(([sector,grupo]) =>
+            [sector, grupo.sort((a,b) => ordenarNombres.compare(a.descripcion,b.descripcion))]);
+    }
+
     function verLugar() {
         const items = articulosDelLugar();
+        const grupos = agruparSectores(items);
+        if (!grupos.some(([sector]) => sector === filtroSector)) filtroSector = "";
         const lugares = ["recepcion","bodega","limpia","sucia",...cabanas(),"sin_ubicar"];
         return `${resumenLugar(items)}
         <div class="inv-tarjeta stock-inventario">
@@ -156,14 +169,21 @@
                 <label class="inv-campo-buscar">${icono("buscar")}
                     <input class="inv-control" type="search" name="stock-buscar" aria-label="Buscar artículo" placeholder="Buscar por nombre o código…" autocomplete="off">
                 </label>
+                ${grupos.length > 1 ? `<select class="inv-control" name="stock-sector" aria-label="Sector">
+                    ${opciones(["",...grupos.map(([sector]) => sector)],filtroSector,sector => sector || "Todos los sectores")}
+                </select>` : ""}
             </div>
             ${datos.puede_gestionar ? botonesLugar(lugar) : ""}
             ${items.length ? `<div class="inv-tabla-wrap stock-tabla"><table class="inv-tabla" aria-label="Stock en ${esc(sitio(lugar))}"><thead>
-                <tr><th scope="col">Código</th><th scope="col">Artículo</th><th scope="col">Categoría</th>
+                <tr><th scope="col">Código</th><th scope="col">Artículo</th>
                 <th scope="col" class="inv-num">Stock</th><th scope="col" class="inv-num">Meta</th><th scope="col">Estado</th></tr>
-                </thead><tbody>${items.map(item => filaLugar(item)).join("")}</tbody></table></div>
-                <ul class="inv-lista-movil stock-lista-compacta" aria-label="Artículos en ${esc(sitio(lugar))}">
-                    ${items.map(item => filaLugar(item,true)).join("")}</ul>
+                </thead>${grupos.map(([sector,grupo]) => `<tbody data-stock-sector="${esc(sector)}">
+                    <tr class="inv-sector"><th scope="rowgroup" colspan="5">${esc(sector)}</th></tr>
+                    ${grupo.map(item => filaLugar(item)).join("")}</tbody>`).join("")}</table></div>
+                <div class="inv-lista-movil stock-lista-compacta" aria-label="Artículos en ${esc(sitio(lugar))}">
+                    ${grupos.map(([sector,grupo]) => `<section data-stock-sector="${esc(sector)}">
+                        <h2 class="stock-sector-titulo">${esc(sector)}</h2>
+                        <ul>${grupo.map(item => filaLugar(item,true)).join("")}</ul></section>`).join("")}</div>
                 <p class="inv-vacio" data-stock-sin-resultados role="status" hidden>Sin coincidencias.</p>`
                 : '<p class="inv-vacio">Todavía no hay stock registrado en este lugar.</p>'}
         </div>`;
@@ -234,7 +254,8 @@
         const texto = busqueda?.value || "";
         const tieneFoco = busqueda && document.activeElement === busqueda;
         const cursor = tieneFoco ? [busqueda.selectionStart,busqueda.selectionEnd] : null;
-        const focoLugar = panel.contains(document.activeElement) && document.activeElement.name === "stock-lugar";
+        const focoSelector = panel.contains(document.activeElement) && ["stock-lugar","stock-sector"].includes(document.activeElement.name)
+            ? document.activeElement.name : "";
         const titulo = {lugares:"Stock por lugar",lavanderia:"Lavandería",huespedes:"Con huéspedes"}[vista];
         panel.innerHTML = `<header class="inv-cabecera"><h1 id="stock-titulo">${titulo}</h1>${btn("actualizar","Actualizar")}</header>
             ${error ? `<p role="alert">${esc(error)}</p>` : ""}
@@ -248,21 +269,32 @@
                 input.focus({preventScroll:true});
                 input.setSelectionRange(...cursor);
             }
-            if (focoLugar) panel.querySelector('[name="stock-lugar"]')?.focus({preventScroll:true});
+            if (focoSelector) panel.querySelector(`[name="${focoSelector}"]`)?.focus({preventScroll:true});
         }
     }
 
     function filtrarLista(texto) {
         const filtro = normalizar(texto);
         let hayResultados = false;
-        for (const fila of panel.querySelectorAll("[data-stock-fila]")) {
-            const coincide = fila.dataset.stockFila.includes(filtro) &&
-                (!filtroEstado || fila.dataset.stockEstado === filtroEstado);
-            fila.hidden = !coincide;
-            hayResultados ||= coincide;
+        for (const grupo of panel.querySelectorAll("[data-stock-sector]")) {
+            let grupoVisible = false;
+            if (!filtroSector || grupo.dataset.stockSector === filtroSector) {
+                for (const fila of grupo.querySelectorAll("[data-stock-fila]")) {
+                    const coincide = fila.dataset.stockFila.includes(filtro) &&
+                        (!filtroEstado || fila.dataset.stockEstado === filtroEstado);
+                    fila.hidden = !coincide;
+                    grupoVisible ||= coincide;
+                }
+            }
+            grupo.hidden = !grupoVisible;
+            hayResultados ||= grupoVisible;
         }
         const mensaje = panel.querySelector("[data-stock-sin-resultados]");
-        if (mensaje) mensaje.hidden = hayResultados;
+        if (mensaje) {
+            mensaje.hidden = hayResultados;
+            panel.querySelector(".stock-tabla").hidden = !hayResultados;
+            panel.querySelector(".stock-lista-compacta").hidden = !hayResultados;
+        }
     }
 
     function abrirVista(nueva, ubicacion) {
@@ -271,6 +303,7 @@
         if (ubicacion && ubicacion !== lugar) {
             lugar = ubicacion;
             filtroEstado = "";
+            filtroSector = "";
         }
         renderizar();
         if (vista === "general") document.dispatchEvent(new Event("haiku:inventario-general-abierto"));
@@ -331,7 +364,7 @@
     function mostrarResultados() {
         const op = operacion;
         const filtro = normalizar(dialogo.querySelector('[name="buscar"]').value);
-        const lista = disponibles(op).filter(a => !op.items.has(a.codigo) && normalizar(a.descripcion + " " + a.codigo).includes(filtro));
+        const lista = disponibles(op).filter(a => !op.items.has(a.codigo) && normalizar([a.descripcion,a.codigo,a.sector].join(" ")).includes(filtro));
         const sugeridos = op.destino === "recepcion" ? lista.sort((a,b) => Number(recepcion.includes(b.codigo)) - Number(recepcion.includes(a.codigo))) : lista;
         dialogo.querySelector("[data-stock-resultados]").innerHTML = sugeridos.slice(0,6).map(a =>
             btn("agregar-item", a.descripcion + (op.origen ? " · " + (saldo(a.codigo,op.origen) || 0) : ""), a.codigo)).join("")
@@ -445,7 +478,11 @@
         if (e.target.name === "stock-lugar") {
             lugar = e.target.value;
             filtroEstado = "";
+            filtroSector = "";
             renderizar();
+        } else if (e.target.name === "stock-sector") {
+            filtroSector = e.target.value;
+            filtrarLista(panel.querySelector('[name="stock-buscar"]').value);
         }
     });
     panel.addEventListener("input", e => {
@@ -457,6 +494,7 @@
         if (id !== sesion) {
             sesion = id;
             filtroEstado = "";
+            filtroSector = "";
             ++version;
             datos = null;
             error = "";

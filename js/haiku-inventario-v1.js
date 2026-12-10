@@ -32,12 +32,18 @@
     const activo = () => raiz.classList.contains("activa") && !cuerpo.hidden;
     const cliente = () => window.haikuSupabase;
     const articulos = () => modelo.catalogo?.articulos ?? [];
+    const sectorDe = a => a?.sector || a?.categoria || "";
+    function sectoresDe(items) {
+        const usados = new Set(items.map(sectorDe));
+        const orden = modelo.catalogo?.sectores || modelo.catalogo?.categorias || [];
+        return [...new Set([...orden,...usados])].filter(s => usados.has(s));
+    }
     const seleccionado = () => articulos().find(a => a.codigo === modelo.seleccion);
     const gestiona = () => modelo.catalogo?.puede_gestionar === true;
 
     function modeloInicial() {
         return {
-            vista:"existencias", catalogo:null, error:"", filtro:"", categoria:"", estado:"", pagina:0,
+            vista:"existencias", catalogo:null, error:"", filtro:"", sector:"", estado:"", pagina:0,
             seleccion:"", ficha:false, historial:null, movimientos:null, movError:"",
             filtrosMov:{ busqueda:"", tipo:"", desde:"", hasta:"", codigo:"", pagina:0, limite:25 },
             abiertas:new Set(), completas:new Set(),
@@ -78,7 +84,7 @@
                 modelo.ficha = false;
             }
             if (modelo.abiertas.size === 0 && !modelo.catalogoMostrado) {
-                modelo.abiertas.add(articulos()[0]?.categoria);
+                modelo.abiertas.add(sectoresDe(articulos())[0]);
                 modelo.catalogoMostrado = true;
             }
             renderizar();
@@ -128,7 +134,7 @@
     function metricas() {
         const tarjetas = [["Artículos","","articulos",articulos().length],
             ...estados.map((estado,i) => [["Disponibles","Críticos","Agotados"][i],estado,["disponibles","criticos","agotados"][i],articulos().filter(a => a.estado === estado).length])];
-        const filtraPorResumen = modelo.vista === "existencias" && !modelo.categoria && !modelo.filtro;
+        const filtraPorResumen = modelo.vista === "existencias" && !modelo.sector && !modelo.filtro;
         return `<div class="inv-metricas">${tarjetas.map(([label,estado,imagen,n]) => `
             <button type="button" class="inv-metrica" name="inv-metrica-${imagen}" value="${estado}" data-accion="filtrar-estado"
                 data-estado="${estado || "total"}" aria-pressed="${filtraPorResumen && modelo.estado === estado}">
@@ -155,7 +161,7 @@
             ${estadoChip(a.estado)}${icono("siguiente")}</button>`;
         return `<tr data-codigo="${codigo}" data-seleccionado="${a.codigo===modelo.seleccion}">
             <td class="inv-texto-tabla">${codigo}</td><td><button class="inv-articulo" type="button" data-accion="seleccionar" data-codigo="${codigo}">${nombre}</button></td>
-            <td class="inv-texto-tabla">${codificar(a.categoria)}</td><td class="inv-num">${numero.format(a.entradas)}</td>
+            <td class="inv-num">${numero.format(a.entradas)}</td>
             <td class="inv-num">${numero.format(a.salidas)}</td><td class="inv-num"><strong>${numero.format(a.stock)}</strong></td>
             <td class="inv-num inv-texto-tabla">${numero.format(a.stock_minimo)}</td><td>${estadoChip(a.estado)}</td><td>${icono("siguiente")}</td></tr>`;
     }
@@ -175,7 +181,7 @@
             : vacio(h?.error || (h ? "Sin movimientos registrados." : "Cargando historial…"));
         return `<aside class="inv-tarjeta inv-ficha" aria-label="Ficha del artículo">
             <div class="inv-ficha-top"><span class="inv-subtexto">${codificar(a.codigo)}</span>${estadoChip(a.estado)}</div>
-            <h2>${codificar(a.descripcion)}</h2><p class="inv-subtexto">${codificar(a.categoria)}</p>
+            <h2>${codificar(a.descripcion)}</h2><p class="inv-subtexto">${codificar(sectorDe(a))}</p>
             <div class="inv-ficha-saldo"><div><span class="inv-subtexto">Stock actual</span><strong>${numero.format(a.stock)}</strong></div>
                 <div><span class="inv-subtexto">Stock mínimo</span><strong>${numero.format(a.stock_minimo)}</strong></div></div>
             <div class="inv-ficha-totales inv-subtexto"><span>Entradas<strong>${numero.format(a.entradas)}</strong></span><span>Salidas<strong>${numero.format(a.salidas)}</strong></span></div>
@@ -187,27 +193,36 @@
 
     function existencias() {
         const filtro = busqueda(modelo.filtro);
-        const lista = articulos().filter(a => (!modelo.categoria || a.categoria===modelo.categoria) &&
-            (!modelo.estado || a.estado===modelo.estado) && busqueda(a.codigo+" "+a.descripcion).includes(filtro));
+        const sectores = sectoresDe(articulos());
+        if (!sectores.includes(modelo.sector)) modelo.sector = "";
+        const orden = new Map(sectores.map((s,i) => [s,i]));
+        const lista = articulos().filter(a => (!modelo.sector || sectorDe(a)===modelo.sector) &&
+            (!modelo.estado || a.estado===modelo.estado) && busqueda([a.codigo,a.descripcion,sectorDe(a)].join(" ")).includes(filtro))
+            .sort((a,b) => orden.get(sectorDe(a))-orden.get(sectorDe(b)));
         modelo.pagina = Math.min(modelo.pagina,Math.max(0,Math.ceil(lista.length/10)-1));
-        const categorias = modelo.catalogo.categorias;
-        const grupos = categorias.map(c => {
-            const filas = lista.filter(a => a.categoria === c);
+        const grupos = sectores.map(c => {
+            const filas = lista.filter(a => sectorDe(a) === c);
             if (!filas.length) return "";
-            const completa = modelo.completas.has(c) || filtro || modelo.categoria;
-            return `<details class="inv-grupo" data-grupo="${codificar(c)}" ${modelo.abiertas.has(c)||filtro||modelo.categoria?"open":""}>
+            const completa = modelo.completas.has(c) || filtro || modelo.sector;
+            return `<details class="inv-grupo" data-grupo="${codificar(c)}" ${modelo.abiertas.has(c)||filtro||modelo.sector?"open":""}>
                 <summary><span>${codificar(c)}</span><span class="inv-subtexto">${filas.length} ${icono("desplegar")}</span></summary>
                 ${filas.slice(0,completa ? undefined : 6).map(a=>filaArticulo(a,true)).join("")}
                 ${!completa && filas.length>6 ? `<button type="button" class="inv-mas-grupo" data-accion="mas-articulos" data-grupo="${codificar(c)}">Ver los ${filas.length} artículos ${icono("siguiente")}</button>` : ""}
                 </details>`;
         }).join("");
+        const pagina = lista.slice(modelo.pagina*10,modelo.pagina*10+10);
+        const filas = sectores.map(sector => {
+            const grupo = pagina.filter(a => sectorDe(a) === sector);
+            if (!grupo.length) return "";
+            return `<tr class="inv-sector"><th colspan="8">${codificar(sector)}</th></tr>${grupo.map(a => filaArticulo(a,false)).join("")}`;
+        }).join("");
         return `<div class="inv-volver">${boton("volver",icono("anterior")+"Existencias","data-plano")}</div>
             <div class="inv-distribucion"><div class="inv-tarjeta">
                 <div class="inv-filtros">${campoBuscar("filtro",modelo.filtro,"Buscar por nombre o código…")}
-                    <select class="inv-control" name="categoria" aria-label="Categoría">${opcion("","Todas las categorías",modelo.categoria)}${categorias.map(c=>opcion(c,c,modelo.categoria)).join("")}</select>
+                    <select class="inv-control" name="sector" aria-label="Sector">${opcion("","Todos los sectores",modelo.sector)}${sectores.map(c=>opcion(c,c,modelo.sector)).join("")}</select>
                     <select class="inv-control" name="estado" aria-label="Estado">${opcion("","Todos los estados",modelo.estado)}${estados.map(e=>opcion(e,e,modelo.estado)).join("")}</select>
                 </div>
-                ${lista.length ? tabla(["Código","Artículo","Categoría","Entradas","Salidas","Stock","Mín.","Estado",""],lista.slice(modelo.pagina*10,modelo.pagina*10+10).map(a=>filaArticulo(a,false)).join(""),"inv-escritorio",[3,4,5,6]) : vacio("No hay artículos para estos filtros.")}
+                ${lista.length ? tabla(["Código","Artículo","Entradas","Salidas","Stock","Mín.","Estado",""],filas,"inv-escritorio",[2,3,4,5]) : vacio("No hay artículos para estos filtros.")}
                 <div class="inv-lista-movil" ${grupos?"":"hidden"}>${grupos}</div>
                 ${lista.length ? paginacion(lista.length,modelo.pagina,"stock","inv-escritorio") : ""}
             </div>${ficha()}</div>`;
@@ -442,11 +457,11 @@
             modelo.vista = "existencias";
             modelo.ficha = false;
             modelo.filtro = "";
-            modelo.categoria = "";
+            modelo.sector = "";
             modelo.estado = b.value;
             modelo.pagina = 0;
             const primero = articulos().find(a => !modelo.estado || a.estado === modelo.estado);
-            modelo.abiertas = new Set(primero ? [primero.categoria] : []);
+            modelo.abiertas = new Set(primero ? [sectorDe(primero)] : []);
             modelo.completas.clear();
             if (modelo.seleccion !== (primero?.codigo ?? "")) {
                 modelo.seleccion = primero?.codigo ?? "";
@@ -480,13 +495,13 @@
     });
     cuerpo.addEventListener("toggle", e => {
         const nodo = e.target;
-        if (!nodo.dataset.grupo || modelo.filtro || modelo.categoria) return;
+        if (!nodo.dataset.grupo || modelo.filtro || modelo.sector) return;
         if (nodo.open) modelo.abiertas.add(nodo.dataset.grupo);
         else modelo.abiertas.delete(nodo.dataset.grupo);
     }, true);
     function filtrar(e) {
         const {name,value} = e.target;
-        if (["filtro","categoria","estado"].includes(name)) {
+        if (["filtro","sector","estado"].includes(name)) {
             modelo[name] = value;
             modelo.pagina = 0;
             renderizar();
