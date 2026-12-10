@@ -53,6 +53,7 @@ test('el stock por lugar conserva el total y sigue préstamos, devoluciones y ca
         await db.exec(sql('_haiku_stock_por_ubicacion.sql'));
         await db.exec(sql('_haiku_inventario_sectores.sql'));
         await db.exec(sql('_haiku_stock_procedencia_movimientos.sql'));
+        await db.exec(sql('_haiku_stock_entregas_naifi.sql'));
         await db.exec('set role authenticated');
         const mover = (accion,payload,id = randomUUID()) => db.query('select public.haiku_stock_guardar_v1($1,$2::jsonb,$3)',[accion,payload,id]);
         const traslado = (origen,destino,articulos,id) => mover('traslado',{origen,destino,articulos},id);
@@ -127,6 +128,23 @@ test('el stock por lugar conserva el total y sigue préstamos, devoluciones y ca
         assert.equal(salida.destino,null);
         assert.equal(salida.referencia_externa,'Taller');
         await assert.rejects(mover('conteo',{destino:'bodega_naifi',articulos:{REC20:1}}),/origen y destino/);
+
+        const partida = {origen:'cab:3',destino:null,articulos:{REC20:1},referencia_externa:'Bodega de la Sra. Naifi'};
+        const idPartida = randomUUID();
+        await mover('salida',partida,idPartida);
+        await mover('salida',partida,idPartida);
+        await mover('salida',{...partida,origen:'recepcion'});
+        await assert.rejects(mover('salida',{...partida,origen:'recepcion'}),/stock suficiente/);
+        await mover('entrada',entrega);
+        for (let i=0; i<41; i++) await contar('recepcion',{REC20:4},{REC20:4});
+        const naifi = await leer('bodega_naifi');
+        assert.deepEqual(naifi.articulos.map(({codigo,cantidad})=>[codigo,cantidad]),[['REC20',2]]);
+        assert.deepEqual(naifi.historial.map(m=>m.origen),['recepcion','cab:3']);
+        assert.deepEqual((await leer()).entregas_naifi,naifi);
+        assert.equal(await saldo('REC20','bodega_naifi'),undefined);
+        assert.equal(await saldo('REC20','recepcion'),4);
+        assert.equal(await saldo('REC20','cab:3'),1);
+        assert.equal(await total('REC20'),5);
         await prestamo('batas','devolucion',{label:'Batas',cantidad:1,total:2},legacyStay);
         assert.equal(await saldo('LEN30','recepcion'),16);
         await prestamo('batas','prestamo',{label:'Batas',cantidad:3});
@@ -153,8 +171,10 @@ test('el stock por lugar conserva el total y sigue préstamos, devoluciones y ca
         await db.exec("select set_config('qa.gestionar','no',false)");
         await assert.rejects(contar('limpia',{LEN30:9}),/permiso/);
         await assert.rejects(db.query('select * from private.haiku_stock_ubicacion'),/permission denied/);
+        await assert.rejects(db.query('select private.haiku_stock_entregas_naifi()'),/permission denied/);
         await db.exec('reset role; set role anon');
         await assert.rejects(leer(),/permission denied/);
+        await assert.rejects(leer('bodega_naifi'),/permission denied/);
         await db.exec('reset role');
         await db.query('delete from public.reserva_estadias where id=$1',[stay]);
         assert.equal(await saldo('LEN32','sin_ubicar'),1);

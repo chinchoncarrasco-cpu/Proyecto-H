@@ -2309,14 +2309,21 @@ function showStock(zone, body) {
   bloque.append(resultados);
   const links = el('div', '', 'actions');
   const abrir = (titulo, lugar) => button(titulo, () => send({type:'navigate', method:'stock', args:{lugar}}));
-  links.append(abrir(zone === 'lavanderia' ? 'Abrir Lavandería' : 'Abrir Inventario',zone));
+  const titulo = {lavanderia:'Abrir Lavandería',bodega_naifi:'Ver registro de entregas'}[zone] || 'Abrir Inventario';
+  links.append(abrir(titulo,zone));
   if (zone === 'lavanderia') links.append(abrir('Ver bodega de Lavandería','bodega'));
   bloque.append(links);
   body.append(bloque);
-  request('stock',{p_vista:zone}).then(({saldos}) => {
+  request('stock',{p_vista:zone}).then(({saldos,articulos}) => {
     const labels = [['lavadora1','Lavadora 1'],['lavadora2','Lavadora 2'],['lavadora3','Lavadora 3'],
       ['secando','Secando'],['sucia','Ropa sucia'],['limpia','Ropa limpia'],['bodega','Bodega de Lavandería']];
     resultados.replaceChildren();
+    if (zone === 'bodega_naifi') {
+      resultados.append(el('p','Unidades entregadas por Haiku','subtle'));
+      resultados.append(articulos.length ? lines(articulos.map(a => [a.descripcion,String(a.cantidad)]))
+        : el('p','Todavía no hay entregas registradas.','subtle'));
+      return;
+    }
     if (zone === 'lavanderia') {
       for (const [id,label] of labels) {
         const items = saldos.filter(s => s.ubicacion === id && s.cantidad > 0);
@@ -2354,6 +2361,7 @@ function showZone(id, focus) {
     return;
   }
   if (id === 'recepcion' && sharedStock) showStock(id,detailBody);
+  if (id === 'bodega' && sharedStock) showStock('bodega_naifi',detailBody);
   if (id === 'lavanderia') {
     const entry = data().elementos.find(e => e.tipo === 'lavanderia');
     const values = entry?.datos || {};

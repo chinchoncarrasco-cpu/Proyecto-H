@@ -27,7 +27,8 @@
         recepcion:"Recepción", bodega:"Bodega de Lavandería", limpia:"Ropa limpia", sucia:"Ropa sucia",
         lavadora1:"Lavadora 1", lavadora2:"Lavadora 2", lavadora3:"Lavadora 3", secando:"Secando", sin_ubicar:"Sin ubicar",
     };
-    const procedencias = {externo:"Fuera de Haiku", bodega_naifi:"Bodega de la Sra. Naifi"};
+    const naifi = "bodega_naifi";
+    const lugaresExternos = {externo:"Fuera de Haiku", [naifi]:"Bodega de la Sra. Naifi"};
     const maquinas = ["lavadora1", "lavadora2", "lavadora3"];
     const etapas = ["limpia", "sucia", ...maquinas, "secando"];
     const recepcion = ["LEN30","LEN32","PL23","PL28","PL29","REC01","REC02","AB01","AB04","AB02","REC03","REC04",
@@ -42,7 +43,7 @@
     const ordenarNombres = new Intl.Collator("es-CL", {sensitivity:"base",numeric:true});
     const saldo = (codigo, ubicacion) => cantidades.get(ubicacion)?.get(codigo);
     const cabanas = () => (datos?.cabanas || []).map(n => "cab:" + n);
-    const sitio = id => destinos[id] || procedencias[id] || (id?.startsWith("cab:") ? "CAB " + id.slice(4)
+    const sitio = id => destinos[id] || lugaresExternos[id] || (id?.startsWith("cab:") ? "CAB " + id.slice(4)
         : destinosPrestamo.has(id) ? "Huéspedes · CAB " + destinosPrestamo.get(id).cabana : id?.startsWith("estadia:") ? "Huéspedes" : "");
     const btn = (accion, nombre, valor = "", primario = false, imagen = "") =>
         `<button type="button" class="inv-boton" data-stock-accion="${accion}" value="${esc(valor)}" ${primario ? "data-primario" : ""}>${imagen ? icono(imagen) : ""}${esc(nombre)}</button>`;
@@ -166,15 +167,17 @@
             [sector, grupo.sort((a,b) => ordenarNombres.compare(a.descripcion,b.descripcion))]);
     }
 
-    function verLugar() {
+    function verLugar(historialAbierto) {
+        const lugares = ["recepcion","bodega",naifi,"limpia","sucia",...cabanas(),"sin_ubicar"];
+        const selector = `<select class="inv-control" name="stock-lugar" aria-label="Ubicación">${opciones(lugares,lugar)}</select>`;
+        if (lugar === naifi) return verEntregasNaifi(selector,historialAbierto);
         const items = articulosDelLugar();
         const grupos = agruparSectores(items);
         if (!grupos.some(([sector]) => sector === filtroSector)) filtroSector = "";
-        const lugares = ["recepcion","bodega","limpia","sucia",...cabanas(),"sin_ubicar"];
         return `${resumenLugar(items)}
         <div class="inv-tarjeta stock-inventario">
             <div class="inv-filtros stock-filtros">
-                <select class="inv-control" name="stock-lugar" aria-label="Ubicación">${opciones(lugares,lugar)}</select>
+                ${selector}
                 <label class="inv-campo-buscar">${icono("buscar")}
                     <input class="inv-control" type="search" name="stock-buscar" aria-label="Buscar artículo" placeholder="Buscar por nombre o código…" autocomplete="off">
                 </label>
@@ -195,6 +198,23 @@
                         <ul>${grupo.map(item => filaLugar(item,true)).join("")}</ul></section>`).join("")}</div>
                 <p class="inv-vacio" data-stock-sin-resultados role="status" hidden>Sin coincidencias.</p>`
                 : '<p class="inv-vacio">Todavía no hay stock registrado en este lugar.</p>'}
+        </div>`;
+    }
+
+    function verEntregasNaifi(selector, historialAbierto) {
+        const {articulos:entregados = [], historial:entregas = []} = datos.entregas_naifi || {};
+        return `<div class="inv-tarjeta stock-inventario">
+            <div class="inv-filtros stock-filtros">${selector}</div>
+            ${datos.puede_gestionar ? `<div class="inv-acciones stock-acciones-lugar">
+                ${btn("entregar-naifi","Entregar a su bodega",naifi,true,"agregar")}
+                ${btn("movimiento","Recibir desde su bodega",naifi)}
+            </div>` : ""}
+            <h2>Entregas a la Sra. Naifi</h2>
+            <p class="stock-secundario">Total histórico entregado por Haiku.</p>
+            ${entregados.length ? `<ul class="stock-lista" aria-label="Unidades entregadas por artículo">
+                ${entregados.map(a => `<li><span>${esc(a.descripcion)}</span><strong>${numero(a.cantidad)}</strong></li>`).join("")}</ul>`
+                : '<p class="inv-vacio">Todavía no hay entregas registradas.</p>'}
+            ${historial(historialAbierto,entregas,"Últimas entregas a su bodega")}
         </div>`;
     }
 
@@ -244,17 +264,17 @@
             ${fichas.length ? `<div class="stock-maquinas">${fichas.join("")}</div>` : '<p class="stock-secundario">Sin entregas contabilizadas pendientes de devolución.</p>'}`;
     }
 
-    function historial(abierto) {
-        if (!datos.historial.length) return "";
-        return `<details class="stock-historial" ${abierto ? "open" : ""}><summary>Últimos movimientos por lugar</summary>
-            <ul class="stock-lista">${datos.historial.map(m => {
+    function historial(abierto, movimientos = datos.historial, titulo = "Últimos movimientos por lugar") {
+        if (!movimientos.length) return "";
+        return `<details class="stock-historial" ${abierto ? "open" : ""}><summary>${titulo}</summary>
+            <ul class="stock-lista">${movimientos.map(m => {
                 const conteo = m.accion === "conteo" || (!m.accion && m.motivo === "Conteo");
                 const origen = sitio(m.origen) || m.referencia_externa || "Procedencia sin registrar";
                 const destino = sitio(m.destino) || m.referencia_externa || "Destino sin registrar";
                 const ruta = conteo ? `Conteo físico en ${destino}` : `Desde ${origen} → Hacia ${destino}`;
                 const momento = m.fecha_movimiento?.split("-").reverse().join("/") || fecha.format(new Date(m.creado_en));
                 return `<li><div>
-                    <strong>${esc(articulos.get(m.codigo)?.descripcion || m.codigo)}</strong>
+                    <strong>${esc(m.descripcion || articulos.get(m.codigo)?.descripcion || m.codigo)}</strong>
                     <small class="stock-ruta-historial">${esc(ruta)}</small>
                     <small>${esc([momento,m.motivo,m.responsable].filter(Boolean).join(" · "))}</small>
                 </div><strong>${numero(m.cantidad)}</strong></li>`;
@@ -275,11 +295,12 @@
         const focoSelector = panel.contains(document.activeElement) && ["stock-lugar","stock-sector"].includes(document.activeElement.name)
             ? document.activeElement.name : "";
         const titulo = {lugares:"Stock por lugar",lavanderia:"Lavandería",huespedes:"Con huéspedes"}[vista];
+        const vistaNaifi = vista === "lugares" && lugar === naifi;
         const historialAbierto = mostrarUltimoMovimiento || panel.querySelector(".stock-historial")?.open;
         mostrarUltimoMovimiento = false;
         panel.innerHTML = `<header class="inv-cabecera"><h1 id="stock-titulo">${titulo}</h1>${btn("actualizar","Actualizar")}</header>
             ${error ? `<p role="alert">${esc(error)}</p>` : ""}
-            ${datos ? ({lugares:verLugar,lavanderia,huespedes}[vista]() + historial(historialAbierto))
+            ${datos ? ({lugares:verLugar,lavanderia,huespedes}[vista](historialAbierto) + (vistaNaifi ? "" : historial(historialAbierto)))
             : (error ? "" : '<p class="stock-secundario" role="status">Cargando stock…</p>')}`;
         const input = panel.querySelector('[name="stock-buscar"]');
         if (input) {
@@ -335,10 +356,10 @@
     function destinosDesde(origen) {
         if (maquinas.includes(origen)) return ["secando","sucia"];
         if (origen === "secando") return ["limpia","sucia"];
-        if (origen === "sucia") return [...maquinas,"externo"];
+        if (origen === "sucia") return [...maquinas,naifi,"externo"];
         const dentro = ubicacionesInventario().filter(id => id !== origen);
-        if (Object.hasOwn(procedencias,origen)) return dentro;
-        return origen ? [...dentro,"externo"] : [...dentro,...maquinas,"secando","externo"];
+        if (Object.hasOwn(lugaresExternos,origen)) return dentro;
+        return origen ? [...dentro,naifi,"externo"] : [...dentro,...maquinas,"secando",naifi,"externo"];
     }
 
     function disponibles(op) {
@@ -358,11 +379,12 @@
         const hacia = destinosValidos.includes(valorAnterior) ? valorAnterior : "";
         selector.innerHTML = '<option value="">Seleccionar destino</option>' + opciones(destinosValidos,hacia);
         selector.value = hacia;
-        const externo = Object.hasOwn(procedencias,desde);
-        op.origen = externo ? "" : desde;
-        op.destino = hacia === "externo" ? "" : hacia;
-        op.accion = !desde || !hacia ? "" : externo ? "entrada" : hacia === "externo" ? "salida" : "traslado";
-        op.referencia = desde === "bodega_naifi" ? sitio(desde) : "";
+        const origenExterno = Object.hasOwn(lugaresExternos,desde);
+        const destinoExterno = Object.hasOwn(lugaresExternos,hacia);
+        op.origen = origenExterno ? "" : desde;
+        op.destino = destinoExterno ? "" : hacia;
+        op.accion = !desde || !hacia ? "" : origenExterno ? "entrada" : destinoExterno ? "salida" : "traslado";
+        op.referencia = desde === naifi || hacia === naifi ? sitio(naifi) : "";
         const detalle = desde === "externo" ? "Procedencia externa" : hacia === "externo" ? "Destino externo" : "";
         const etiqueta = form.querySelector("[data-stock-referencia]");
         etiqueta.hidden = !detalle;
@@ -380,7 +402,7 @@
         mostrarItems();
     }
 
-    function abrirOperacion(tipo, ubicacion, codigo = "") {
+    function abrirOperacion(tipo, ubicacion, codigo = "", destinoInicial = "") {
         if (!datos?.puede_gestionar || dialogo.open) return;
         const flujos = {
             cargar:["sucia",ubicacion,"Iniciar lavado"],
@@ -407,9 +429,9 @@
             ${editable ? `<div class="inv-dos-campos stock-ruta">
                 <label>Desde <select class="inv-control" name="origen" required>
                     <option value="">Seleccionar origen</option>
-                    ${opciones([...ubicacionesInventario(),...maquinas,"secando","sin_ubicar","bodega_naifi","externo"],ubicacion)}
+                    ${opciones([...ubicacionesInventario(),...maquinas,"secando","sin_ubicar",naifi,"externo"],ubicacion)}
                 </select></label>
-                <label>Hacia <select class="inv-control" name="destino" required></select></label>
+                <label>Hacia <select class="inv-control" name="destino" required>${opciones(destinosDesde(ubicacion),destinoInicial || "")}</select></label>
             </div>
             <label data-stock-referencia hidden><span></span><input class="inv-control" name="referencia_externa" maxlength="160"></label>`
             : flujo ? `<p class="stock-secundario">Desde ${esc(sitio(op.origen))} → Hacia ${esc(sitio(op.destino))}</p>`
@@ -425,7 +447,10 @@
             <p role="alert" hidden></p>
             <div class="stock-acciones"><button type="submit" class="inv-boton" data-primario>Guardar</button></div>
         </form>`;
-        if (editable) actualizarRuta();
+        if (editable) {
+            dialogo.querySelector('[name="destino"]').value = destinoInicial;
+            actualizarRuta();
+        }
         else mostrarItems();
         dialogo.showModal();
         dialogo.querySelector(editable ? (ubicacion ? '[name="destino"]' : '[name="origen"]') : '[name="buscar"]').focus();
@@ -553,6 +578,7 @@
             filtrarLista(panel.querySelector('[name="stock-buscar"]').value);
         } else if (accion === "actualizar") cargar();
         else if (accion === "lugar") abrirVista("lugares",b.value);
+        else if (accion === "entregar-naifi") abrirOperacion("movimiento","","",naifi);
         else if (["reservas","cabanas"].includes(accion)) document.querySelector(`[data-seccion="${accion}"]`)?.click();
         else abrirOperacion(accion === "terminar" ? "secado_total" : accion,b.value);
     });
@@ -601,7 +627,8 @@
         } else abrirOperacion("movimiento","",codigo);
     },
     abrir(ubicacion) {
-        if (!permitida() || (!Object.hasOwn(destinos,ubicacion) && !/^cab:\d{1,2}$/.test(ubicacion) && ubicacion !== "lavanderia")) return;
+        if (!permitida() || (!Object.hasOwn(destinos,ubicacion) && !/^cab:\d{1,2}$/.test(ubicacion)
+            && ![naifi,"lavanderia"].includes(ubicacion))) return;
         menu?.click();
         if (ubicacion === "lavanderia") abrirVista("lavanderia");
         else abrirVista("lugares",ubicacion);

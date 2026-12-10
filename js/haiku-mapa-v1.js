@@ -40,7 +40,7 @@
     const uuid = value => typeof value === "string" && /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(value);
     const guestMethods = new Set(["guestTags","guestSigned","guestPhoto","guestVehiclePhotos"]);
     const canReadStock = () => window.haikuTienePermiso?.("inventario.ver") === true;
-    const stockZone = zona => typeof zona === "string" && /^(recepcion|lavanderia|cab:(?:[1-9]|10|11))$/.test(zona);
+    const stockZone = zona => typeof zona === "string" && /^(recepcion|lavanderia|bodega_naifi|cab:(?:[1-9]|10|11))$/.test(zona);
     const canReadGuest = () => window.haikuTienePermiso?.("huespedes.ver");
     let frame = null, user = null, ready = false, initialSnapshot = null;
     let activeMap = "haiku", cajonFrame = null, cajonUser = null;
@@ -231,7 +231,7 @@
         frame.setAttribute("data-haiku-mapa-interno", "");
         frame.setAttribute("sandbox", "allow-scripts allow-forms");
         frame.referrerPolicy = "no-referrer";
-        frame.src = "assets/mapa/recinto.html?v=23";
+        frame.src = "assets/mapa/recinto.html?v=24";
         user = identity();
         // Read today's map while the sandboxed document loads.
         initialSnapshot = query("snapshot", {});
