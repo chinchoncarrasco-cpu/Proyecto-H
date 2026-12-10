@@ -1,0 +1,421 @@
+(() => {
+    "use strict";
+
+    const raiz = document.querySelector("#seccion-inventario");
+    const panel = raiz?.querySelector("[data-stock-panel]");
+    if (!panel) return;
+    const tabs = raiz.querySelector("[data-stock-tabs]");
+    const general = raiz.querySelector("[data-inv-contenido]");
+    const dialogo = raiz.querySelector("[data-stock-dialogo]");
+    const avisoGuardado = raiz.querySelector("[data-stock-aviso]");
+    const menu = document.querySelector('[data-seccion="inventario"]');
+    const permitida = () => Boolean(window.haikuSesion?.auth?.id && window.haikuTienePermiso?.("inventario.ver"));
+    const activa = () => permitida() && raiz.classList.contains("activa") && vista !== "general";
+    const esc = v => String(v ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"})[c]);
+    const normalizar = v => String(v).normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().trim();
+    const numero = n => new Intl.NumberFormat("es-CL").format(n);
+    function idSolicitud() {
+        if (crypto.randomUUID) return crypto.randomUUID();
+        const bits = crypto.getRandomValues(new Uint8Array(16));
+        bits[6] = (bits[6] & 15) | 64;
+        bits[8] = (bits[8] & 63) | 128;
+        const hex = Array.from(bits, n => n.toString(16).padStart(2,"0")).join("");
+        return [hex.slice(0,8),hex.slice(8,12),hex.slice(12,16),hex.slice(16,20),hex.slice(20)].join("-");
+    }
+    const fecha = new Intl.DateTimeFormat("es-CL", {timeZone:"America/Santiago", dateStyle:"short", timeStyle:"short"});
+    const destinos = {
+        recepcion:"Recepción", bodega:"Bodega de Lavandería", limpia:"Ropa limpia", sucia:"Ropa sucia",
+        lavadora1:"Lavadora 1", lavadora2:"Lavadora 2", lavadora3:"Lavadora 3", secando:"Secando", sin_ubicar:"Sin ubicar",
+    };
+    const maquinas = ["lavadora1", "lavadora2", "lavadora3"];
+    const etapas = ["limpia", "sucia", ...maquinas, "secando"];
+    const recepcion = ["LEN30","LEN32","PL23","PL28","PL29","REC01","REC02","AB01","AB04","AB02","REC03","REC04",
+        "REC05","IC11","IC04","IC10","REC06","REC07","REC08","REC09","REC10","REC11","REC12","REC13","REC14",
+        "REC15","REC16","PL12","REC17","MC07","REC18"];
+
+    let vista = "lugares", lugar = "recepcion", sesion = "", datos = null, error = "", version = 0;
+    let cantidades = new Map(), articulos = new Map(), destinosPrestamo = new Map();
+    let operacion = null, guardando = false, avisoTimer;
+    const saldo = (codigo, ubicacion) => cantidades.get(ubicacion)?.get(codigo);
+    const cabanas = () => (datos?.cabanas || []).map(n => "cab:" + n);
+    const sitio = id => destinos[id] || (id?.startsWith("cab:") ? "CAB " + id.slice(4)
+        : destinosPrestamo.has(id) ? "Huéspedes · CAB " + destinosPrestamo.get(id).cabana : id?.startsWith("estadia:") ? "Huéspedes" : "");
+    const btn = (accion, nombre, valor = "", primario = false) =>
+        `<button type="button" class="inv-boton" data-stock-accion="${accion}" value="${esc(valor)}" ${primario ? "data-primario" : ""}>${esc(nombre)}</button>`;
+    const opciones = (valores, seleccionado, texto = sitio) => valores.map(id =>
+        `<option value="${esc(id)}" ${id === seleccionado ? "selected" : ""}>${esc(texto(id))}</option>`).join("");
+    const piezas = ubicacion => [...(cantidades.get(ubicacion) || [])].filter(([codigo, n]) => n > 0 && articulos.has(codigo));
+    const total = ubicacion => piezas(ubicacion).reduce((suma, [, n]) => suma + n, 0);
+
+    function catalogar() {
+        articulos = new Map((datos.articulos || []).map(a => [a.codigo, a]));
+        cantidades = new Map();
+        for (const {codigo, ubicacion, cantidad} of datos.saldos) {
+            if (!cantidades.has(ubicacion)) cantidades.set(ubicacion, new Map());
+            cantidades.get(ubicacion).set(codigo, Number(cantidad));
+        }
+        destinosPrestamo = new Map(datos.prestamos.map(p => [p.ubicacion, p]));
+    }
+
+    async function cargar() {
+        if (!activa()) return;
+        const token = ++version;
+        try {
+            const respuesta = await window.haikuSupabase.rpc("haiku_stock_leer_v1", {p_vista:"todo"});
+            if (token !== version || !activa()) return;
+            if (respuesta.error) throw respuesta.error;
+            datos = respuesta.data;
+            catalogar();
+            error = "";
+        } catch (e) {
+            if (token !== version) return;
+            if (e.code === "42501") datos = null;
+            error = "No se pudo cargar el stock por ubicación.";
+        }
+        if (activa()) renderizar();
+    }
+
+    function lista(ubicacion) {
+        const filas = piezas(ubicacion);
+        if (!filas.length) return '<p class="stock-secundario">Sin unidades registradas.</p>';
+        return `<ul class="stock-lista">${filas.map(([codigo, n]) =>
+            `<li><span>${esc(articulos.get(codigo).descripcion)}</span><strong>${numero(n)}</strong></li>`).join("")}</ul>`;
+    }
+
+    function verLugar() {
+        const claves = lugar === "recepcion"
+            ? [...new Set([...recepcion, ...(cantidades.get(lugar)?.keys() || [])])]
+            : lugar === "bodega" ? [...articulos.keys()] : [...(cantidades.get(lugar)?.keys() || [])];
+        const filas = claves.map(codigo => articulos.get(codigo)).filter(Boolean).map(articulo => {
+            const {codigo, descripcion, categoria} = articulo;
+            const cantidad = saldo(codigo, lugar);
+            const meta = lugar === "recepcion" && ["LEN30","LEN32"].includes(codigo) ? 16 : null;
+            const estado = cantidad === undefined ? "Por contar" : meta && cantidad < meta ? `Faltan ${meta - cantidad}` : "";
+            return `<tr data-stock-fila="${esc(normalizar(descripcion + " " + codigo + " " + categoria))}">
+                <td><strong>${esc(descripcion)}</strong><small>${esc(categoria)}</small></td>
+                <td>${cantidad === undefined ? "—" : numero(cantidad)}</td>
+                <td>${meta ?? "—"}</td><td>${esc(estado)}</td></tr>`;
+        }).join("");
+        const lugares = ["recepcion","bodega","limpia","sucia",...cabanas(),"sin_ubicar"];
+        return `<div class="stock-barra">
+            <label>Ubicación <select class="inv-control" name="stock-lugar">${opciones(lugares,lugar)}</select></label>
+            <label>Buscar artículo <input class="inv-control" type="search" name="stock-buscar" placeholder="Nombre o código"></label>
+        </div>
+        ${datos.puede_gestionar ? botonesLugar(lugar) : ""}
+        ${filas ? `<div class="stock-tabla"><table class="inv-tabla"><thead>
+            <tr><th scope="col">Artículo</th><th scope="col">Stock</th><th scope="col">Meta</th><th scope="col">Estado</th></tr>
+            </thead><tbody>${filas}</tbody></table></div>
+            <p class="stock-secundario" data-stock-sin-resultados hidden>Sin coincidencias.</p>`
+            : '<p class="stock-secundario">Todavía no hay stock registrado en este lugar.</p>'}`;
+    }
+
+    function botonesLugar(id) {
+        if (id === "sin_ubicar") return total(id) ? btn("traslado","Asignar ubicación",id,true) : "";
+        return `<div class="stock-acciones">
+            ${btn("conteo","Registrar conteo",id,true)}
+            ${id !== "sucia" ? btn("entrada","Registrar entrada",id) + btn("salida","Registrar salida",id) : ""}
+            ${id === "sucia" ? maquinas.map((maq, i) => btn("cargar", "Cargar lavadora " + (i + 1), maq)).join("")
+                : btn("traslado","Trasladar artículos",id)}
+            ${id.startsWith("cab:") ? btn("recoger","Recoger ropa sucia",id) : ""}
+        </div>`;
+    }
+
+    function tarjeta(ubicacion) {
+        const cantidad = total(ubicacion);
+        const lavadora = maquinas.includes(ubicacion);
+        const etiqueta = lavadora ? cantidad ? `Lavando · ${numero(cantidad)}` : "Libre"
+            : `${numero(cantidad)} ${cantidad === 1 ? "unidad" : "unidades"}`;
+        let acciones = "";
+        if (datos.puede_gestionar) {
+            if (lavadora) acciones = cantidad
+                ? btn("secar","Pasar a secado",ubicacion,true) + btn("descargar","Volver a ropa sucia",ubicacion)
+                : btn("cargar","Cargar lavadora",ubicacion,true);
+            if (ubicacion === "secando" && cantidad) acciones = btn("terminar","Pasar a ropa limpia",ubicacion,true) + btn("descargar","Volver a ropa sucia",ubicacion);
+            if (ubicacion === "sucia") acciones = btn("conteo","Registrar conteo",ubicacion);
+            if (ubicacion === "limpia") acciones = btn("conteo","Registrar conteo",ubicacion) + btn("traslado","Trasladar ropa",ubicacion);
+        }
+        return `<article class="stock-tarjeta">
+            <header><h2>${sitio(ubicacion)}</h2><span>${etiqueta}</span></header>
+            <details><summary>Ver artículos</summary>${lista(ubicacion)}</details>
+            ${acciones ? `<div class="stock-acciones">${acciones}</div>` : ""}
+        </article>`;
+    }
+
+    function lavanderia() {
+        return `<div class="stock-acciones">${btn("lugar","Ver stock de bodega","bodega")}</div>
+            <div class="stock-maquinas">${[...maquinas,"secando","sucia","limpia"].map(tarjeta).join("")}</div>`;
+    }
+
+    function huespedes() {
+        const fichas = datos.prestamos.map(p => `<article class="stock-tarjeta">
+            <header><h2>CAB ${esc(p.cabana)}</h2><span>Salida ${esc(p.salida.split("-").reverse().join("/"))}</span></header>
+            ${lista(p.ubicacion)}</article>`);
+        return `<p class="stock-secundario">Registra entregas desde <strong>Préstamos</strong> en la estadía y devoluciones desde la revisión de salida.</p>
+            <div class="stock-acciones">${btn("reservas","Ir a Reservas")}${btn("cabanas","Ir a Cabañas")}</div>
+            ${fichas.length ? `<div class="stock-maquinas">${fichas.join("")}</div>` : '<p class="stock-secundario">Sin entregas contabilizadas pendientes de devolución.</p>'}`;
+    }
+
+    function historial() {
+        if (!datos.historial.length) return "";
+        return `<details class="stock-historial"><summary>Últimos movimientos por lugar</summary>
+            <ul class="stock-lista">${datos.historial.map(m => `<li><div>
+                <strong>${esc(articulos.get(m.codigo)?.descripcion || m.codigo)}</strong>
+                <small>${esc([sitio(m.origen),sitio(m.destino)].filter(Boolean).join(" → "))} · ${esc(m.motivo)} · ${esc(fecha.format(new Date(m.creado_en)))}</small>
+                </div><strong>${numero(m.cantidad)}</strong></li>`).join("")}</ul></details>`;
+    }
+
+    function renderizar() {
+        const modoGeneral = vista === "general";
+        tabs.hidden = !permitida();
+        general.hidden = !modoGeneral;
+        panel.hidden = modoGeneral;
+        for (const boton of tabs.querySelectorAll("[data-stock-vista]")) boton.setAttribute("aria-pressed", String(boton.dataset.stockVista === vista));
+        if (!activa()) return;
+        const busqueda = panel.querySelector('[name="stock-buscar"]');
+        const texto = busqueda?.value || "";
+        const tieneFoco = busqueda && document.activeElement === busqueda;
+        const titulo = {lugares:"Stock por lugar",lavanderia:"Lavandería",huespedes:"Con huéspedes"}[vista];
+        panel.innerHTML = `<header class="inv-cabecera"><h1 id="stock-titulo">${titulo}</h1>${btn("actualizar","Actualizar")}</header>
+            ${error ? `<p role="alert">${esc(error)}</p>` : ""}
+            ${datos ? ({lugares:verLugar,lavanderia,huespedes}[vista]() + historial())
+            : (error ? "" : '<p class="stock-secundario" role="status">Cargando stock…</p>')}`;
+        const input = panel.querySelector('[name="stock-buscar"]');
+        if (input) {
+            input.value = texto;
+            filtrarLista(texto);
+            if (tieneFoco) input.focus({preventScroll:true});
+        }
+    }
+
+    function filtrarLista(texto) {
+        const filtro = normalizar(texto);
+        let visibles = 0;
+        for (const fila of panel.querySelectorAll("[data-stock-fila]")) {
+            fila.hidden = !fila.dataset.stockFila.includes(filtro);
+            if (!fila.hidden) visibles++;
+        }
+        const mensaje = panel.querySelector("[data-stock-sin-resultados]");
+        if (mensaje) mensaje.hidden = visibles > 0;
+    }
+
+    function abrirVista(nueva, ubicacion) {
+        vista = nueva;
+        raiz.setAttribute("aria-labelledby", vista === "general" ? "inventario-titulo" : "stock-titulo");
+        if (ubicacion) lugar = ubicacion;
+        renderizar();
+        if (vista === "general") document.dispatchEvent(new Event("haiku:inventario-general-abierto"));
+        else cargar();
+    }
+
+    function destinosTraslado(origen) {
+        return ["recepcion","bodega","limpia",...cabanas()].filter(id => id !== origen);
+    }
+
+    function disponibles(op) {
+        const {accion, origen, destino} = op;
+        const soloLenceria = etapas.includes(origen) || etapas.includes(destino);
+        return [...articulos.values()].filter(a => (!soloLenceria || a.categoria === "Lencería") &&
+            (!["traslado","salida"].includes(accion) || saldo(a.codigo,origen) > 0));
+    }
+
+    function abrirOperacion(tipo, ubicacion) {
+        if (!datos?.puede_gestionar || dialogo.open) return;
+        const flujos = {
+            cargar:["sucia",ubicacion,"Iniciar lavado"],
+            secar:[ubicacion,"secando","Pasar a secado"],
+            secado_total:[ubicacion,"limpia","Terminar secado"],
+            descargar:[ubicacion,"sucia","Volver a ropa sucia"],
+            recoger:[ubicacion,"sucia","Recoger ropa sucia"],
+        };
+        const flujo = flujos[tipo];
+        const cerrado = Boolean(flujo);
+        operacion = {
+            accion:cerrado ? "traslado" : tipo, tipo,
+            origen:flujo?.[0] || (["traslado","salida"].includes(tipo) ? ubicacion : ""),
+            destino:flujo?.[1] || (["conteo","entrada"].includes(tipo) ? ubicacion : ""),
+            titulo:flujo?.[2] || ({conteo:"Registrar conteo físico",entrada:"Registrar entrada",salida:"Registrar salida",traslado:"Trasladar artículos"}[tipo]),
+            items:new Map(), esperado:{}, solicitud:null,
+        };
+        const op = operacion;
+        if (["secar","secado_total","descargar"].includes(tipo)) {
+            for (const [codigo, n] of piezas(op.origen)) op.items.set(codigo,n);
+        }
+        const descripcion = [sitio(op.origen),sitio(op.destino)].filter(Boolean).join(" → ");
+        dialogo.innerHTML = `<form>
+            <div class="inv-cabecera"><h2 id="stock-dialogo-titulo">${esc(op.titulo)}</h2>${btn("cerrar","Cerrar")}</div>
+            ${descripcion ? `<p class="stock-secundario">${esc(descripcion)}</p>` : ""}
+            ${!cerrado && tipo === "traslado" ? `<label>Destino <select class="inv-control" name="destino" required>
+                <option value="">Seleccionar destino</option>${opciones(destinosTraslado(op.origen),"")}</select></label>` : ""}
+            <label>Buscar artículo <input type="search" name="buscar" class="inv-control" placeholder="Nombre o código" autocomplete="off"></label>
+            <div class="stock-resultados" data-stock-resultados></div>
+            <div data-stock-items></div>
+            <label>Nota opcional <input name="nota" class="inv-control" maxlength="250"></label>
+            <p role="alert" hidden></p>
+            <div class="stock-acciones"><button type="submit" class="inv-boton" data-primario>Guardar</button></div>
+        </form>`;
+        mostrarItems();
+        dialogo.showModal();
+        dialogo.querySelector('[name="buscar"]').focus();
+    }
+
+    function mostrarResultados() {
+        const op = operacion;
+        const filtro = normalizar(dialogo.querySelector('[name="buscar"]').value);
+        const lista = disponibles(op).filter(a => !op.items.has(a.codigo) && normalizar(a.descripcion + " " + a.codigo).includes(filtro));
+        const sugeridos = op.destino === "recepcion" ? lista.sort((a,b) => Number(recepcion.includes(b.codigo)) - Number(recepcion.includes(a.codigo))) : lista;
+        dialogo.querySelector("[data-stock-resultados]").innerHTML = sugeridos.slice(0,6).map(a =>
+            btn("agregar-item", a.descripcion + (op.origen ? " · " + (saldo(a.codigo,op.origen) || 0) : ""), a.codigo)).join("")
+            || '<p class="stock-secundario">No hay artículos para agregar.</p>';
+    }
+
+    function mostrarItems() {
+        const op = operacion;
+        dialogo.querySelector("[data-stock-items]").innerHTML = [...op.items].map(([codigo,n]) => {
+            const articulo = articulos.get(codigo);
+            const actual = saldo(codigo,op.origen || op.destino);
+            return `<div class="stock-item">
+                <label><span>${esc(articulo.descripcion)}<small>${actual === undefined ? "Por contar" : numero(actual) + " en este lugar"}</small></span>
+                <input type="number" inputmode="numeric" class="inv-control" name="cantidad-${esc(codigo)}"
+                    min="${op.accion === "conteo" ? 0 : 1}" max="${op.origen ? Math.min(actual,9_999_999) : 9_999_999}" step="1"
+                    value="${esc(n)}" required></label>${btn("quitar-item","Quitar",codigo)}
+            </div>`;
+        }).join("");
+        dialogo.querySelector('[type="submit"]').disabled = !op.items.size || (op.accion === "traslado" && !op.destino);
+        mostrarResultados();
+    }
+
+    dialogo.addEventListener("submit", async event => {
+        event.preventDefault();
+        if (guardando || !operacion?.items.size) return;
+        const op = operacion, formulario = event.target;
+        const aviso = formulario.querySelector('[role="alert"]');
+        const p_datos = {origen:op.origen || null,destino:op.destino || null,
+            articulos:Object.fromEntries(op.items),esperado:op.esperado,nota:formulario.elements.nota.value};
+        const firma = JSON.stringify(p_datos);
+        if (op.solicitud?.firma !== firma) op.solicitud = {firma,id:idSolicitud()};
+        guardando = true;
+        aviso.hidden = true;
+        formulario.querySelectorAll("button,input,select").forEach(c => { c.disabled = true; });
+        try {
+            const {error:e} = await window.haikuSupabase.rpc("haiku_stock_guardar_v1",
+                {p_accion:op.accion,p_datos,p_solicitud:op.solicitud.id});
+            if (e) throw e;
+            if (op !== operacion) return;
+            dialogo.close();
+            avisoGuardado.textContent = "Stock actualizado.";
+            avisoGuardado.hidden = false;
+            clearTimeout(avisoTimer);
+            avisoTimer = setTimeout(() => { avisoGuardado.hidden = true; }, 4000);
+            document.dispatchEvent(new Event("haiku:stock-actualizado"));
+            await cargar();
+        } catch (e) {
+            if (op !== operacion) return;
+            aviso.textContent = ["P0001","22023","42501"].includes(e.code) ? e.message : "No se pudo guardar. Revisa la conexión y vuelve a intentar.";
+            aviso.hidden = false;
+        } finally {
+            if (op === operacion) {
+                guardando = false;
+                formulario.querySelectorAll("button,input,select").forEach(c => { c.disabled = false; });
+            }
+        }
+    });
+
+    dialogo.addEventListener("cancel", e => { if (guardando) e.preventDefault(); });
+    dialogo.addEventListener("click", e => {
+        const b = e.target.closest("[data-stock-accion]");
+        if (!b || guardando) return;
+        const accion = b.dataset.stockAccion;
+        if (accion === "cerrar") { dialogo.close(); return; }
+        if (accion === "agregar-item") {
+            const {origen,destino,items,esperado} = operacion;
+            const actual = saldo(b.value,origen || destino);
+            items.set(b.value,operacion.accion === "conteo" ? actual ?? "" : 1);
+            if (operacion.accion === "conteo") esperado[b.value] = actual ?? null;
+            mostrarItems();
+            dialogo.querySelector('[name="cantidad-' + CSS.escape(b.value) + '"]')?.focus();
+        }
+        if (accion === "quitar-item") {
+            operacion.items.delete(b.value);
+            delete operacion.esperado[b.value];
+            mostrarItems();
+            dialogo.querySelector('[name="buscar"]').focus();
+        }
+    });
+    dialogo.addEventListener("input", e => {
+        if (e.target.name === "buscar") mostrarResultados();
+        if (e.target.name.startsWith("cantidad-")) operacion.items.set(e.target.name.slice(9), e.target.value);
+    });
+    dialogo.addEventListener("change", e => {
+        if (e.target.name !== "destino") return;
+        operacion.destino = e.target.value;
+        const validos = new Set(disponibles(operacion).map(a => a.codigo));
+        for (const codigo of operacion.items.keys()) if (!validos.has(codigo)) operacion.items.delete(codigo);
+        mostrarItems();
+    });
+    tabs.addEventListener("click", e => {
+        const nueva = e.target.closest("[data-stock-vista]")?.dataset.stockVista;
+        if (nueva) abrirVista(nueva);
+    });
+    panel.addEventListener("click", e => {
+        const b = e.target.closest("[data-stock-accion]");
+        if (!b) return;
+        const accion = b.dataset.stockAccion;
+        if (accion === "actualizar") cargar();
+        else if (accion === "lugar") abrirVista("lugares",b.value);
+        else if (["reservas","cabanas"].includes(accion)) document.querySelector(`[data-seccion="${accion}"]`)?.click();
+        else abrirOperacion(accion === "terminar" ? "secado_total" : accion,b.value);
+    });
+    panel.addEventListener("change", e => {
+        if (e.target.name === "stock-lugar") {
+            lugar = e.target.value;
+            renderizar();
+        }
+    });
+    panel.addEventListener("input", e => {
+        if (e.target.name === "stock-buscar") filtrarLista(e.target.value);
+    });
+
+    function cambiarSesion() {
+        const id = permitida() ? window.haikuSesion.auth.id : "";
+        if (id !== sesion) {
+            sesion = id;
+            ++version;
+            datos = null;
+            error = "";
+            operacion = null;
+            guardando = false;
+            if (dialogo.open) dialogo.close();
+            dialogo.replaceChildren();
+            panel.replaceChildren();
+            avisoGuardado.hidden = true;
+        }
+        renderizar();
+        cargar();
+    }
+
+    window.HAIKU_STOCK_UBICACIONES = Object.freeze({abrir(ubicacion) {
+        if (!permitida() || (!Object.hasOwn(destinos,ubicacion) && !/^cab:\d{1,2}$/.test(ubicacion) && ubicacion !== "lavanderia")) return;
+        menu?.click();
+        if (ubicacion === "lavanderia") abrirVista("lavanderia");
+        else abrirVista("lugares",ubicacion);
+    }});
+    new MutationObserver(cambiarSesion).observe(raiz,{attributes:true,attributeFilter:["class"]});
+    window.addEventListener("haiku:auth-ready",cambiarSesion);
+    document.addEventListener("visibilitychange", () => { if (!document.hidden) cargar(); });
+    document.addEventListener("haiku:stock-actualizado", () => { if (!guardando) cargar(); });
+    document.addEventListener("haiku:inventario-actualizado",cargar);
+    window.haikuSupabase?.auth.onAuthStateChange(evento => {
+        if (evento !== "SIGNED_OUT") return;
+        ++version;
+        sesion = "";
+        datos = null;
+        operacion = null;
+        guardando = false;
+        if (dialogo.open) dialogo.close();
+        dialogo.replaceChildren();
+        panel.replaceChildren();
+        tabs.hidden = true;
+        avisoGuardado.hidden = true;
+    });
+    cambiarSesion();
+})();

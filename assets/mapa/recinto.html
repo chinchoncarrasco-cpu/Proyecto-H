@@ -1295,12 +1295,14 @@ function request(method, args = {}) {
     send({ type:'request', id, method, args });
   });
 }
+let sharedStock = false;
 function receive(message) {
   if (message?.channel !== MAP_CHANNEL) return;
   if (message.type === 'init' || message.type === 'theme') {
     const theme = message.theme === 'dark' ? 'dark' : 'light';
     if (theme !== useTheme()) applyTheme(theme);
     if (message.type === 'init') {
+      sharedStock = message.stock === true;
       if (!measure) {
         openingCamera = message.camera ?? null;
         resizeCamera();
@@ -1984,6 +1986,7 @@ function showCabin(n, focus) {
     trigger.setAttribute('aria-controls', pane.id);
     controls.append(trigger);
   }
+  if (sharedStock) disclosure('Stock', 'Lencería en la cabaña', body => showStock('cab:' + n, body));
   if (row) disclosure('Gestionar aseo', 'Aseo de la cabaña', body => cabinCleaning(body, n, data().fecha));
   if (guest) disclosure('Ver huésped', 'Ficha del huésped', body => cabinProfile(body, guest, ref), true);
   if (guest && data().permisos.huesped) controls.append(button('Nota o preferencia', () => guestForm(guest, ref.reserve, 'c' + n), 'primary'));
@@ -2299,6 +2302,44 @@ function serviceGroup(code) {
   if (code === 'tinajaJacuzzi') return 'jacuzzi';
   return /^masaje/i.test(code) ? 'masajes' : '';
 }
+function showStock(zone, body) {
+  const bloque = el('section');
+  const resultados = el('div');
+  resultados.append(el('p', 'Cargando stock…', 'subtle'));
+  bloque.append(resultados);
+  const links = el('div', '', 'actions');
+  const abrir = (titulo, lugar) => button(titulo, () => send({type:'navigate', method:'stock', args:{lugar}}));
+  links.append(abrir(zone === 'lavanderia' ? 'Abrir Lavandería' : 'Abrir Inventario',zone));
+  if (zone === 'lavanderia') links.append(abrir('Ver bodega de Lavandería','bodega'));
+  bloque.append(links);
+  body.append(bloque);
+  request('stock',{p_vista:zone}).then(({saldos}) => {
+    const labels = [['lavadora1','Lavadora 1'],['lavadora2','Lavadora 2'],['lavadora3','Lavadora 3'],
+      ['secando','Secando'],['sucia','Ropa sucia'],['limpia','Ropa limpia'],['bodega','Bodega de Lavandería']];
+    resultados.replaceChildren();
+    if (zone === 'lavanderia') {
+      for (const [id,label] of labels) {
+        const items = saldos.filter(s => s.ubicacion === id && s.cantidad > 0);
+        const unidades = items.reduce((sum,s) => sum + Number(s.cantidad),0);
+        const fila = el('details');
+        fila.append(el('summary', label + ' · ' + (unidades || (id.startsWith('lavadora') ? 'Libre' : '0'))));
+        fila.append(items.length ? lines(items.map(s => [s.descripcion,String(s.cantidad)])) : el('p','Sin stock registrado.','subtle'));
+        resultados.append(fila);
+      }
+      return;
+    }
+    if (zone === 'recepcion') {
+      const metas = [['LEN32','Toallas azules'],['LEN30','Batas']];
+      resultados.append(lines(metas.map(([codigo,label]) => {
+        const valor = saldos.find(s => s.codigo === codigo)?.cantidad;
+        return [label,valor === undefined ? 'Por contar · meta 16' : valor + ' de 16'];
+      })));
+    }
+    const items = saldos.filter(s => s.cantidad > 0 && (zone !== 'recepcion' || !['LEN30','LEN32'].includes(s.codigo)));
+    if (items.length) resultados.append(lines(items.map(s => [s.descripcion,String(s.cantidad)])));
+    else if (zone !== 'recepcion') resultados.append(el('p','Sin stock registrado en esta cabaña.','subtle'));
+  }).catch(() => resultados.replaceChildren(el('p','No se pudo cargar el stock.','subtle')));
+}
 function showZone(id, focus) {
   const zone = zones[id];
   showPanel(zone.title, zone.service ? 'Agenda de hoy' : zone.kind, focus);
@@ -2312,14 +2353,17 @@ function showZone(id, focus) {
     if (data().permisos.servicio) actions(button('Reservar hora', () => serviceForm(id), 'primary'));
     return;
   }
+  if (id === 'recepcion' && sharedStock) showStock(id,detailBody);
   if (id === 'lavanderia') {
     const entry = data().elementos.find(e => e.tipo === 'lavanderia');
     const values = entry?.datos || {};
     const general = data().lavanderia;
     detailBody.append(lines([
       ['A cargo', values.encargado || general?.encargado], ['Canastas listas', values.canastas],
-      ['Lencería lista', values.lenceria], ['Lavando', values.lavando], ['Faltantes', values.faltantes], ['Nota de turno', general?.nota]
+      ...(!sharedStock ? [['Lencería lista', values.lenceria], ['Lavando', values.lavando]] : []),
+      ['Faltantes', values.faltantes], ['Nota de turno', general?.nota]
     ]));
+    if (sharedStock) showStock(id,detailBody);
     if (data().permisos.lavanderia) actions(button('Editar lavandería', () => laundryForm(entry), 'primary'));
     return;
   }
@@ -2927,7 +2971,8 @@ function markerForm(kind, at, entry) {
 }
 function laundryForm(entry) {
   const change = changes('lavanderia', entry), values = entry?.datos || {};
-  const labels = [['encargado','A cargo'], ['canastas','Canastas listas'], ['lenceria','Lencería lista'], ['lavando','En lavado'], ['faltantes','Faltantes']];
+  const labels = [['encargado','A cargo'], ['canastas','Canastas listas'],
+    ...(!sharedStock ? [['lenceria','Lencería lista'], ['lavando','En lavado']] : []), ['faltantes','Faltantes']];
   form('Lavandería', 'Operación de hoy', labels.map(([id, label]) =>
     input(id, label, values[id] || (id === 'encargado' ? data().lavanderia?.encargado : ''), {limit:500,multiline:id !== 'encargado'})),
     async fields => { await change.run('guardar', fields); return 'lavanderia'; }, 'lavanderia');

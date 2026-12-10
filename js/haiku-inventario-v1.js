@@ -29,7 +29,7 @@
     const signo = (m) => (m.tipo === "salida" ? "−" : "+") + numero.format(m.cantidad);
     const tipoTexto = (tipo) => tipo === "salida" ? "Salida" : "Entrada";
     const puedeVer = () => window.haikuTienePermiso?.("inventario.ver") === true;
-    const activo = () => raiz.classList.contains("activa");
+    const activo = () => raiz.classList.contains("activa") && !cuerpo.hidden;
     const cliente = () => window.haikuSupabase;
     const articulos = () => modelo.catalogo?.articulos ?? [];
     const seleccionado = () => articulos().find(a => a.codigo === modelo.seleccion);
@@ -379,6 +379,7 @@
             if (tipo === "agregar") modelo.seleccion = data.codigo;
             if (tipo === "retirar") modelo.ficha = false;
             temporal(tipo==="agregar"?"Artículo agregado.":tipo==="retirar"?"Artículo retirado de Existencias.":"Movimiento registrado.");
+            document.dispatchEvent(new Event("haiku:inventario-actualizado"));
             await cargarCatalogo();
         } catch (error) {
             if (vigente === generacion) alertaDialogo(mensaje(error,"No se pudo guardar. Revisa los datos o vuelve a intentar."));
@@ -530,6 +531,8 @@
     new MutationObserver(() => {
         if (activo() && puedeVer()) { renderizar(); cargarCatalogo(); }
     }).observe(raiz,{attributes:true,attributeFilter:["class"]});
+    document.addEventListener("haiku:inventario-general-abierto",cargarCatalogo);
+    document.addEventListener("haiku:stock-actualizado",cargarCatalogo);
     document.addEventListener("visibilitychange",()=>{ if (!document.hidden) cargarCatalogo(); });
     conectar();
 })();

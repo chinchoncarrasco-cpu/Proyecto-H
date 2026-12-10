@@ -80,6 +80,7 @@
   }
   const turquoiseTowels = { id: 'toallas_turquesas', label: 'Toallas turquesas', area: 'bano', matches: /^toallas? turque[sz]as?$/ };
   const towelLoans = [
+    { id: 'toallas_azules', label: 'Toallas azules', countLabel: 'Azules', area: 'bano', matches: /^toallas? azul(?:es)?$/ },
     { id: 'toallas_mano', label: 'Toallas de mano', countLabel: 'Mano', area: 'bano', matches: /^toallas? (?:de |para )?manos?$/ },
     { id: 'toallas_pie', label: 'Toallas de pie', countLabel: 'Pie', area: 'bano', matches: /^toallas? (?:de |para )?pies?$/ },
     { id: 'toallas_cuerpo', label: 'Toallas de cuerpo', countLabel: 'Cuerpo', area: 'bano', matches: /^toallas? (?:de |para )?cuerpo$/ },
