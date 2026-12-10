@@ -52,6 +52,7 @@ test('el stock por lugar conserva el total y sigue préstamos, devoluciones y ca
         await db.exec('reset role');
         await db.exec(sql('_haiku_stock_por_ubicacion.sql'));
         await db.exec(sql('_haiku_inventario_sectores.sql'));
+        await db.exec(sql('_haiku_stock_procedencia_movimientos.sql'));
         await db.exec('set role authenticated');
         const mover = (accion,payload,id = randomUUID()) => db.query('select public.haiku_stock_guardar_v1($1,$2::jsonb,$3)',[accion,payload,id]);
         const traslado = (origen,destino,articulos,id) => mover('traslado',{origen,destino,articulos},id);
@@ -96,6 +97,36 @@ test('el stock por lugar conserva el total y sigue préstamos, devoluciones y ca
         assert.equal(await saldo('PL28','bodega'),18);
         assert.equal(await saldo('PL28','recepcion'),10);
         assert.equal(await total('PL28'),28);
+        const entrega = {origen:null,destino:'recepcion',articulos:{REC20:4},
+            referencia_externa:'Bodega de la Sra. Naifi',fecha:'2026-12-10',responsable:'Recepción'};
+        const solicitudEntrega = randomUUID();
+        await mover('entrada',entrega,solicitudEntrega);
+        await mover('entrada',entrega,solicitudEntrega);
+        assert.equal(await saldo('REC20','recepcion'),4);
+        assert.equal(await total('REC20'),4);
+        const entrada = (await leer()).historial.find(m=>m.codigo==='REC20');
+        assert.equal(entrada.origen,null);
+        assert.equal(entrada.destino,'recepcion');
+        assert.equal(entrada.referencia_externa,'Bodega de la Sra. Naifi');
+        assert.equal(entrada.fecha_movimiento,'2026-12-10');
+        assert.equal(entrada.responsable,'Recepción');
+        await assert.rejects(mover('entrada',{...entrega,origen:'cab:3'}),/origen y destino/);
+        await assert.rejects(traslado('recepcion','cab:3',{REC20:5}),/stock suficiente/);
+        await mover('traslado',{origen:'recepcion',destino:'cab:3',articulos:{REC20:3},
+            fecha:'2026-12-11',responsable:'Recepción'});
+        assert.equal(await saldo('REC20','recepcion'),1);
+        assert.equal(await saldo('REC20','cab:3'),3);
+        assert.equal(await total('REC20'),4);
+        const movimiento = (await leer()).historial.find(m=>m.codigo==='REC20');
+        assert.equal(movimiento.origen,'recepcion');
+        assert.equal(movimiento.destino,'cab:3');
+        assert.equal(movimiento.fecha_movimiento,'2026-12-11');
+        await mover('salida',{origen:'cab:3',destino:null,articulos:{REC20:1},referencia_externa:'Taller'});
+        const salida = (await leer()).historial.find(m=>m.codigo==='REC20');
+        assert.equal(salida.origen,'cab:3');
+        assert.equal(salida.destino,null);
+        assert.equal(salida.referencia_externa,'Taller');
+        await assert.rejects(mover('conteo',{destino:'bodega_naifi',articulos:{REC20:1}}),/origen y destino/);
         await prestamo('batas','devolucion',{label:'Batas',cantidad:1,total:2},legacyStay);
         assert.equal(await saldo('LEN30','recepcion'),16);
         await prestamo('batas','prestamo',{label:'Batas',cantidad:3});

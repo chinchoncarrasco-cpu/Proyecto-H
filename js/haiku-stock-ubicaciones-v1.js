@@ -27,6 +27,7 @@
         recepcion:"Recepción", bodega:"Bodega de Lavandería", limpia:"Ropa limpia", sucia:"Ropa sucia",
         lavadora1:"Lavadora 1", lavadora2:"Lavadora 2", lavadora3:"Lavadora 3", secando:"Secando", sin_ubicar:"Sin ubicar",
     };
+    const procedencias = {externo:"Fuera de Haiku", bodega_naifi:"Bodega de la Sra. Naifi"};
     const maquinas = ["lavadora1", "lavadora2", "lavadora3"];
     const etapas = ["limpia", "sucia", ...maquinas, "secando"];
     const recepcion = ["LEN30","LEN32","PL23","PL28","PL29","REC01","REC02","AB01","AB04","AB02","REC03","REC04",
@@ -36,11 +37,12 @@
     let vista = "lugares", lugar = "recepcion", sesion = "", datos = null, error = "", version = 0;
     let cantidades = new Map(), articulos = new Map(), destinosPrestamo = new Map();
     let operacion = null, guardando = false, avisoTimer;
+    let movimientoPendiente = null, mostrarUltimoMovimiento = false;
     let filtroEstado = "", filtroSector = "";
     const ordenarNombres = new Intl.Collator("es-CL", {sensitivity:"base",numeric:true});
     const saldo = (codigo, ubicacion) => cantidades.get(ubicacion)?.get(codigo);
     const cabanas = () => (datos?.cabanas || []).map(n => "cab:" + n);
-    const sitio = id => destinos[id] || (id?.startsWith("cab:") ? "CAB " + id.slice(4)
+    const sitio = id => destinos[id] || procedencias[id] || (id?.startsWith("cab:") ? "CAB " + id.slice(4)
         : destinosPrestamo.has(id) ? "Huéspedes · CAB " + destinosPrestamo.get(id).cabana : id?.startsWith("estadia:") ? "Huéspedes" : "");
     const btn = (accion, nombre, valor = "", primario = false, imagen = "") =>
         `<button type="button" class="inv-boton" data-stock-accion="${accion}" value="${esc(valor)}" ${primario ? "data-primario" : ""}>${imagen ? icono(imagen) : ""}${esc(nombre)}</button>`;
@@ -74,7 +76,14 @@
             if (e.code === "42501") datos = null;
             error = "No se pudo cargar el stock por ubicación.";
         }
-        if (activa()) renderizar();
+        if (activa()) {
+            renderizar();
+            if (datos && movimientoPendiente !== null) {
+                const codigo = movimientoPendiente;
+                movimientoPendiente = null;
+                abrirOperacion("movimiento","",codigo);
+            }
+        }
     }
 
     function lista(ubicacion) {
@@ -191,12 +200,13 @@
 
     function botonesLugar(id) {
         if (id === "sin_ubicar" && !total(id)) return "";
-        const acciones = id === "sin_ubicar" ? btn("traslado","Asignar ubicación",id,true)
-            : btn("conteo","Registrar conteo",id,true,"agregar")
-            + (id === "sucia" ? maquinas.map((maq, i) => btn("cargar", "Cargar lavadora " + (i + 1), maq)).join("")
-                : btn("traslado","Trasladar artículos",id) + btn("entrada","Registrar entrada",id) + btn("salida","Registrar salida",id))
-            + (id.startsWith("cab:") ? btn("recoger","Recoger ropa sucia",id) : "");
-        return `<div class="inv-acciones stock-acciones-lugar">${acciones}</div>`;
+        const mover = btn("movimiento","Registrar movimiento",id,true,"agregar");
+        if (id === "sin_ubicar") return `<div class="inv-acciones stock-acciones-lugar">${mover}</div>`;
+        const lavado = id === "sucia" ? maquinas.map((maq,i) => btn("cargar","Cargar lavadora " + (i + 1),maq)).join("") : "";
+        const recoger = id.startsWith("cab:") ? btn("recoger","Recoger ropa sucia",id) : "";
+        return `<div class="inv-acciones stock-acciones-lugar">
+            ${mover}${btn("conteo","Registrar conteo",id)}${lavado}${recoger}
+        </div>`;
     }
 
     function tarjeta(ubicacion) {
@@ -211,7 +221,7 @@
                 : btn("cargar","Cargar lavadora",ubicacion,true);
             if (ubicacion === "secando" && cantidad) acciones = btn("terminar","Pasar a ropa limpia",ubicacion,true) + btn("descargar","Volver a ropa sucia",ubicacion);
             if (ubicacion === "sucia") acciones = btn("conteo","Registrar conteo",ubicacion);
-            if (ubicacion === "limpia") acciones = btn("conteo","Registrar conteo",ubicacion) + btn("traslado","Trasladar ropa",ubicacion);
+            if (ubicacion === "limpia") acciones = btn("conteo","Registrar conteo",ubicacion) + btn("movimiento","Registrar movimiento",ubicacion);
         }
         return `<article class="stock-tarjeta">
             <header><h2>${sitio(ubicacion)}</h2><span>${etiqueta}</span></header>
@@ -234,13 +244,21 @@
             ${fichas.length ? `<div class="stock-maquinas">${fichas.join("")}</div>` : '<p class="stock-secundario">Sin entregas contabilizadas pendientes de devolución.</p>'}`;
     }
 
-    function historial() {
+    function historial(abierto) {
         if (!datos.historial.length) return "";
-        return `<details class="stock-historial"><summary>Últimos movimientos por lugar</summary>
-            <ul class="stock-lista">${datos.historial.map(m => `<li><div>
-                <strong>${esc(articulos.get(m.codigo)?.descripcion || m.codigo)}</strong>
-                <small>${esc([sitio(m.origen),sitio(m.destino)].filter(Boolean).join(" → "))} · ${esc(m.motivo)} · ${esc(fecha.format(new Date(m.creado_en)))}</small>
-                </div><strong>${numero(m.cantidad)}</strong></li>`).join("")}</ul></details>`;
+        return `<details class="stock-historial" ${abierto ? "open" : ""}><summary>Últimos movimientos por lugar</summary>
+            <ul class="stock-lista">${datos.historial.map(m => {
+                const conteo = m.accion === "conteo" || (!m.accion && m.motivo === "Conteo");
+                const origen = sitio(m.origen) || m.referencia_externa || "Procedencia sin registrar";
+                const destino = sitio(m.destino) || m.referencia_externa || "Destino sin registrar";
+                const ruta = conteo ? `Conteo físico en ${destino}` : `Desde ${origen} → Hacia ${destino}`;
+                const momento = m.fecha_movimiento?.split("-").reverse().join("/") || fecha.format(new Date(m.creado_en));
+                return `<li><div>
+                    <strong>${esc(articulos.get(m.codigo)?.descripcion || m.codigo)}</strong>
+                    <small class="stock-ruta-historial">${esc(ruta)}</small>
+                    <small>${esc([momento,m.motivo,m.responsable].filter(Boolean).join(" · "))}</small>
+                </div><strong>${numero(m.cantidad)}</strong></li>`;
+            }).join("")}</ul></details>`;
     }
 
     function renderizar() {
@@ -257,9 +275,11 @@
         const focoSelector = panel.contains(document.activeElement) && ["stock-lugar","stock-sector"].includes(document.activeElement.name)
             ? document.activeElement.name : "";
         const titulo = {lugares:"Stock por lugar",lavanderia:"Lavandería",huespedes:"Con huéspedes"}[vista];
+        const historialAbierto = mostrarUltimoMovimiento || panel.querySelector(".stock-historial")?.open;
+        mostrarUltimoMovimiento = false;
         panel.innerHTML = `<header class="inv-cabecera"><h1 id="stock-titulo">${titulo}</h1>${btn("actualizar","Actualizar")}</header>
             ${error ? `<p role="alert">${esc(error)}</p>` : ""}
-            ${datos ? ({lugares:verLugar,lavanderia,huespedes}[vista]() + historial())
+            ${datos ? ({lugares:verLugar,lavanderia,huespedes}[vista]() + historial(historialAbierto))
             : (error ? "" : '<p class="stock-secundario" role="status">Cargando stock…</p>')}`;
         const input = panel.querySelector('[name="stock-buscar"]');
         if (input) {
@@ -310,18 +330,57 @@
         else cargar();
     }
 
-    function destinosTraslado(origen) {
-        return ["recepcion","bodega","limpia",...cabanas()].filter(id => id !== origen);
+    const ubicacionesInventario = () => ["recepcion","bodega","limpia","sucia",...cabanas()];
+
+    function destinosDesde(origen) {
+        if (maquinas.includes(origen)) return ["secando","sucia"];
+        if (origen === "secando") return ["limpia","sucia"];
+        if (origen === "sucia") return [...maquinas,"externo"];
+        const dentro = ubicacionesInventario().filter(id => id !== origen);
+        if (Object.hasOwn(procedencias,origen)) return dentro;
+        return origen ? [...dentro,"externo"] : [...dentro,...maquinas,"secando","externo"];
     }
 
     function disponibles(op) {
+        if (!op.accion) return [];
         const {accion, origen, destino} = op;
         const soloLenceria = etapas.includes(origen) || etapas.includes(destino);
         return [...articulos.values()].filter(a => (!soloLenceria || a.categoria === "Lencería") &&
             (!["traslado","salida"].includes(accion) || saldo(a.codigo,origen) > 0));
     }
 
-    function abrirOperacion(tipo, ubicacion) {
+    function actualizarRuta() {
+        const op = operacion, form = dialogo.querySelector("form");
+        const desde = form.elements.origen.value;
+        const selector = form.elements.destino;
+        const valorAnterior = selector.value;
+        const destinosValidos = destinosDesde(desde);
+        const hacia = destinosValidos.includes(valorAnterior) ? valorAnterior : "";
+        selector.innerHTML = '<option value="">Seleccionar destino</option>' + opciones(destinosValidos,hacia);
+        selector.value = hacia;
+        const externo = Object.hasOwn(procedencias,desde);
+        op.origen = externo ? "" : desde;
+        op.destino = hacia === "externo" ? "" : hacia;
+        op.accion = !desde || !hacia ? "" : externo ? "entrada" : hacia === "externo" ? "salida" : "traslado";
+        op.referencia = desde === "bodega_naifi" ? sitio(desde) : "";
+        const detalle = desde === "externo" ? "Procedencia externa" : hacia === "externo" ? "Destino externo" : "";
+        const etiqueta = form.querySelector("[data-stock-referencia]");
+        etiqueta.hidden = !detalle;
+        etiqueta.querySelector("span").textContent = detalle;
+        form.elements.referencia_externa.required = Boolean(detalle);
+        form.elements.referencia_externa.disabled = !detalle;
+        form.elements.referencia_externa.placeholder = desde === "externo" ? "Nombre del proveedor o lugar" : "Lugar o motivo de la salida";
+        if (!detalle) form.elements.referencia_externa.value = "";
+        form.elements.buscar.disabled = !op.accion;
+
+        if (op.accion) {
+            const validos = new Set(disponibles(op).map(a => a.codigo));
+            for (const codigo of op.items.keys()) if (!validos.has(codigo)) op.items.delete(codigo);
+        }
+        mostrarItems();
+    }
+
+    function abrirOperacion(tipo, ubicacion, codigo = "") {
         if (!datos?.puede_gestionar || dialogo.open) return;
         const flujos = {
             cargar:["sucia",ubicacion,"Iniciar lavado"],
@@ -331,49 +390,65 @@
             recoger:[ubicacion,"sucia","Recoger ropa sucia"],
         };
         const flujo = flujos[tipo];
-        const cerrado = Boolean(flujo);
         operacion = {
-            accion:cerrado ? "traslado" : tipo, tipo,
-            origen:flujo?.[0] || (["traslado","salida"].includes(tipo) ? ubicacion : ""),
-            destino:flujo?.[1] || (["conteo","entrada"].includes(tipo) ? ubicacion : ""),
-            titulo:flujo?.[2] || ({conteo:"Registrar conteo físico",entrada:"Registrar entrada",salida:"Registrar salida",traslado:"Trasladar artículos"}[tipo]),
-            items:new Map(), esperado:{}, solicitud:null,
+            accion:flujo ? "traslado" : tipo === "conteo" ? "conteo" : "", tipo,
+            origen:flujo?.[0] || "",
+            destino:flujo?.[1] || (tipo === "conteo" ? ubicacion : ""),
+            titulo:flujo?.[2] || (tipo === "conteo" ? "Registrar conteo físico" : "Registrar movimiento"),
+            items:new Map(), esperado:{}, solicitud:null, referencia:"",
         };
         const op = operacion;
         if (["secar","secado_total","descargar"].includes(tipo)) {
             for (const [codigo, n] of piezas(op.origen)) op.items.set(codigo,n);
         }
-        const descripcion = [sitio(op.origen),sitio(op.destino)].filter(Boolean).join(" → ");
+        const editable = tipo === "movimiento";
         dialogo.innerHTML = `<form>
             <div class="inv-cabecera"><h2 id="stock-dialogo-titulo">${esc(op.titulo)}</h2>${btn("cerrar","Cerrar")}</div>
-            ${descripcion ? `<p class="stock-secundario">${esc(descripcion)}</p>` : ""}
-            ${!cerrado && tipo === "traslado" ? `<label>Destino <select class="inv-control" name="destino" required>
-                <option value="">Seleccionar destino</option>${opciones(destinosTraslado(op.origen),"")}</select></label>` : ""}
-            <label>Buscar artículo <input type="search" name="buscar" class="inv-control" placeholder="Nombre o código" autocomplete="off"></label>
+            ${editable ? `<div class="inv-dos-campos stock-ruta">
+                <label>Desde <select class="inv-control" name="origen" required>
+                    <option value="">Seleccionar origen</option>
+                    ${opciones([...ubicacionesInventario(),...maquinas,"secando","sin_ubicar","bodega_naifi","externo"],ubicacion)}
+                </select></label>
+                <label>Hacia <select class="inv-control" name="destino" required></select></label>
+            </div>
+            <label data-stock-referencia hidden><span></span><input class="inv-control" name="referencia_externa" maxlength="160"></label>`
+            : flujo ? `<p class="stock-secundario">Desde ${esc(sitio(op.origen))} → Hacia ${esc(sitio(op.destino))}</p>`
+            : `<p class="stock-secundario">${esc(sitio(op.destino))} · Ingresa la cantidad física de cada artículo.</p>`}
+            <label>Buscar artículo <input type="search" name="buscar" class="inv-control" placeholder="Nombre o código" value="${esc(codigo)}" autocomplete="off"></label>
             <div class="stock-resultados" data-stock-resultados></div>
             <div data-stock-items></div>
-            <label>Nota opcional <input name="nota" class="inv-control" maxlength="250"></label>
+            ${editable ? `<details><summary>Fecha y responsable</summary><div class="inv-dos-campos">
+                <label>Fecha <input name="fecha" type="date" class="inv-control" min="1900-01-01" max="9999-12-31"></label>
+                <label>Responsable <input name="responsable" class="inv-control" maxlength="120"></label>
+            </div></details>` : ""}
+            <label>Nota opcional <input name="nota" class="inv-control" maxlength="1000"></label>
             <p role="alert" hidden></p>
             <div class="stock-acciones"><button type="submit" class="inv-boton" data-primario>Guardar</button></div>
         </form>`;
-        mostrarItems();
+        if (editable) actualizarRuta();
+        else mostrarItems();
         dialogo.showModal();
-        dialogo.querySelector('[name="buscar"]').focus();
+        dialogo.querySelector(editable ? (ubicacion ? '[name="destino"]' : '[name="origen"]') : '[name="buscar"]').focus();
     }
 
     function mostrarResultados() {
         const op = operacion;
+        const resultados = dialogo.querySelector("[data-stock-resultados]");
+        if (!op.accion) {
+            resultados.textContent = "Selecciona Desde y Hacia para elegir los artículos.";
+            return;
+        }
         const filtro = normalizar(dialogo.querySelector('[name="buscar"]').value);
         const lista = disponibles(op).filter(a => !op.items.has(a.codigo) && normalizar([a.descripcion,a.codigo,a.sector].join(" ")).includes(filtro));
         const sugeridos = op.destino === "recepcion" ? lista.sort((a,b) => Number(recepcion.includes(b.codigo)) - Number(recepcion.includes(a.codigo))) : lista;
-        dialogo.querySelector("[data-stock-resultados]").innerHTML = sugeridos.slice(0,6).map(a =>
+        resultados.innerHTML = sugeridos.slice(0,6).map(a =>
             btn("agregar-item", a.descripcion + (op.origen ? " · " + (saldo(a.codigo,op.origen) || 0) : ""), a.codigo)).join("")
             || '<p class="stock-secundario">No hay artículos para agregar.</p>';
     }
 
     function mostrarItems() {
         const op = operacion;
-        dialogo.querySelector("[data-stock-items]").innerHTML = [...op.items].map(([codigo,n]) => {
+        dialogo.querySelector("[data-stock-items]").innerHTML = op.accion ? [...op.items].map(([codigo,n]) => {
             const articulo = articulos.get(codigo);
             const actual = saldo(codigo,op.origen || op.destino);
             return `<div class="stock-item">
@@ -382,30 +457,41 @@
                     min="${op.accion === "conteo" ? 0 : 1}" max="${op.origen ? Math.min(actual,9_999_999) : 9_999_999}" step="1"
                     value="${esc(n)}" required></label>${btn("quitar-item","Quitar",codigo)}
             </div>`;
-        }).join("");
-        dialogo.querySelector('[type="submit"]').disabled = !op.items.size || (op.accion === "traslado" && !op.destino);
+        }).join("") : "";
+        dialogo.querySelector('[type="submit"]').disabled = !op.items.size || !op.accion;
         mostrarResultados();
     }
 
     dialogo.addEventListener("submit", async event => {
         event.preventDefault();
-        if (guardando || !operacion?.items.size) return;
+        if (guardando || !operacion?.accion || !operacion.items.size) return;
         const op = operacion, formulario = event.target;
         const aviso = formulario.querySelector('[role="alert"]');
+        const {elements} = formulario;
         const p_datos = {origen:op.origen || null,destino:op.destino || null,
-            articulos:Object.fromEntries(op.items),esperado:op.esperado,nota:formulario.elements.nota.value};
+            articulos:Object.fromEntries(op.items),esperado:op.esperado,nota:elements.nota.value,
+            referencia_externa: op.referencia || (!elements.referencia_externa?.disabled && elements.referencia_externa?.value.trim()) || null,
+            fecha:elements.fecha?.value || null,responsable:elements.responsable?.value.trim() || null};
+        if (elements.referencia_externa?.required && !p_datos.referencia_externa) {
+            aviso.textContent = "Ingresa la procedencia o el destino externo.";
+            aviso.hidden = false;
+            elements.referencia_externa.focus();
+            return;
+        }
         const firma = JSON.stringify(p_datos);
         if (op.solicitud?.firma !== firma) op.solicitud = {firma,id:idSolicitud()};
         guardando = true;
         aviso.hidden = true;
-        formulario.querySelectorAll("button,input,select").forEach(c => { c.disabled = true; });
+        const controles = formulario.querySelectorAll("button:not(:disabled),input:not(:disabled),select:not(:disabled)");
+        controles.forEach(c => { c.disabled = true; });
         try {
             const {error:e} = await window.haikuSupabase.rpc("haiku_stock_guardar_v1",
                 {p_accion:op.accion,p_datos,p_solicitud:op.solicitud.id});
             if (e) throw e;
             if (op !== operacion) return;
             dialogo.close();
-            avisoGuardado.textContent = "Stock actualizado.";
+            mostrarUltimoMovimiento = op.tipo === "movimiento";
+            avisoGuardado.textContent = mostrarUltimoMovimiento ? "Movimiento guardado." : "Stock actualizado.";
             avisoGuardado.hidden = false;
             clearTimeout(avisoTimer);
             avisoTimer = setTimeout(() => { avisoGuardado.hidden = true; }, 4000);
@@ -413,12 +499,12 @@
             await cargar();
         } catch (e) {
             if (op !== operacion) return;
-            aviso.textContent = ["P0001","22023","42501"].includes(e.code) ? e.message : "No se pudo guardar. Revisa la conexión y vuelve a intentar.";
+            aviso.textContent = ["P0001","22023","22007","22008","42501"].includes(e.code) ? e.message : "No se pudo guardar. Revisa la conexión y vuelve a intentar.";
             aviso.hidden = false;
         } finally {
             if (op === operacion) {
                 guardando = false;
-                formulario.querySelectorAll("button,input,select").forEach(c => { c.disabled = false; });
+                controles.forEach(c => { c.disabled = false; });
             }
         }
     });
@@ -449,11 +535,7 @@
         if (e.target.name.startsWith("cantidad-")) operacion.items.set(e.target.name.slice(9), e.target.value);
     });
     dialogo.addEventListener("change", e => {
-        if (e.target.name !== "destino") return;
-        operacion.destino = e.target.value;
-        const validos = new Set(disponibles(operacion).map(a => a.codigo));
-        for (const codigo of operacion.items.keys()) if (!validos.has(codigo)) operacion.items.delete(codigo);
-        mostrarItems();
+        if (["origen","destino"].includes(e.target.name)) actualizarRuta();
     });
     tabs.addEventListener("click", e => {
         const nueva = e.target.closest("[data-stock-vista]")?.dataset.stockVista;
@@ -499,6 +581,7 @@
             datos = null;
             error = "";
             operacion = null;
+            movimientoPendiente = null;
             guardando = false;
             if (dialogo.open) dialogo.close();
             dialogo.replaceChildren();
@@ -509,7 +592,15 @@
         cargar();
     }
 
-    window.HAIKU_STOCK_UBICACIONES = Object.freeze({abrir(ubicacion) {
+    window.HAIKU_STOCK_UBICACIONES = Object.freeze({
+    registrarMovimiento(codigo = "") {
+        if (!permitida()) return;
+        if (vista === "general" || !datos) {
+            movimientoPendiente = codigo;
+            abrirVista("lugares");
+        } else abrirOperacion("movimiento","",codigo);
+    },
+    abrir(ubicacion) {
         if (!permitida() || (!Object.hasOwn(destinos,ubicacion) && !/^cab:\d{1,2}$/.test(ubicacion) && ubicacion !== "lavanderia")) return;
         menu?.click();
         if (ubicacion === "lavanderia") abrirVista("lavanderia");
@@ -526,6 +617,7 @@
         sesion = "";
         datos = null;
         operacion = null;
+        movimientoPendiente = null;
         guardando = false;
         if (dialogo.open) dialogo.close();
         dialogo.replaceChildren();

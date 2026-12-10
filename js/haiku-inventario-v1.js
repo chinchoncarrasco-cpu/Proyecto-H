@@ -9,14 +9,9 @@
     const aviso = raiz.querySelector("[data-inv-aviso]");
     const estados = ["Disponible", "Crítico", "Agotado"];
     const numero = new Intl.NumberFormat("es-CL");
-    const fechas = new Intl.DateTimeFormat("en-CA", { timeZone:"America/Santiago", year:"numeric", month:"2-digit", day:"2-digit" });
     const codificar = (v) => String(v ?? "").replace(/[&<>"']/g, c => ({ "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;", "'":"&#39;" })[c]);
     const busqueda = (v) => v.normalize("NFD").replace(/\p{M}/gu,"").toLowerCase().trim();
     const fechaCorta = (v) => v ? v.split("-").reverse().join("/") : "—";
-    const fechaHoy = () => {
-        const partes = fechas.formatToParts(new Date());
-        return ["year","month","day"].map(tipo => partes.find(p => p.type === tipo).value).join("-");
-    };
     const medidaIcono = new Set(["articulos","criticos","agotados","descargar","quitar"]);
     function icono(nombre) {
         const size = medidaIcono.has(nombre) ? 16 : 18;
@@ -279,10 +274,10 @@
         if (dialogo.open || (tipo !== "descargar" && !gestiona())) return;
         tipoDialogo = tipo;
         solicitud = null;
-        dialogo.dataset.panel = String(tipo==="agregar" || tipo==="movimiento");
+        dialogo.dataset.panel = String(tipo==="agregar");
         dialogo.dataset.movilHoja = String(tipo==="descargar");
         dialogo.dataset.previa = "false";
-        const titulo = {agregar:"Agregar artículo",movimiento:"Registrar movimiento",retirar:"Quitar de la lista",descargar:"Descargar inventario"}[tipo];
+        const titulo = {agregar:"Agregar artículo",retirar:"Quitar de la lista",descargar:"Descargar inventario"}[tipo];
         let campos, acciones;
         if (tipo === "agregar") {
             campos = `<label>Descripción<input class="inv-control" name="descripcion" required maxlength="200"></label>
@@ -291,18 +286,6 @@
                 <div class="inv-dos-campos"><label>Stock mínimo<input class="inv-control" name="stock_minimo" type="number" min="0" step="1" max="2147483647" value="0" required></label>
                 <label>Stock inicial (opcional)<input class="inv-control" name="stock_inicial" type="number" min="0" step="1" max="2147483647" value="0"></label></div>
                 <p class="inv-subtexto">El stock inicial se registra como una entrada.</p>`;
-        } else if (tipo === "movimiento") {
-            campos = `<div><p>Tipo de movimiento</p><div class="inv-dos-campos">
-                ${boton("tipo-entrada","Entrada",'aria-pressed="true"')}${boton("tipo-salida","Salida",'aria-pressed="false"')}</div></div>
-                <input type="hidden" name="tipo" value="entrada">
-                <label>Artículo<select class="inv-control" name="codigo" required>
-                ${articulos().map(x=>opcion(x.codigo,x.codigo+" · "+x.descripcion,a?.codigo||modelo.seleccion)).join("")}</select></label>
-                <div class="inv-dos-campos"><label>Cantidad<input class="inv-control" name="cantidad" type="number" min="1" step="1" max="2147483647" required></label>
-                <label>Fecha<input class="inv-control" name="fecha" type="date" value="${fechaHoy()}" min="1900-01-01" max="9999-12-31" required></label></div>
-                <div class="inv-ficha-saldo"><div><span class="inv-subtexto">Stock actual</span><strong data-stock-actual></strong></div>
-                <div><span class="inv-subtexto">Stock resultante</span><strong data-stock-resultante></strong></div></div>
-                <label>Responsable<input class="inv-control" name="responsable" maxlength="120" placeholder="Nombre (opcional)"></label>
-                <label>Comentario<textarea class="inv-control" name="comentario" maxlength="1000" rows="3" placeholder="Agregar un comentario (opcional)"></textarea></label>`;
         } else if (tipo === "retirar") {
             campos = `<p>¿Quitar <strong>${codificar(a.descripcion)}</strong> de Existencias?</p>
                 <p class="inv-subtexto">${codificar(a.codigo)} · Stock registrado ${numero.format(a.stock)}</p>
@@ -315,23 +298,12 @@
                     +icono("descargar"), "", "inv-opcion-archivo")).join("")}`;
         }
         acciones = tipo==="descargar" ? "" : `<div class="inv-acciones">${boton("cerrar","Cancelar")}
-            <button class="inv-boton" type="submit" data-primario>${tipo==="agregar"?"Guardar artículo":tipo==="retirar"?"Quitar de la lista":"Guardar movimiento"}</button></div>`;
+            <button class="inv-boton" type="submit" data-primario>${tipo==="agregar"?"Guardar artículo":"Quitar de la lista"}</button></div>`;
         dialogo.innerHTML = `<form><div class="inv-cabecera"><h2 id="inv-dialogo-titulo">${titulo}</h2>${boton("cerrar","Cerrar","data-plano")}</div>
             <fieldset>${campos}</fieldset><p role="alert" hidden></p>${acciones}</form>`;
         dialogo.showModal();
-        if (tipo === "movimiento") previsualizarStock();
     }
 
-    function previsualizarStock() {
-        const form = dialogo.querySelector("form");
-        const a = articulos().find(i=>i.codigo===form.elements.codigo.value);
-        if (!a) return;
-        const cantidad = Number(form.elements.cantidad.value || 0);
-        const salida = form.elements.tipo.value === "salida";
-        form.querySelector("[data-stock-actual]").textContent = numero.format(a.stock);
-        form.querySelector("[data-stock-resultante]").textContent = numero.format(a.stock+(salida?-cantidad:cantidad));
-        form.elements.cantidad.setCustomValidity(salida&&cantidad>a.stock ? "La cantidad supera el stock disponible." : "");
-    }
     function bloqueo(estado) {
         guardando = estado;
         dialogo.querySelectorAll("button,fieldset").forEach(b=>{ b.disabled=estado; });
@@ -393,7 +365,7 @@
             dialogo.close();
             if (tipo === "agregar") modelo.seleccion = data.codigo;
             if (tipo === "retirar") modelo.ficha = false;
-            temporal(tipo==="agregar"?"Artículo agregado.":tipo==="retirar"?"Artículo retirado de Existencias.":"Movimiento registrado.");
+            temporal(tipo==="agregar"?"Artículo agregado.":"Artículo retirado de Existencias.");
             document.dispatchEvent(new Event("haiku:inventario-actualizado"));
             await cargarCatalogo();
         } catch (error) {
@@ -433,17 +405,8 @@
         if (accion === "cerrar" || e.target === dialogo) dialogo.close();
         if (accion?.startsWith("archivo-")) previsualizarArchivo(accion.slice(8));
         if (accion?.startsWith("guardar-archivo-")) descargar(accion.slice(16));
-        if (accion === "tipo-entrada" || accion === "tipo-salida") {
-            dialogo.querySelector("[name=tipo]").value = accion.slice(5);
-            dialogo.querySelectorAll("[aria-pressed]").forEach(b=>b.setAttribute("aria-pressed",String(b.dataset.accion===accion)));
-            previsualizarStock();
-        }
     });
     dialogo.addEventListener("cancel", e=>{ if (guardando) e.preventDefault(); });
-    dialogo.addEventListener("input", ()=>{ if (tipoDialogo==="movimiento") previsualizarStock(); });
-    dialogo.addEventListener("change", e=>{
-        if (tipoDialogo==="movimiento" && e.target.name==="codigo") previsualizarStock();
-    });
     cuerpo.addEventListener("click", e => {
         const b = e.target.closest("[data-accion]") || e.target.closest("tr[data-codigo]");
         if (!b) return;
@@ -485,10 +448,13 @@
             modelo.filtrosMov.pagina += accion.endsWith("anterior") ? -1 : 1;
             cargarMovimientos();
         } else if (accion === "actualizar") cargarCatalogo();
-        else {
+        else if (accion === "movimiento" || accion === "movimiento-ficha") {
+            if (gestiona()) window.HAIKU_STOCK_UBICACIONES?.registrarMovimiento(accion === "movimiento-ficha" ? modelo.seleccion : "");
+            return;
+        } else {
             const articulo = seleccionado();
             if (accion === "retirar" && !articulo) return;
-            abrirDialogo(accion === "movimiento-ficha" ? "movimiento" : accion,articulo);
+            abrirDialogo(accion,articulo);
             return;
         }
         renderizar();

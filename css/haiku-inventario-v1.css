@@ -313,6 +313,10 @@
 .stock-lista li { padding: 5px 0; border-top: 1px solid var(--cereza-linea); }
 .stock-dialogo form { padding: 16px; }
 .stock-dialogo form > label { margin-top: 8px; }
+.stock-dialogo details summary { cursor: pointer; color: var(--cereza-secundario); }
+.stock-dialogo details .inv-dos-campos { margin-top: 8px; }
+.stock-ruta select { min-width: 0; text-overflow: ellipsis; }
+.stock-ruta-historial { color: var(--cereza-texto) !important; }
 .stock-item { padding: 5px 0; border-top: 1px solid var(--cereza-linea); }
 .stock-item label { flex: 1; min-width: 0; }
 .stock-item input { width: 6rem; }
