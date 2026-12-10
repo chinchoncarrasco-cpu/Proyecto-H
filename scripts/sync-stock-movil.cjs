@@ -15,6 +15,7 @@ const puente = `
     let seq = 0;
     let initialized = false;
     let location = '';
+    let movimiento = '';
     const pending = new Map();
     function send(message) {
         const value = {channel,...message};
@@ -30,7 +31,11 @@ const puente = `
                 window.haikuSesion = {auth:{id:'native'}};
                 window.dispatchEvent(new Event('haiku:auth-ready'));
             }
-            if (value.location && location !== value.location) {
+            if (value.movimiento && movimiento !== value.movimiento) {
+                movimiento = value.movimiento;
+                window.HAIKU_STOCK_UBICACIONES?.registrarMovimiento(movimiento === 'nuevo' ? '' : movimiento);
+                send({type:'movimiento-solicitado',movimiento});
+            } else if (value.location && location !== value.location) {
                 location = value.location;
                 window.HAIKU_STOCK_UBICACIONES?.abrir(location);
             } else if (value.type === 'sync') document.dispatchEvent(new Event('haiku:stock-actualizado'));
