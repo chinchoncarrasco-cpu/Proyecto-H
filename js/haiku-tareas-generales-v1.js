@@ -231,7 +231,7 @@
         const focoHistorial = document.activeElement?.dataset?.tgOpen;
         if (!forzar && !focoHistorial && !document.activeElement?.hasAttribute?.('data-tg-history-retry') && raiz.contains(document.activeElement) && document.activeElement?.matches?.('input,textarea,select,button')) return;
         const dia = dias.get(fechaVista), datos = dia?.datos;
-        const encabezado = '<div class="cb-section-head"><div><h2 id="cabinsGeneralTasksTitle">Tareas generales</h2><p>Limpieza de áreas comunes y lavandería</p></div><div class="tg-header-actions"><button type="button" class="cb-text-action" data-tg-refresh>Actualizar turno</button><button type="button" class="cb-outline" data-tg-global-history aria-expanded="' + historialAbierto + '">Historial</button></div></div>';
+        const encabezado = '<div class="cb-section-head"><div><h2 id="cabinsGeneralTasksTitle">Tareas generales</h2><p>Limpieza de áreas comunes y lavandería</p></div><div class="tg-header-actions">' + (window.haikuTienePermiso?.("inventario.ver") ? '<button type="button" class="cb-outline" data-tg-stock>Stock de Lavandería</button>' : '') + '<button type="button" class="cb-text-action" data-tg-refresh>Actualizar turno</button><button type="button" class="cb-outline" data-tg-global-history aria-expanded="' + historialAbierto + '">Historial</button></div></div>';
         if (!usuario || usuario !== usuarioActual() || !cliente()?.rpc) {
             raiz.innerHTML = `${encabezado}<p class="tg-meta">Inicia sesión en el panel para consultar las tareas generales.</p>`; return;
         }
@@ -271,6 +271,10 @@
     raiz.addEventListener('click', evento => {
         const boton = evento.target.closest('button');
         if (!boton || !raiz.contains(boton)) return;
+        if (boton.hasAttribute('data-tg-stock')) {
+            window.HAIKU_STOCK_UBICACIONES?.abrir('lavanderia');
+            return;
+        }
         if (boton.hasAttribute('data-tg-refresh')) {
             const fecha = fechaVista;
             void cargar(fecha, { forzar: true }).then(() => renderizar(true));

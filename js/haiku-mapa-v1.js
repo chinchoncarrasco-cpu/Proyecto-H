@@ -17,6 +17,7 @@
     const viewKey = "haiku:mapa:vista:v1";
     const rpc = Object.freeze({
         snapshot: "haiku_mapa_dia_v1",
+        stock: "haiku_stock_leer_v1",
         save: "haiku_mapa_guardar_v1",
         vehicleFavorites: "haiku_mapa_vehiculos_favoritos_v1",
         cabinMobility: "haiku_mapa_registrar_movilidad_v1",
@@ -38,6 +39,8 @@
     const theme = () => root.dataset.haikuTema === "oscuro" ? "dark" : "light";
     const uuid = value => typeof value === "string" && /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(value);
     const guestMethods = new Set(["guestTags","guestSigned","guestPhoto","guestVehiclePhotos"]);
+    const canReadStock = () => window.haikuTienePermiso?.("inventario.ver") === true;
+    const stockZone = zona => typeof zona === "string" && /^(recepcion|lavanderia|cab:(?:[1-9]|10|11))$/.test(zona);
     const canReadGuest = () => window.haikuTienePermiso?.("huespedes.ver");
     let frame = null, user = null, ready = false, initialSnapshot = null;
     let activeMap = "haiku", cajonFrame = null, cajonUser = null;
@@ -228,7 +231,7 @@
         frame.setAttribute("data-haiku-mapa-interno", "");
         frame.setAttribute("sandbox", "allow-scripts allow-forms");
         frame.referrerPolicy = "no-referrer";
-        frame.src = "assets/mapa/recinto.html?v=22";
+        frame.src = "assets/mapa/recinto.html?v=23";
         user = identity();
         // Read today's map while the sandboxed document loads.
         initialSnapshot = query("snapshot", {});
@@ -247,6 +250,8 @@
             }
         } else if (method === "reservation" && uuid(args.id) && canReadGuest()) {
             window.HAIKU_RESUMEN_RESERVA_SITES_V1?.abrirPorId(args.id, frame);
+        } else if (method === "stock" && canReadStock() && (stockZone(args.lugar) || args.lugar === "bodega")) {
+            window.HAIKU_STOCK_UBICACIONES?.abrir(args.lugar);
         } else if (method === "cleaning" && Number.isInteger(args.number) && args.number >= 1 && args.number <= 11
             && typeof args.fecha === "string" && /^\d{4}-\d{2}-\d{2}$/.test(args.fecha)) {
             if (typeof fechaSeleccionada !== "undefined" && fechaSeleccionada !== args.fecha) {
@@ -276,7 +281,7 @@
         if (msg.type === "ready") {
             if (!isOpen()) { clearFrame(); return; }
             ready = true;
-            post({type:"init", theme:theme(), camera:restoreCamera()});
+            post({type:"init", theme:theme(), camera:restoreCamera(), stock:canReadStock()});
             return;
         }
         if (msg.type === "camera" && ready) {
@@ -296,6 +301,10 @@
         }
         if (["reservationState","reservationChange"].includes(msg.method) && !window.haikuTienePermiso?.("reservas.ver")) {
             post({type:"reply",id:msg.id,error:{message:"Esta ficha requiere permiso para ver Reservas.",code:"42501"}});
+            return;
+        }
+        if (msg.method === "stock" && (!canReadStock() || !stockZone(msg.args.p_vista))) {
+            post({type:"reply",id:msg.id,error:{message:"No tienes acceso al stock de este lugar.",code:"42501"}});
             return;
         }
         const first = msg.method === "snapshot" ? initialSnapshot : null;

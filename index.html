@@ -57,7 +57,7 @@
     <link rel="stylesheet" href="css/haiku-pago-servicio-sin-fecha-v1.css">
     <link rel="stylesheet" href="css/haiku-tema-legibilidad-v1.css">
     <link rel="stylesheet" href="css/haiku-cereza-v1.css?v=1">
-    <link rel="stylesheet" href="css/haiku-inventario-v1.css?v=2">
+    <link rel="stylesheet" href="css/haiku-inventario-v1.css?v=3">
     <link rel="stylesheet" href="css/haiku-fuente-informativa-v1.css?v=3">
     <link rel="stylesheet" href="css/haiku-mapa-v1.css?v=2">
     <link rel="stylesheet" href="css/haiku-vista-dividida-v1.css">
@@ -4188,9 +4188,18 @@
 </section>
 
 <section id="seccion-inventario" class="seccion-app" aria-labelledby="inventario-titulo">
-    <div data-inv-contenido></div>
+    <nav class="inv-tabs stock-tabs" data-stock-tabs aria-label="Inventario y Lavandería" hidden>
+        <button type="button" class="inv-tab" data-stock-vista="lugares" aria-pressed="true">Por lugar</button>
+        <button type="button" class="inv-tab" data-stock-vista="lavanderia" aria-pressed="false">Lavandería</button>
+        <button type="button" class="inv-tab" data-stock-vista="huespedes" aria-pressed="false">Con huéspedes</button>
+        <button type="button" class="inv-tab" data-stock-vista="general" aria-pressed="false">Inventario general</button>
+    </nav>
+    <div data-stock-panel></div>
+    <p class="inv-aviso" data-stock-aviso role="status" hidden></p>
+    <div data-inv-contenido hidden></div>
     <p class="inv-aviso" data-inv-aviso aria-live="polite" hidden></p>
     <dialog class="inv-dialogo" aria-labelledby="inv-dialogo-titulo"></dialog>
+    <dialog class="inv-dialogo stock-dialogo" data-stock-dialogo aria-labelledby="stock-dialogo-titulo"></dialog>
 </section>
 
 <section id="seccion-huespedes" class="seccion-app" aria-labelledby="huespedes-titulo">
@@ -4788,21 +4797,22 @@
     <script src="js/revision-plantilla-v1.js"></script>
     <script src="js/checklist.js?v=plantilla-2"></script>
     <script src="js/app.js"></script>
-    <script src="js/haiku-inventario-v1.js?v=2"></script>
+    <script src="js/haiku-inventario-v1.js?v=3"></script>
+    <script src="js/haiku-stock-ubicaciones-v1.js?v=1"></script>
     <script type="module" src="js/haiku-fuente-informativa-v1.js?v=3"></script>
-    <script src="js/haiku-mapa-v1.js?v=36"></script>
+    <script src="js/haiku-mapa-v1.js?v=37"></script>
     <script src="js/haiku-buscador-reservas-v1.js"></script>
     <script src="js/cabanas.js"></script>
     <script src="js/checklist-optimista-v1.js"></script>
     <script src="js/haiku-repaso-checklist-v1.js"></script>
     <script src="js/cabin-context-v1.js?v=1"></script>
     <script src="js/cabin-context-ui-v1.js?v=1"></script>
-    <script src="js/checkout-workflow-v2.js?v=13"></script>
+    <script src="js/checkout-workflow-v2.js?v=14"></script>
     <script src="js/checkout-core-v1.js?v=5"></script>
     <script src="js/checkout-ui-v2.js?v=12"></script>
     <script src="js/cabanas-espacios-v1.js?v=5"></script>
     <script src="js/sites-cabanas-v1.js?v=tareas-20261120"></script>
-    <script src="js/haiku-tareas-generales-v1.js?v=3"></script>
+    <script src="js/haiku-tareas-generales-v1.js?v=4"></script>
     <script src="js/sites-resumen-drawer-v1.js"></script>
     <script src="js/haiku-reserva-estado-manual-v1.js"></script>
     <script src="js/sites-resumen-reserva-v1.js"></script>
