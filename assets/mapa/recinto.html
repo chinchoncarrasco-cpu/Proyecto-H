@@ -112,6 +112,7 @@ h1 {font-size:clamp(17px, 2.6vw, 25px); letter-spacing:-.025em; margin-right:aut
 #add {flex:none; white-space:nowrap}
 #filters {display:flex; gap:5px; max-width:100%; overflow:auto; scrollbar-width:none}
 #filters button {white-space:nowrap}
+#clear-parking {color:var(--accent)}
 #status {width:100%; color:var(--sub); font-size:12px}
 .content {display:flex; flex:1; min-height:0; position:relative}
 #viewport {flex:1; min-width:0; position:relative; overflow:hidden; isolation:isolate; background:var(--map); touch-action:none; cursor:grab; outline-offset:-3px}
@@ -337,6 +338,7 @@ textarea {min-height:59px; resize:vertical}
       <button type="button" data-filter="all" aria-pressed="true">Todo</button>
       <button type="button" data-filter="cabins">Cabañas</button>
       <button type="button" data-filter="parking">Vehículos</button>
+      <button id="clear-parking" type="button" aria-label="Limpiar estacionamiento" hidden>Limpiar autos</button>
       <button type="button" data-filter="services">Servicios</button>
       <button type="button" data-filter="people">Personas</button>
       <button type="button" data-filter="tasks">Tareas</button>
@@ -1221,6 +1223,7 @@ const cabinAgenda = number => list(data().agenda).filter(s =>
 const agendaLabel = service => service.hora.slice(0,5) + ' · ' + (service.nombre || 'Servicio');
 const item = id => data().elementos.find(x => x.id === id);
 const bayRecord = n => data().elementos.find(x => x.tipo === 'vehiculo' && x.puesto === n);
+const parkingVehicles = () => data().elementos.filter(x => x.tipo === 'vehiculo' && parkingSlot(x.puesto));
 const cabinRow = n => data().cabanas.find(row => row.numero === n);
 const arrivedWithoutVehicle = id => Boolean(data().movilidad?.[id]?.llegada_medio);
 function cabinMobility(n) {
@@ -1491,6 +1494,9 @@ function applyTheme(theme) {
 }
 function draw() {
   tooltip.hidden = true;
+  const clearParking = byId('clear-parking');
+  clearParking.hidden = state.filter !== 'parking' || data().permisos.vehiculo !== true;
+  clearParking.disabled = !parkingVehicles().length;
   const definitions = createSvg('defs');
   const light = createSvg('radialGradient', { id:'cabin-light', cx:'.55', cy:'.43', r:'.64' });
   light.append(createSvg('stop', { offset:'0%', 'stop-color':'#ffe3a3', 'stop-opacity':.20 }),
@@ -2776,6 +2782,45 @@ function confirmChange(entry, action, back, title) {
   form(title, '', [el('p', entry.tipo === 'vehiculo' ? entry.datos.patente : 'Confirma el cambio del marcador.')],
     async () => { await change.run(action, {}); return back; }, back, 'Confirmar');
 }
+function showClearParking() {
+  if (state.saving || state.placing || data().permisos.vehiculo !== true) return;
+  const vehicles = parkingVehicles();
+  if (!vehicles.length) return;
+  const edits = vehicles.map(car => changes('vehiculo', car));
+  const vehicleCount = count => count + (count === 1 ? ' vehículo' : ' vehículos');
+  const returnToParking = () => {
+    closeDetail();
+    const trigger = byId('clear-parking');
+    (trigger.disabled || trigger.hidden ? document.querySelector('[data-filter="parking"]') : trigger).focus();
+  };
+  form('Limpiar estacionamiento', '', [
+    el('p', 'Se quitarán del mapa ' + vehicleCount(vehicles.length) + ', incluidos los que figuran fuera del recinto.'),
+    el('p', 'Los favoritos y los vehículos guardados en las fichas se conservan.', 'subtle'),
+  ], async () => {
+    const results = await Promise.allSettled(edits.map(edit => edit.run('retirar', {})));
+    const removed = new Set(edits.filter((edit, i) => results[i].status === 'fulfilled'
+      && results[i].value?.id === edit.id).map(edit => edit.id));
+    await refresh(true);
+    return () => {
+      if (state.data) {
+        state.data.elementos = data().elementos.filter(car => !removed.has(car.id));
+        state.parking = parkingForHostedStays();
+        draw();
+        const active = new Set(parkingVehicles().map(car => car.id));
+        const remaining = edits.filter(edit => active.has(edit.id)).length;
+        const count = vehicles.length - remaining;
+        const report = count === 0 ? 'No se pudo quitar ningún vehículo.'
+          : count === 1 ? 'Se quitó 1 vehículo.' : 'Se quitaron ' + vehicleCount(count) + '.';
+        status(remaining
+          ? report + (remaining === 1 ? ' Queda ' : ' Quedan ') + vehicleCount(remaining)
+            + ' de la selección. Revisa el mapa antes de volver a limpiar.'
+          : active.size ? report + ' El mapa muestra ' + vehicleCount(active.size) + ' fuera de la selección original.'
+          : report);
+      }
+      returnToParking();
+    };
+  }, returnToParking, 'Quitar todos');
+}
 function parkingMoveProblem(car, number) {
   if (!parkingSlot(number) || number === car.puesto) return 'Elige otro puesto.';
   if (bayRecord(number)) return 'Ese puesto ya está ocupado.';
@@ -3304,7 +3349,7 @@ viewport.addEventListener('wheel', e => {
   zoomAt(view.scale*Math.exp(-dy*.0021),mapPoint(e));
 },{ passive:false });
 viewport.addEventListener('keydown', e => {
-  if (e.target.closest('button')) return;
+  if (state.saving || e.target.closest('button')) return;
   const ref = findRef(e.target);
   if (ref && ['Enter',' '].includes(e.key)) { e.preventDefault(); showDetail(ref); return; }
   if (e.key === 'Escape') {
@@ -3353,6 +3398,7 @@ new ResizeObserver(resizeCamera).observe(viewport);
 byId('reload').onclick = refresh;
 byId('add').onclick = showAdd;
 byId('vehicle-favorites').onclick = () => { if (!state.saving) void showVehicleFavorites(); };
+byId('clear-parking').onclick = showClearParking;
 byId('close').onclick = closeDetail;
 byId('cancel-placement').onclick = cancelPlacement;
 byId('plus').onclick = () => zoomBy(zoomStep);
@@ -3361,9 +3407,10 @@ byId('center').onclick = () => { if (measure) center([width/2,height/2],fitScale
 for (const button of document.querySelectorAll('[data-sector]')) button.onclick = () => {
   centerSector(button.dataset.sector,true);
 };
-for (const button of byId('filters').querySelectorAll('button')) button.onclick = () => {
+for (const button of byId('filters').querySelectorAll('[data-filter]')) button.onclick = () => {
+  if (state.saving) return;
   state.filter = button.dataset.filter;
-  for (const other of byId('filters').querySelectorAll('button')) other.setAttribute('aria-pressed', String(other === button));
+  for (const other of byId('filters').querySelectorAll('[data-filter]')) other.setAttribute('aria-pressed', String(other === button));
   draw();
 };
 applyTheme(useTheme());

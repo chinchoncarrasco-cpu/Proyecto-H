@@ -54,6 +54,11 @@ async function check(browser, theme, phone) {
                     let data = window.parkingFixture;
                     if (message.method === 'save') {
                         const { p_accion:action, p_id:id, p_revision:revision } = message.args;
+                        if (action === 'retirar' && id === window.failedRetire) {
+                            window.HaikuMap.receive({channel:message.channel,type:'reply',id:message.id,
+                                error:{code:'40001',message:'El elemento cambió.'}});
+                            return;
+                        }
                         const entries = data.elementos;
                         const index = entries.findIndex(entry => entry.id === id);
                         const car = entries[index];
@@ -185,6 +190,46 @@ async function check(browser, theme, phone) {
         assert.equal(await bay(16).locator('.parking-car').count(),1);
         assert.equal(await page.evaluate(() => window.favoritesFixture[1].patente),undefined);
         assert(await details.evaluate(panel => panel.scrollWidth <= panel.clientWidth + 1));
+        const clear = page.getByRole('button', {name:'Limpiar estacionamiento'});
+        const vehicleFilter = page.getByRole('button', {name:'Vehículos', exact:true});
+        assert.equal(await clear.isVisible(),false);
+        await click(vehicleFilter);
+        await click(clear);
+        await details.getByText(/Se quitarán del mapa 3 vehículos/).waitFor();
+        await tapButton('Volver');
+        assert.equal(await bay(16).locator('.parking-car').count(),1);
+
+        await page.evaluate(() => {
+            window.failedRetire = 'v12';
+            window.parkingFixture.elementos.find(car => car.id === 'v9').datos.estacionado = false;
+            window.parkingFixture.elementos.push({id:'tarea1',tipo:'tarea',x:300,y:500,revision:1,
+                datos:{categoria:'general',estado:'pendiente',nota:'Prueba'}});
+        });
+        await refresh();
+        await bayWith(9,'data-vehicle-away').waitFor();
+        await click(clear);
+        await page.evaluate(() => {
+            window.parkingFixture.elementos.push({id:'nuevo2',tipo:'vehiculo',puesto:2,revision:1,
+                datos:{vehiculo:'Sedán',patente:'NUEVO2',estacionado:true}});
+        });
+        await tapButton('Quitar todos');
+        await page.locator('#status').getByText(/Se quitaron 2 vehículos.*Queda 1 vehículo/).waitFor();
+        assert.equal(await bay(9).locator('.parking-car').count(),0);
+        assert.equal(await bay(16).locator('.parking-car').count(),0);
+        assert.equal(await bay(12).locator('.parking-car').count(),1);
+        assert.equal(await bay(2).locator('.parking-car').count(),1);
+
+        await page.evaluate(() => { window.failedRetire = null; });
+        await click(clear);
+        await tapButton('Quitar todos');
+        await page.locator('#status').getByText('Se quitaron 2 vehículos.',{exact:true}).waitFor();
+        assert.equal(await page.locator('#regions .parking-car').count(),0);
+        assert.equal(await clear.isDisabled(),true);
+        assert.deepEqual(await page.evaluate(() => window.parkingFixture.elementos.map(row => row.id)),['tarea1']);
+        assert.equal(await page.evaluate(() => window.favoritesFixture.length),2);
+        await page.evaluate(() => { window.parkingFixture.permisos.vehiculo = false; });
+        await refresh();
+        await clear.waitFor({state:'hidden'});
         assert.deepEqual(errors,[]);
         console.log('Estacionamientos y favoritos verificados',theme,phone ? 'móvil' : 'escritorio');
     } finally {
