@@ -286,8 +286,37 @@ test('el aviso automático espera cambios en los datos y se ve antes de comproba
     assert.ok(h.nodos().some(x=>x.textContent.includes('Detecté cambios en el Libro')));
     assert.equal(h.botones().length,0);
     terminarRevision();await tick();
-    assert.equal(h.botones().length,1);assert.equal(h.calls(),1);
-    assert.equal(h.ids['haiku-asistente-mensajes'].children.length,1);
+    assert.equal(h.botones().length,0,'si ya está resuelto desaparece el aviso');
+    assert.equal(h.calls(),1);
+    assert.equal(h.ids['haiku-asistente-mensajes'].children.length,0);
+});
+test('la burbuja ignora abonos y datos personales y deja el informe completo disponible',async()=>{
+    const cambios=[{campo:'telefono',antes:'123',ahora:'456'},{campo:'adultos',antes:1,ahora:2}];
+    const informe=res({libro_actual:{generacion:2},modificadas:[{actual:row,cambios}],abonos:[{reservas:[]}]});
+    const h=interfaz(async()=>informe,{proyectar:true});
+    h.emitir('haiku:libro-version-cargada',eventoGoogle(2));await tick();
+    assert.equal(h.document.body.children.length,0);
+    assert.equal(h.ids['haiku-asistente-mensajes'].children.length,0);
+    const completo=await h.window.HAIKU_ASISTENTE_LIBRO_ACTUALIZACION_V1.obtenerResultado();
+    assert.equal(completo.abonos.length,1);
+    assert.equal(completo.modificadas[0].cambios.length,2);
+});
+test('la burbuja conserva estados, altas y retiros de servicios y notas en cambios mixtos',async()=>{
+    const cambios=[
+        {campo:'correo',antes:'a',ahora:'b'},
+        {campo:'estado_operativo',antes:'hospedada',ahora:'checked_out'},
+        {campo:'servicios',antes:[{concepto:'tonel'}],ahora:[]},
+        {campo:'notas_importantes',antes:[],ahora:['Dejar batas']}
+    ];
+    const informe=res({libro_actual:{generacion:2},modificadas:[{actual:row,cambios}],abonos:[{reservas:[]}]});
+    const h=interfaz(async()=>informe,{proyectar:true});
+    h.window.HAIKU_LIBRO_CONSULTAS={revalidarCambiosDetectados:async items=>({items,resueltos:[]})};
+    const api=h.window.HAIKU_ASISTENTE_LIBRO_ACTUALIZACION_V1;
+    const aviso=await api.obtenerResultadoAviso({soloBurbuja:true});
+    assert.deepEqual(Array.from(aviso.modificadas[0].cambios,c=>c.campo),['estado_operativo','servicios','notas_importantes']);
+    assert.equal(aviso.abonos.length,0);
+    assert.equal(aviso.incorporacion.listos.length,0);
+    assert.equal((await api.obtenerResultado()).modificadas[0].cambios.length,4);
 });
 test('el cotejo de abonos y el de cambios avanzan juntos y se comparte la lectura de abonos',async()=>{
     let resolverAbonos,consultasAbonos=0,consultasCambios=0;

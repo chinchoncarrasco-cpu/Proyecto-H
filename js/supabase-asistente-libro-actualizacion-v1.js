@@ -910,8 +910,39 @@
             return cambiosEnVentana(sinAvisosCerrados(fusionarHistorialCambios(registro,resultado,origen).cambios,cierres),resultado.ventana);
         }catch(_){return extraerCambiosDetectados(resultado,origen);}
     }
+    const camposBurbuja = new Set([
+        'estado_confirmacion', 'estado_operativo', 'servicios', 'notas_importantes', 'observaciones_libro'
+    ]);
+    const visibleEnBurbuja = cambio => camposBurbuja.has(cambio.campo);
+    function hayCambiosBurbuja(resultado) {
+        return ['nuevas', 'cancelaciones_confirmadas', 'ya_no_aparecen'].some(k => lista(resultado[k]).length)
+            || lista(resultado.modificadas).some(item => lista(item.cambios).some(visibleEnBurbuja));
+    }
+    function registrosBurbuja(registros) {
+        return lista(registros).flatMap(item => {
+            if (item.tipo !== 'modificacion') return [item];
+            const originales = lista(item.cambios);
+            const cambios = originales.filter(visibleEnBurbuja);
+            if (!cambios.length) return [];
+            // Las modificaciones mixtas se revisan en el informe completo para
+            // evitar que Incorporar aplique campos que la burbuja no muestra.
+            return cambios.length === originales.length ? [item] : [{...item, cambios, accionable:false}];
+        });
+    }
+    function proyectarBurbuja(resultado, registros, opciones) {
+        const visibles = registrosBurbuja(registros);
+        if (!visibles.length) return null;
+        const aviso = proyectarPendientesAviso(resultado, visibles, opciones);
+        aviso.abonos = [];
+        aviso.advertencias = [];
+        aviso.ambiguas = [];
+        aviso.no_comparables = [];
+        return aviso;
+    }
     async function obtenerResultadoAviso(opciones) {
+        const burbuja = opciones?.soloBurbuja === true;
         const resultado=await leerResultado(opciones);
+        if (burbuja && opciones.soloCambiosNuevos && !hayCambiosBurbuja(resultado)) return null;
         if (opciones?.soloCambiosNuevos) {
             if (generacionInforme(resultado) !== root.HAIKU_LIBRO_RESERVA_V1?.estado().generacion || resultado.estado === 'sin_linea_base') return null;
             if (!tieneCambiosDelLibro(resultado)) {
@@ -919,12 +950,15 @@
                 return resultado.estado === 'sin_cambios' && !lista(resultado.advertencias).length ? null : resultado;
             }
         }
+        const proyectar = burbuja ? proyectarBurbuja : proyectarPendientesAviso;
         const comprobacionAbonos=comprobarAbonos(resultado);
         try{
             const [pendientes]=await Promise.all([cachePendientesCompartida.obtener(resultado),comprobacionAbonos]);
             registroLeido.set(resultado,pendientes.registrosAviso);
-            const aviso=proyectarPendientesAviso(resultado,pendientes.registrosAviso,{resueltos:lista(pendientes.resueltos).length>0});
-            const {incorporacion,seleccion,porRevisar}=clasificarIncorporacionAviso(pendientes);
+            const aviso=proyectar(resultado,pendientes.registrosAviso,{resueltos:lista(pendientes.resueltos).length>0});
+            if (!aviso) return null;
+            const alcance = burbuja ? {...pendientes, items:registrosBurbuja(pendientes.items)} : pendientes;
+            const {incorporacion,seleccion,porRevisar}=clasificarIncorporacionAviso(alcance);
             incorporacion.pendientes=listarPendientesIngreso(resultado,porRevisar);
             aviso.incorporacion=incorporacion;
             if(seleccion.size){
@@ -938,7 +972,8 @@
             return aviso;
         }catch(_){
             const [registros]=await Promise.all([conservarRegistros(resultado),comprobacionAbonos]);
-            const aviso=proyectarPendientesAviso(resultado,registros,{sinVerificar:true});
+            const aviso=proyectar(resultado,registros,{sinVerificar:true});
+            if (!aviso) return null;
             aviso.incorporacion={listos:[],pendientes:[]};
             return aviso;
         }
@@ -976,7 +1011,7 @@
                 for (const avisar of observadores) avisar();
             }});
             const gLeida = resultado.libro_actual?.generacion;
-            if (gLeida != null && gLeida === generacion() && tieneCambiosDelLibro(resultado)) {
+            if (gLeida != null && gLeida === generacion() && hayCambiosBurbuja(resultado)) {
                 generacionConCambios = gLeida;
                 for (const avisar of observadoresCambios) avisar();
             }

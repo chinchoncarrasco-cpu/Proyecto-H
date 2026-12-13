@@ -69,7 +69,7 @@
             return {etiqueta:'Nota',texto:[notas(antes,'Se retiró'),notas(ahora,'Se agregó')].filter(Boolean).join(' · ')||'Se modificó una nota.'};
         }
         if (c.campo==='servicios') return detalleServicios(c);
-        const estados={pendiente_por_color:'Pendiente',confirmada_por_color:'Confirmada',sin_checkin:'Sin ingreso',hospedada:'Hospedada',checked_out:'Salida registrada',cancelada:'Cancelada',full_day:'Full Day',alojamiento:'Alojamiento'};
+        const estados={pendiente_por_color:'Pendiente',confirmada_por_color:'Confirmada',sin_checkin:'Sin ingreso',hospedada:'Hospedada',checked_out:'Salida registrada',cancelada:'Cancelada',no_show:'No Show',confirmada:'Confirmada',pendiente:'Pendiente',full_day:'Full Day',alojamiento:'Alojamiento'};
         if (['estado_confirmacion','estado_operativo','tipo_estadia'].includes(c.campo)) return {etiqueta:c.campo==='tipo_estadia'?'Estadía':'Estado',texto:`${estados[c.antes]||'Sin definir'} → ${estados[c.ahora]||'Sin definir'}`};
         const otros={titular:['Titular','Cambió el nombre del titular.'],operador:['Operador','Cambió el responsable de la reserva.'],rut_documento:['Documento','Cambió el RUT o documento.'],correo:['Contacto','Cambió el correo.'],telefono:['Contacto','Cambió el teléfono.'],pagos_pendientes:['Pagos','Cambió la información de pagos pendientes.']};
         const [etiqueta,texto]=otros[c.campo]||['Reserva','Cambió un dato de la reserva.'];return {etiqueta,texto};
@@ -621,7 +621,7 @@
             const generacion=root.HAIKU_LIBRO_RESERVA_V1?.estado?.().generacion;
             const vigente=()=>!toast&&root.HAIKU_LIBRO_RESERVA_V1?.estado?.().generacion===generacion;
             const {soloCambiosNuevos}=siguiente;
-            void api.obtenerResultadoAviso({soloCambiosNuevos}).then(resultado=>{
+            void api.obtenerResultadoAviso({soloCambiosNuevos,soloBurbuja:true}).then(resultado=>{
                 if(resultado&&vigente())mostrar({...resumir(resultado),resultado,soloCambiosNuevos});
             },()=>{if(vigente())mostrar(siguiente);});
         }
@@ -1209,7 +1209,7 @@
         const control=crearControlador({generacion:()=>root.HAIKU_LIBRO_RESERVA_V1?.estado().generacion,
             obtener:(alDetectar,{soloCambiosNuevos})=>{
                 const api=root.HAIKU_ASISTENTE_LIBRO_ACTUALIZACION_V1;
-                const opciones={alDetectar,soloCambiosNuevos};
+                const opciones={alDetectar,soloCambiosNuevos,soloBurbuja:true};
                 return api.obtenerResultadoAviso?.(opciones) ?? api.obtenerResultado(opciones);
             },mostrar,limpiar});
         root.addEventListener('haiku:libro-version-cargada',e=>{void control.cargar(e.detail);});

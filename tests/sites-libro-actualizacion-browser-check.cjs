@@ -259,9 +259,9 @@ async function comprobarCasosDelAviso(browser, url) {
                 {tipo:'retiro',anterior:reserva(14,'Reserva retirada',8),actual:null,
                     fuente_vigente:{estado:'ausencia_verificada'}}
             ];
-            const listaCompleta={tipo:'modificacion',actual:{...reserva(8,'Reserva completa',2),adultos:3},accionable:true,
-                cambios:[{campo:'adultos',antes:5,ahora:3,proyecto:2,accionable:true}],
-                vistaIncorporacion:{campos:[{etiqueta:'Adultos',anterior:'2',propuesto:'3'}],
+            const listaCompleta={tipo:'modificacion',actual:{...reserva(8,'Reserva completa',2),estado_operativo:'hospedada'},accionable:true,
+                cambios:[{campo:'estado_operativo',antes:'sin_checkin',ahora:'hospedada',proyecto:'sin_checkin',accionable:true}],
+                vistaIncorporacion:{campos:[{etiqueta:'Estado',anterior:'Sin ingreso',propuesto:'Hospedada'}],
                     notas:{retiradas:['Llegada a las 18:00'],añadidas:['Llegada a las 20:00 · contacto@example.test · DNI AB123456']}}};
             const anteriores=pendientes.slice(0,2).map((x,i)=>({...x,id:'anterior-'+i,
                 detectado_generacion:0,detectado_en:'2026-11-26T20:00:00Z'}));
@@ -330,7 +330,7 @@ async function comprobarCasosDelAviso(browser, url) {
         assert.equal(await ficha.getAttribute('aria-expanded'),'false');
         await ficha.hover();
         await vista.waitFor();
-        assert.match(await vista.innerText(),/Antes.*Se guardará.*Adultos.*2.*3/s);
+        assert.match(await vista.innerText(),/Antes.*Se guardará.*Estado.*Sin ingreso.*Hospedada/s);
         assert.match(await vista.innerText(),/Notas que se retirarán.*18:00.*Notas que se añadirán.*20:00/s);
         assert.doesNotMatch(await vista.innerText(),/contacto@example\.test|AB123456/);
         const posicion=await contenido.evaluate(el=>{
@@ -764,10 +764,14 @@ async function comprobarPendientesTrasConfirmar(browser,url){
             detail: { carga_manual: true, tenia_anterior: true, generacion: 1 }
         })));
         const announcement = page.locator('#haiku-asistente-mensajes .haiku-asistente-mensaje').filter({ hasText: 'Ver informe' }).last();
-        await announcement.locator('button').click();
+        await page.evaluate(async()=>{
+            const api=HAIKU_ASISTENTE_LIBRO_ACTUALIZACION_V1;
+            api.mostrarResultado(await api.obtenerResultado());
+        });
+        assert.equal(await announcement.count(),0,'sin cambios no hay aviso automático');
         const first = page.locator('.haku-actualizacion-sites').last();
         assert.equal(await first.count(), 1);
-        assert.equal(await page.evaluate(() => window.__opened), 1);
+        assert.equal(await page.evaluate(() => window.__opened), 0);
         assert.match(await first.locator('.haku-actualizacion-sites__mensaje').innerText(), /Las reservas no cambiaron respecto de la copia anterior del Libro/);
         assert.deepEqual(await first.locator('.haku-actualizacion-sites__metricas strong').allInnerTexts(), ['0', '0', '0', '0']);
         assert.deepEqual(await first.locator('.haku-prioridad-fila > .haku-actualizacion-sites__fila-vacia strong').allInnerTexts(), ['0', '0', '0', '0']);
@@ -1198,7 +1202,7 @@ async function comprobarPendientesTrasConfirmar(browser,url){
         assert.equal(await page.evaluate(()=>__opened),abiertosAntes);
         assert.equal(await page.locator('#haiku-asistente-texto').inputValue(),'Mi consulta sigue aquí');
         await burbuja.getByRole('button',{name:'Seguir con mi consulta',exact:true}).click();
-        // Los dos informativos se pueden leer en el aviso, sin entrar al informe.
+        // Los avisos de lectura quedan en el informe.
         await page.evaluate(()=>{
             __registration={version:1,cambios:[]};
             __generation=9;window.dispatchEvent(new Event('haiku:libro-cambio'));
@@ -1207,38 +1211,10 @@ async function comprobarPendientesTrasConfirmar(browser,url){
                     detalles:['Las noches escritas no coinciden con las fechas combinadas; confirmar ingreso/salida.']}))};
             window.dispatchEvent(new CustomEvent('haiku:libro-version-cargada',{detail:{carga_automatica:true,tenia_anterior:true,generacion:9}}));
         });
-        const categorias=burbuja.locator('.haku-libro-auto__prioridad'),filtrado=burbuja.locator('.haku-libro-auto__filtrado');
-        await categorias.last().waitFor();
-        for(const tema of ['claro','oscuro']){
-            await page.evaluate(t=>document.documentElement.dataset.haikuTema=t,tema);
-            for(const width of [1100,390,320]){
-                await page.setViewportSize({width,height:900});
-                await categorias.last().click();
-                assert.equal(await filtrado.locator('.haku-libro-auto__caso').count(),2);
-                assert.match(await filtrado.innerText(),/Versión anterior.*Oct26/s);
-                assert.match(await filtrado.innerText(),/Versión actual.*Oct26/s);
-                assert.match(await filtrado.innerText(),/La cantidad de noches escrita no coincide/);
-                assert.equal(await burbuja.locator('.haku-libro-auto__resumen').isVisible(),false,'sin duplicar el resumen');
-                assert.equal(await burbuja.evaluate(el=>el.scrollWidth<=el.clientWidth+1),true,`${tema} ${width}: filtro sin desbordes`);
-                assert.ok((await burbuja.locator('.haku-libro-auto__prioridades').boundingBox()).height<=30,'contadores compactos');
-                assert.notEqual(await categorias.last().evaluate(el=>getComputedStyle(el).boxShadow),'none','categoría seleccionada visible');
-                await categorias.first().click();
-                assert.match(await filtrado.innerText(),/No hay cambios ni avisos/);
-                assert.equal(await categorias.last().getAttribute('aria-expanded'),'false');
-                await categorias.first().press('Enter');
-                assert.equal(await filtrado.isVisible(),false);
-                assert.equal(await burbuja.locator('.haku-libro-auto__resumen').isVisible(),true);
-                await categorias.last().focus();await categorias.last().press('Space');
-                assert.equal(await filtrado.isVisible(),true,'acceso con teclado');
-                await categorias.last().press('Space');
-                assert.equal(await filtrado.isVisible(),false);
-            }
-        }
-        assert.equal(await page.evaluate(()=>__opened),abiertosAntes);
-        assert.equal(await page.locator('.haku-actualizacion-sites').count(),informesAntes);
+        await page.evaluate(()=>HAIKU_ASISTENTE_LIBRO_ACTUALIZACION_V1.obtenerResultado());
+        assert.equal(await burbuja.count(),0);
         assert.equal(await page.locator('#haiku-asistente-texto').inputValue(),'Mi consulta sigue aquí');
         // El mensaje de actualización usa el diseño aprobado, con categorías locales.
-        await burbuja.getByRole('button',{name:'Seguir con mi consulta',exact:true}).click();
         await page.evaluate(()=>{
             document.getElementById('haiku-asistente-texto').value='';
             document.getElementById('haiku-asistente-mensajes').replaceChildren();
@@ -1246,7 +1222,7 @@ async function comprobarPendientesTrasConfirmar(browser,url){
             const actual={titular:'Huésped Sintético',cabana:3,fecha_checkin:'2030-11-20',fecha_checkout:'2030-11-22'};
             __resultadoActual={estado:'ok',libro_actual:{generacion:10},
                 nuevas:Array.from({length:5},(_,i)=>({actual:{...actual,cabana:i+1,id:'alta-'+i}})),
-                modificadas:Array.from({length:2},(_,i)=>({actual:{...actual,cabana:i+6,id:'cambio-'+i},cambios:[{campo:'adultos',antes:2,ahora:3}]})),
+                modificadas:Array.from({length:2},(_,i)=>({actual:{...actual,cabana:i+6,id:'cambio-'+i},cambios:[{campo:'estado_operativo',antes:'hospedada',ahora:'checked_out'}]})),
                 advertencias:Array.from({length:3},()=>({version:'actual',hoja:'Nov30',motivo:'Aviso sintético de lectura'}))};
             window.dispatchEvent(new CustomEvent('haiku:libro-version-cargada',{detail:{carga_automatica:true,tenia_anterior:true,generacion:10}}));
         });
@@ -1255,7 +1231,7 @@ async function comprobarPendientesTrasConfirmar(browser,url){
         await burbuja.getByRole('button',{name:'Cerrar',exact:true}).click();
         assert.equal(await resumen.locator('.haku-libro-resumen__titulo').innerText(),'7 cambios en el Libro');
         assert.deepEqual(await resumen.locator('.haku-libro-resumen__cifras > span').allInnerTexts(),['5 agregadas','2 modificadas','0 no aparecen']);
-        assert.match(await resumen.locator('.haku-libro-resumen__aviso').innerText(),/3 datos por revisar/);
+        assert.doesNotMatch(await resumen.innerText(),/datos por revisar/);
         assert.doesNotMatch(await resumen.innerText(),/Encontré|Para organizar la revisión/);
         const prioridades=resumen.locator('.haku-libro-resumen__prioridad'),region=resumen.locator('.haku-libro-auto__filtrado');
         const informesAntesResumen=await page.locator('.haku-actualizacion-sites').count();
@@ -1285,7 +1261,7 @@ async function comprobarPendientesTrasConfirmar(browser,url){
                 if(capturas)await resumen.screenshot({path:path.join(capturas,`resumen-${tema}-${width}.png`)});
                 await prioridades.last().press('Enter');
                 assert.equal(await region.isVisible(),true);
-                assert.equal(await region.locator('.haku-libro-auto__caso').count(),10);
+                assert.equal(await region.locator('.haku-libro-auto__caso').count(),7);
                 assert.equal(await prioridades.last().getAttribute('aria-expanded'),'true');
                 await prioridades.last().press('Space');
                 assert.equal(await region.isVisible(),false);
@@ -1318,8 +1294,7 @@ async function comprobarPendientesTrasConfirmar(browser,url){
         assert.equal(await prioridades.count(),4);
         for(const b of await prioridades.all())assert.equal(await b.isDisabled(),true);
         assert.deepEqual(await prioridades.locator('span').allInnerTexts(),['Hoy','Mañana','Próximos','Info']);
-        await resumen.getByRole('button',{name:'3 datos por revisar',exact:true}).click();
-        assert.equal(await region.locator('.haku-libro-auto__caso').count(),3,'un aviso anterior permite leer su instantánea');
+        assert.equal(await resumen.locator('.haku-libro-resumen__ver-datos').count(),0);
         await page.evaluate(()=>{
             __registration={version:1,cambios:[]};
             document.getElementById('haiku-asistente-mensajes').replaceChildren();
@@ -1337,28 +1312,11 @@ async function comprobarPendientesTrasConfirmar(browser,url){
             await page.evaluate(t=>document.documentElement.dataset.haikuTema=t,tema);
             for(const width of [1100,390,320]){
                 await page.setViewportSize({width,height:900});
-                await botonDatos.press('Enter');
-                assert.equal(await principal.isVisible(),false);assert.equal(await region.isVisible(),true);
-                assert.equal(await region.locator('.haku-libro-auto__caso').count(),2);
-                assert.match(await region.innerText(),/Versión anterior[\s\S]*Versión actual/);
-                assert.match(await region.innerText(),/La cantidad de noches escrita no coincide/);
-                assert.doesNotMatch(await region.innerText(),/Se agregó una reserva/);
-                assert.equal(await botonDatos.innerText(),'Volver al resumen');
-                assert.equal(await botonDatos.getAttribute('aria-expanded'),'true');
+                assert.equal(await botonDatos.count(),0);
+                assert.equal(await principal.isVisible(),true);
                 assert.equal(await resumen.evaluate(el=>el.scrollWidth<=el.clientWidth+1),true);
-                if(capturas)await resumen.screenshot({path:path.join(capturas,`datos-revisar-${tema}-${width}.png`)});
-                await botonDatos.press('Space');
-                assert.equal(await principal.isVisible(),true);assert.equal(await region.isVisible(),false);
-                assert.equal(await botonDatos.getAttribute('aria-expanded'),'false');
             }
         }
-        await botonDatos.click();await prioridades.last().click();
-        assert.equal(await region.locator('.haku-libro-auto__caso').count(),3);
-        assert.equal(await botonDatos.innerText(),'2 datos por revisar');
-        assert.equal(await principal.isVisible(),false,'la categoría también reemplaza el detalle sin duplicarlo');
-        await botonDatos.click();assert.equal(await region.locator('.haku-libro-auto__caso').count(),2);
-        assert.equal(await prioridades.last().getAttribute('aria-expanded'),'false');
-        await botonDatos.click();assert.equal(await principal.isVisible(),true);
         assert.equal(await resumen.locator('.haku-libro-resumen__hora').getAttribute('datetime'),hora);
         assert.equal(await page.evaluate(()=>__revalidations),lecturasAntesDatos);
         assert.equal(await page.locator('#haiku-asistente-texto').inputValue(),'Conservar mi consulta');
@@ -1404,31 +1362,18 @@ async function comprobarPendientesTrasConfirmar(browser,url){
         }, require('./fixtures/libro-identidad-documento.cjs')());
         const avisoAbonos = page.locator('.haku-libro-auto');
         const revisarAbonos = avisoAbonos.getByRole('button',{name:'Revisar abonos'});
-        await revisarAbonos.waitFor({state:'visible'});
-        const contextoAbonos=avisoAbonos.getByText('Cambios detectados por fecha',{exact:true});
-        if(await contextoAbonos.isVisible()){
-            await contextoAbonos.click();
-            const filtros=avisoAbonos.locator('.haku-libro-auto__prioridad');
-            for(const filtro of await filtros.all()){
-                await filtro.click();
-                if((await avisoAbonos.locator('.haku-libro-auto__filtrado').innerText()).includes('Abono nuevo'))break;
-            }
-        }
+        await avisoAbonos.waitFor();
         for (const tema of ['claro','oscuro']) {
             await page.evaluate(tema=>document.documentElement.setAttribute('data-haiku-tema',tema),tema);
             for (const width of [1280,390]) {
                 await page.setViewportSize({width,height:900});
-                const texto = await avisoAbonos.innerText();
-                assert.match(texto,/Reserva nueva · 1 abono asociado/);
-                assert.match(texto,/Abono nuevo/);
-                assert.match(texto,/Pago por vincular/);
+                assert.doesNotMatch(await avisoAbonos.innerText(),/abono|pago por vincular/i);
+                assert.equal(await revisarAbonos.count(),0);
                 assert.equal(await avisoAbonos.evaluate(el=>el.scrollWidth<=el.clientWidth+1),true);
-                assert.equal(await revisarAbonos.isVisible(),true);
             }
         }
-        await revisarAbonos.click();
-        await page.getByRole('button',{name:'Preparar incorporación',exact:true}).click();
-        await page.waitForFunction(() => document.querySelector('.haiku-incorporacion')?.textContent.includes('Persona Ficticia Libro 5'));
+        await avisoAbonos.getByRole('button',{name:'Ver informe',exact:true}).click();
+        assert.ok(await page.evaluate(async()=> (await HAIKU_ASISTENTE_LIBRO_ACTUALIZACION_V1.obtenerResultado()).abonos.length));
         assert.equal(await page.evaluate(()=>__escriturasAbonos),0);
 
         // El aviso acumula pendientes; cada caso conserva su fecha y se retira sólo si Proyecto H lo confirma.
@@ -1437,14 +1382,14 @@ async function comprobarPendientesTrasConfirmar(browser,url){
             const anterior={id:'reserva-por-actualizar',titular:'Reserva para actualizar',cabana:6,
                 fecha_checkin:'2026-11-17',fecha_checkout:'2026-11-19',adultos:2};
             const cambio={...anterior,adultos:3};
-            const movida={...cambio,fecha_checkin:'2026-11-18'};
+            const movida={...cambio,fecha_checkin:'2026-11-18',estado_operativo:'hospedada'};
             const nueva={id:'reserva-por-crear',titular:'Reserva para crear',cabana:2,
                 fecha_checkin:'2026-11-24',fecha_checkout:'2026-11-25'};
             const mod=(anterior,actual,campo)=>({anterior,actual,cambios:[{campo,antes:anterior[campo],ahora:actual[campo]}]});
             const versiones=[
                 {nuevas:[{actual:cambio}]},
                 {nuevas:[{actual:nueva}]},
-                {modificadas:[mod(cambio,movida,'fecha_checkin')]},
+                {modificadas:[mod(cambio,movida,'estado_operativo')]},
                 {advertencias:[{motivo:'Dato del Libro por revisar'}]},
                 {}
             ];
@@ -1538,9 +1483,9 @@ async function comprobarPendientesTrasConfirmar(browser,url){
         assert.match(await pendientesNormales.innerText(),/Falta comprobarlos en Proyecto H/);
 
         await page.evaluate(()=>{__fallaAviso=false;__confirmadasAviso.add('reserva-por-actualizar');__publicarPendientes(4);});
-        await burbuja.getByText('Sin cambios pendientes',{exact:true}).waitFor();
+        await burbuja.waitFor({state:'detached'});
         assert.equal(await casosPendientes.count(),0);
-        assert.equal(await page.evaluate(()=>__registration.cambios.length),0);
+        await page.waitForFunction(()=>__registration.cambios.length===0);
 
         await page.evaluate(()=>{
             const hoja=texto=>HAIKU_LIBRO_SEMANTICA.normalizarHoja({celdas:[
@@ -1554,30 +1499,15 @@ async function comprobarPendientesTrasConfirmar(browser,url){
             window.dispatchEvent(new CustomEvent('haiku:libro-version-cargada',{detail:{
                 carga_automatica:true,tenia_anterior:true,generacion:20}}));
         });
-        const infoTitular=burbuja.locator('.haku-libro-auto__prioridad').last();
-        await infoTitular.waitFor();
-        assert.equal(await infoTitular.locator('strong').innerText(),'1');
-        await infoTitular.click();
-        const dudaTitular=burbuja.locator('.haku-libro-auto__filtrado .haku-libro-auto__caso');
-        for(const tema of ['claro','oscuro']){
-            await page.evaluate(t=>document.documentElement.dataset.haikuTema=t,tema);
-            for(const width of [1280,390,320]){
-                await page.setViewportSize({width,height:900});
-                assert.equal(await dudaTitular.count(),1);
-                const texto=await dudaTitular.innerText();
-                assert.match(texto,/Titular por confirmar/);
-                assert.match(texto,/Sep26 · C3 · CAB 2 · Ambas versiones/);
-                assert.match(texto,/IN: 12\/09\/2026/);
-                assert.match(texto,/«Lidia Salas» · «Marta López»/);
-                assert.doesNotMatch(texto,/contacto@example\.test|Sep26:\s*Sep26/);
-                assert.equal(await burbuja.evaluate(el=>el.scrollWidth<=el.clientWidth+1),true);
-            }
-        }
-        await burbuja.getByRole('button',{name:'Ver informe',exact:true}).click();
-        const informeTitular=page.locator('.haku-actualizacion-sites').last();
-        await informeTitular.getByText('Datos del Libro por revisar (1)',{exact:true}).click();
-        assert.match(await informeTitular.innerText(),/Sep26 · C3 · CAB 2 · Ambas versiones/);
-        assert.match(await informeTitular.innerText(),/«Lidia Salas» · «Marta López»/);
+        await page.evaluate(async()=>{
+            const api=HAIKU_ASISTENTE_LIBRO_ACTUALIZACION_V1;
+            api.mostrarResultado(await api.obtenerResultado()).id='informe-titular';
+        });
+        assert.equal(await burbuja.count(),0,'una ambigüedad de titular solo aparece en el informe');
+        const informeTitular=page.locator('#informe-titular').last();
+        await informeTitular.getByText('Necesitan revisión (1)',{exact:true}).click();
+        assert.match(await informeTitular.innerText(),/Versión anterior · 1 reservas por revisar/);
+        assert.match(await informeTitular.innerText(),/Versión actual · 1 reservas por revisar/);
 
         await page.addStyleTag({url:`http://127.0.0.1:${server.address().port}/css/haiku-libro-decision-cards-v1.css`});
         await page.addStyleTag({url:`http://127.0.0.1:${server.address().port}/css/haiku-dialogos-v1.css`});
