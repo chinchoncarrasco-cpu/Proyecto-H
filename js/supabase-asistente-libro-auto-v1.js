@@ -171,7 +171,7 @@
                     'No aparece en la copia leída. Revisa su continuidad antes de resolver.')}]);
         }
         const avisos=[];
-        if(r.pendientesSinVerificar)avisos.push('Conservé los pendientes. Falta comprobarlos en Proyecto H.');
+        if(r.pendientesSinVerificar)avisos.push(r.soloNovedades?'No pude verificar estos cambios en Proyecto H.':'Conservé los pendientes. Falta comprobarlos en Proyecto H.');
         if(['parcial','no_comparable'].includes(r.estado))avisos.push('No pude revisar todo el Libro.');
         const ambiguas=lista(r.ambiguas).length,advertencias=lista(r.advertencias).length;
         if(ambiguas)avisos.push(`${ambiguas} ${ambiguas===1?'caso por':'casos por'} aclarar.`);
@@ -1122,11 +1122,11 @@
                     for(const b of botonesIncorporar){b.textContent='Incorporando…';b.setAttribute('aria-busy','true');}
                     try{
                         const fin=await api.incorporarDesdeAviso(resultado,mostrarProgreso),resumen=resumenGuardado(fin);
-                        const pendientes=lista(fin?.pendientes);finalizado=true;
+                        const pendientes=resultado?.soloNovedades?[]:lista(fin?.pendientes);finalizado=true;
                         vistaCambios.hidden=true;
                         if(vistaFechas)vistaFechas.hidden=true;
                         if(resumen)mostrarRecibo(fin,resumen);
-                        else estadoGuardado.textContent=pendientes.length?'':'Ingresos de este aviso revisados.';
+                        else estadoGuardado.textContent=resultado?.soloNovedades?'Cambios guardados.':pendientes.length?'':'Ingresos de este aviso revisados.';
                         bloquePendientes.hidden=!pendientes.length;
                         presentarPendientes(bloquePendientes,pendientes);
                         posicionarAviso();cuerpoAviso.scrollTop=0;
