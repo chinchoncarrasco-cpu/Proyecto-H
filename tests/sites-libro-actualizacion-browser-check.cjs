@@ -316,6 +316,12 @@ async function comprobarCasosDelAviso(browser, url) {
         for(const file of ['supabase-asistente-libro-prioridad-v1','supabase-asistente-libro-incorporacion-v1',
             'supabase-asistente-libro-actualizacion-v1','supabase-asistente-libro-auto-v1'])
             await page.addScriptTag({content:read('js/'+file+'.js')});
+        // Ejercitar por separado el componente de historial con un informe completo explícito.
+        await page.evaluate(()=>{
+            const api=HAIKU_ASISTENTE_LIBRO_ACTUALIZACION_V1;
+            window.HAIKU_ASISTENTE_LIBRO_ACTUALIZACION_V1={...api,
+                obtenerResultadoAviso:opciones=>api.obtenerResultadoAviso({...opciones,soloBurbuja:false})};
+        });
         await page.evaluate(()=>__publicarCasos());
         const aviso=page.locator('.haku-libro-auto');
         await aviso.getByText('Listos para incorporar (1)',{exact:true}).waitFor();
@@ -1085,7 +1091,7 @@ async function comprobarPendientesTrasConfirmar(browser,url){
         const burbuja=page.locator('.haku-libro-auto');
         await burbuja.getByText('Listos para incorporar (1)',{exact:true}).waitFor();
         const pendienteMixto=burbuja.getByRole('button',{name:/1 pendiente de ingreso/});
-        assert.equal(await pendienteMixto.getAttribute('aria-expanded'),'false');
+        assert.equal(await pendienteMixto.count(),0);
         const fichaMixta=burbuja.getByRole('button',{name:/Ver cambios de Cristian Sintético/});
         await fichaMixta.click();
         const vistaMixta=burbuja.locator('.haku-libro-auto__detalle-listo');
@@ -1148,7 +1154,7 @@ async function comprobarPendientesTrasConfirmar(browser,url){
         await reciboMixto.getByText('Cristian Sintético · CAB 8',{exact:true}).waitFor();
         assert.match(await reciboMixto.innerText(),/Cristian Sintético · CAB 8[\s\S]+Jacuzzi[\s\S]+Dejar batas/);
         assert.equal(await reciboMixto.getByText('Cristian Sintético · CAB 8',{exact:true}).count(),1);
-        assert.equal(await pendienteMixto.getAttribute('aria-expanded'),'false');
+        assert.equal(await pendienteMixto.count(),0);
         assert.doesNotMatch(await burbuja.innerText(),/Listos para incorporar|Masaje|Confirma la hora/);
         await encabezadoMixto.click();
         for(const tema of ['claro','oscuro']){
@@ -1156,17 +1162,12 @@ async function comprobarPendientesTrasConfirmar(browser,url){
             for(const width of [1280,390,320]){
                 await page.setViewportSize({width,height:900});
                 assert.equal(await burbuja.evaluate(el=>el.scrollWidth<=el.clientWidth+1),true,`${tema} ${width}: recibo sin desbordes`);
-                assert.equal(await pendienteMixto.isVisible(),true);
+        assert.equal(await pendienteMixto.count(),0);
                 if(process.env.HAKU_RESUMEN_CAPTURES)
                     await burbuja.screenshot({path:path.join(process.env.HAKU_RESUMEN_CAPTURES,`aviso-guardado-${tema}-${width}.png`)});
             }
         }
-        await pendienteMixto.click();
-        assert.equal(await burbuja.locator('.haku-libro-casos__detalle').isVisible(),false,'móvil abre la lista plegada');
-        await burbuja.locator('.haku-libro-casos__fila').first().click();
-        assert.match(await burbuja.locator('.haku-libro-casos__detalle').innerText(),/Confirma la hora/);
-        assert.doesNotMatch(await burbuja.locator('.haku-libro-casos__detalle').innerText(),/Jacuzzi|Dejar batas/);
-        await burbuja.getByRole('button',{name:'Volver al aviso'}).click();
+        assert.equal(await burbuja.locator('.haku-libro-casos__fila').count(),0);
         assert.equal(await page.evaluate(()=>__escriturasAviso),1);
         assert.equal(await page.evaluate(()=>__scopeServicio.reservas[0].id),'Nov26!AB10');
         assert.equal(await page.evaluate(()=>__scopesAviso.every(rows=>rows.length===1&&rows[0].actual.id==='Nov26!AB10')),true);
@@ -1415,41 +1416,15 @@ async function comprobarPendientesTrasConfirmar(browser,url){
                 return generado_en;
             };
         });
-        const primerSello=await page.evaluate(()=>__publicarPendientes(0));
+        await page.evaluate(()=>__publicarPendientes(0));
         const pendientesAviso=burbuja.getByRole('button',{name:/pendientes? de ingreso/});
-        const casosPendientes=burbuja.locator('.haku-libro-casos__fila');
-        const casoAnterior=casosPendientes.filter({hasText:'Reserva para actualizar'});
-        const detalleCaso=burbuja.locator('.haku-libro-casos__detalle');
-        const ingreso=detalleCaso.locator('time').first();
-        const deteccion=detalleCaso.locator('.haku-libro-auto__hora');
-        await pendientesAviso.waitFor();
-        assert.equal(await pendientesAviso.getAttribute('aria-expanded'),'false');
-        assert.equal(await burbuja.getByRole('button',{name:'Incorporar',exact:true}).count(),0);
-        assert.doesNotMatch(await burbuja.innerText(),/Reserva para actualizar/);
-        await pendientesAviso.click();
-        if(await casoAnterior.getAttribute('aria-expanded')!=='true')await casoAnterior.click();
-        assert.equal(await ingreso.innerText(),'IN 17/11/2026');
-        assert.equal(await ingreso.getAttribute('datetime'),'2026-11-17');
-        assert.equal(await deteccion.getAttribute('datetime'),primerSello);
-        for(const tema of ['claro','oscuro']){
-            await page.evaluate(t=>document.documentElement.dataset.haikuTema=t,tema);
-            for(const width of [1280,390,320]){
-                await page.setViewportSize({width,height:900});
-                const medidas=await detalleCaso.locator('.haku-libro-casos__identidad').evaluate(el=>{
-                    const [entrada,deteccion]=el.querySelectorAll('time');
-                    return {entrada:entrada.dateTime,deteccion:deteccion.dateTime,
-                        sinDesborde:el.scrollWidth<=el.clientWidth+1};
-                });
-                assert.deepEqual(medidas,{entrada:'2026-11-17',deteccion:primerSello,sinDesborde:true},`${tema} ${width}`);
-            }
-        }
-        await burbuja.getByRole('button',{name:'Cerrar burbuja',exact:true}).click();
+        await burbuja.getByText(/Reserva para actualizar/).first().waitFor();
+        assert.equal(await pendientesAviso.count(),0);
+        await burbuja.getByRole('button',{name:/^(Cerrar|Seguir con mi consulta)$/}).click();
         await page.evaluate(()=>__publicarPendientes(1));
-        await pendientesAviso.click();
-        await casosPendientes.filter({hasText:'Reserva para crear'}).waitFor();
-        assert.equal(await casosPendientes.count(),2);
-        if(await casoAnterior.getAttribute('aria-expanded')!=='true')await casoAnterior.click();
-        assert.equal(await deteccion.getAttribute('datetime'),primerSello);
+        await burbuja.getByText(/Reserva para crear/).first().waitFor();
+        assert.equal(await pendientesAviso.count(),0);
+        assert.doesNotMatch(await burbuja.innerText(),/Reserva para actualizar|registrado con un nombre distinto/);
         await burbuja.getByRole('button',{name:'Ver informe',exact:true}).click();
         const pendientesNormales=page.locator('.haku-actualizacion-sites').last().locator('.haku-libro-pendientes-zona');
         await pendientesNormales.getByText(/Reserva para actualizar/).waitFor();
@@ -1467,25 +1442,16 @@ async function comprobarPendientesTrasConfirmar(browser,url){
         }
 
         await page.evaluate(()=>{__confirmadasAviso.add('reserva-por-crear');__publicarPendientes(2);});
-        await pendientesAviso.click();
-        if(await casoAnterior.getAttribute('aria-expanded')!=='true')await casoAnterior.click();
-        await detalleCaso.getByText('IN 18/11/2026',{exact:true}).waitFor();
-        assert.equal(await casosPendientes.count(),1,'un cambio encadenado usa la última reserva y retira el caso confirmado');
-        assert.equal(await page.evaluate(()=>__registration.cambios.length),1);
-        await burbuja.getByRole('button',{name:'Cerrar burbuja',exact:true}).click();
-        await page.evaluate(()=>{__fallaAviso=true;__publicarPendientes(3);});
-        await burbuja.getByText('Conservé los pendientes.',{exact:false}).waitFor();
-        assert.equal(await burbuja.getByRole('button',{name:'Incorporar',exact:true}).count(),0);
-        assert.equal(await pendientesAviso.count(),0,'una lectura incompleta no cuenta ingresos sin comprobar');
-        assert.equal(await page.evaluate(()=>__registration.cambios.length),1);
-        await burbuja.getByRole('button',{name:'Ver informe',exact:true}).click();
-        await pendientesNormales.getByText(/Reserva para actualizar/).waitFor();
-        assert.match(await pendientesNormales.innerText(),/Falta comprobarlos en Proyecto H/);
-
-        await page.evaluate(()=>{__fallaAviso=false;__confirmadasAviso.add('reserva-por-actualizar');__publicarPendientes(4);});
-        await burbuja.waitFor({state:'detached'});
-        assert.equal(await casosPendientes.count(),0);
-        await page.waitForFunction(()=>__registration.cambios.length===0);
+        await burbuja.getByText(/Salida registrada|Hospedada/).first().waitFor();
+        assert.equal(await pendientesAviso.count(),0);
+        assert.doesNotMatch(await burbuja.innerText(),/Reserva para crear/);
+        await burbuja.getByRole('button',{name:/^(Cerrar|Seguir con mi consulta)$/}).click();
+        for(const paso of [3,4]){
+            await page.evaluate(p=>{__fallaAviso=true;__publicarPendientes(p);},paso);
+            await burbuja.waitFor({state:'detached'});
+            assert.equal(await pendientesAviso.count(),0);
+        }
+        await page.evaluate(()=>{__fallaAviso=false;});
 
         await page.evaluate(()=>{
             const hoja=texto=>HAIKU_LIBRO_SEMANTICA.normalizarHoja({celdas:[

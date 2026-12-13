@@ -933,6 +933,7 @@
         const visibles = registrosBurbuja(registros);
         if (!visibles.length) return null;
         const aviso = proyectarPendientesAviso(resultado, visibles, opciones);
+        aviso.soloNovedades = true;
         aviso.abonos = [];
         aviso.advertencias = [];
         aviso.ambiguas = [];
@@ -942,7 +943,8 @@
     async function obtenerResultadoAviso(opciones) {
         const burbuja = opciones?.soloBurbuja === true;
         const resultado=await leerResultado(opciones);
-        if (burbuja && opciones.soloCambiosNuevos && !hayCambiosBurbuja(resultado)) return null;
+        if (burbuja && (!hayCambiosBurbuja(resultado) || resultado.estado === 'sin_linea_base' ||
+            generacionInforme(resultado) !== root.HAIKU_LIBRO_RESERVA_V1?.estado().generacion)) return null;
         if (opciones?.soloCambiosNuevos) {
             if (generacionInforme(resultado) !== root.HAIKU_LIBRO_RESERVA_V1?.estado().generacion || resultado.estado === 'sin_linea_base') return null;
             if (!tieneCambiosDelLibro(resultado)) {
@@ -953,13 +955,15 @@
         const proyectar = burbuja ? proyectarBurbuja : proyectarPendientesAviso;
         const comprobacionAbonos=comprobarAbonos(resultado);
         try{
-            const [pendientes]=await Promise.all([cachePendientesCompartida.obtener(resultado),comprobacionAbonos]);
-            registroLeido.set(resultado,pendientes.registrosAviso);
+            // La burbuja compara sólo las dos últimas versiones. El informe conserva su historial.
+            const cache = burbuja ? crearCachePendientes({soloAviso:true,consultarHistorialYFinanzas:false}) : cachePendientesCompartida;
+            const [pendientes]=await Promise.all([cache.obtener(resultado),comprobacionAbonos]);
+            if (!burbuja) registroLeido.set(resultado,pendientes.registrosAviso);
             const aviso=proyectar(resultado,pendientes.registrosAviso,{resueltos:lista(pendientes.resueltos).length>0});
             if (!aviso) return null;
             const alcance = burbuja ? {...pendientes, items:registrosBurbuja(pendientes.items)} : pendientes;
             const {incorporacion,seleccion,porRevisar}=clasificarIncorporacionAviso(alcance);
-            incorporacion.pendientes=listarPendientesIngreso(resultado,porRevisar);
+            incorporacion.pendientes=burbuja ? [] : listarPendientesIngreso(resultado,porRevisar);
             aviso.incorporacion=incorporacion;
             if(seleccion.size){
                 // El guardado comprueba las estadías elegidas. La lista conserva
@@ -971,6 +975,11 @@
             }
             return aviso;
         }catch(_){
+            if (burbuja) {
+                const cierres=await leerCierresCancelacion();
+                const actuales=extraerCambiosDetectados(resultado,generacionInforme(resultado));
+                return proyectarBurbuja(resultado,cambiosEnVentana(sinAvisosCerrados(actuales,cierres),resultado.ventana),{sinVerificar:true});
+            }
             const [registros]=await Promise.all([conservarRegistros(resultado),comprobacionAbonos]);
             const aviso=proyectar(resultado,registros,{sinVerificar:true});
             if (!aviso) return null;

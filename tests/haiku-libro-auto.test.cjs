@@ -700,3 +700,23 @@ test('datos por revisar reemplaza el cambio por sus dos avisos, conserva version
     assert.equal(h.ids['haiku-asistente-texto'].value,'Conservar esta consulta');
     assert.equal(nodos(mensaje).find(n=>(n.className||'').includes('haku-libro-resumen__hora')).datetime,hora);
 });
+test('la burbuja arranca en cero incluso si hay historial, con o sin conexión',async()=>{
+    for(const falla of [false,true]){
+        const viejo={tipo:'nueva',id:'viejo',actual:{...row,id:'anterior',titular:'Anterior'}};
+        const nuevo={...row,id:'reciente',titular:'Actual'};
+        const h=interfaz(async()=>res({libro_actual:{generacion:2},nuevas:[{actual:nuevo}]}),{proyectar:true});
+        const api=h.window.HAIKU_ASISTENTE_LIBRO_ACTUALIZACION_V1;
+        h.window.HAIKU_LIBRO_RESERVA_V1.leerCambiosDetectados=async()=>({version:1,cambios:[viejo]});
+        const ids=[];
+        h.window.HAIKU_LIBRO_CONSULTAS={revalidarCambiosDetectados:async items=>{
+            ids.push(...items.map(x=>x.actual.id));
+            if(falla)throw Error('sin conexión');
+            return {items:items.map(x=>({...x,altaSinCoincidencia:true})),resueltos:[]};
+        }};
+        const aviso=await api.obtenerResultadoAviso({soloBurbuja:true});
+        assert.deepEqual(ids,['reciente']);
+        assert.deepEqual(Array.from(aviso.nuevas,x=>x.actual.id),['reciente']);
+        assert.equal(aviso.incorporacion?.pendientes?.length||0,0);
+        assert.equal((await api.obtenerResultadoAviso()).nuevas.length,2);
+    }
+});
