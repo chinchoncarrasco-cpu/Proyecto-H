@@ -86,13 +86,13 @@ async function mockExternalSources(context) {
             if (!url.startsWith('https://www.googleapis.com/drive/v3/files/')) return originalFetch(resource, init);
             window.__driveCalls.push({ url, method: init.method || 'GET' });
             if (url.includes('alt=media')) {
-                return Promise.resolve(new Response(new Uint8Array(googleBytes), { status: 200 }));
+                return Promise.resolve(new Response(new Uint8Array(window.__nextBytes || googleBytes), { status: 200 }));
             }
             return Promise.resolve(new Response(JSON.stringify({
                 id: fileId,
                 name: 'Libro Google real.xlsx',
                 mimeType,
-                modifiedTime: '2026-09-24T10:00:00Z',
+                modifiedTime: window.__nextBytes ? '2026-09-24T10:01:00Z' : '2026-09-24T10:00:00Z',
                 capabilities: { canDownload: true }
             }), { status: 200, headers: { 'Content-Type': 'application/json' } }));
         };
@@ -284,19 +284,48 @@ async function upload(page, name, bytes) {
             window.HAIKU_LIBRO_RESERVA_V1?.estado().nombre === 'Libro Google real.xlsx');
         assert.equal(await page.locator('#haiku-libro-google-sincronizar').isEnabled(), true);
         assert.match(await page.locator('#sites-libro-online-titulo').innerText(), /conectado/i);
-        assert.deepEqual(await page.evaluate(() => window.__driveCalls.map(call => call.method)), ['GET', 'GET']);
+        assert.deepEqual(await page.evaluate(() => window.__driveCalls.map(call => call.method)), ['GET', 'GET', 'GET']);
         versions = await indexedVersions(page);
         assert.equal(versions.current.name, 'Libro Google real.xlsx');
         assert.deepEqual(versions.current.bytes, [...bytesGoogle]);
         assert.deepEqual(versions.previous.bytes, [...bytesB]);
         await page.locator('#haiku-libro-google-sincronizar').click();
-        await page.waitForFunction(() => window.__driveCalls.length >= 4);
-        assert.deepEqual(await page.evaluate(() => window.__driveCalls.map(call => call.method)), ['GET', 'GET', 'GET', 'GET']);
+        await page.waitForFunction(() => window.__driveCalls.length >= 6);
+        assert.deepEqual(await page.evaluate(() => window.__driveCalls.map(call => call.method)), ['GET', 'GET', 'GET', 'GET', 'GET', 'GET']);
+
+        // Actualización automática real del visor con dos respuestas consecutivas de Drive simuladas.
+        await page.waitForFunction(() => !HAIKU_LIBRO_GOOGLE_V1.estado().sincronizando);
+        await page.locator('#libro-reserva-hoja').selectOption('Oct26');
+        await page.waitForFunction(() => document.querySelector('#libro-reserva-visor td')?.textContent.includes('Oct26'));
+        await zoomIn.click();
+        const posicion = await page.evaluate(() => {
+            const visor = document.querySelector('#libro-reserva-visor');
+            visor.scrollTo(150, 95);
+            window.__huecos = 0;
+            new MutationObserver(() => { if (!visor.querySelector('table')) window.__huecos++; })
+                .observe(visor, {childList:true});
+            window.__nextBytes = [80,75,3,4,77];
+            return [visor.scrollLeft, visor.scrollTop, visor.querySelector('table').style.zoom];
+        });
+        assert.ok(posicion[0] && posicion[1]);
+        await page.waitForFunction(() => document.querySelector('#libro-reserva-visor td')?.textContent.includes('Oct26 · 77'),
+            null, {timeout:3500});
+        assert.equal(await page.locator('#libro-reserva-hoja').inputValue(), 'Oct26');
+        assert.deepEqual(await page.locator('#libro-reserva-visor').evaluate(el =>
+            [el.scrollLeft, el.scrollTop, el.querySelector('table').style.zoom]), posicion);
+        assert.equal(await page.evaluate(() => window.__huecos), 0);
+        assert.equal(await page.evaluate(() => document.querySelector('#libro-reserva-visor td').getAnimations().length), 1);
+        assert.equal(await page.evaluate(() => document.querySelector('#libro-reserva-visor td[data-fila="18"][data-columna="3"]').getAnimations().length), 0);
+        assert.match(await page.locator('#sites-libro-sync-titulo').innerText(), /En vivo/);
+        const total = await page.evaluate(() => __driveCalls.length);
+        await page.waitForFunction(n => __driveCalls.length > n, total, {timeout:2500});
+        assert.equal(await page.evaluate(n => __driveCalls.slice(n).some(c => c.url.includes('alt=media')), total), false);
 
         // Clearing the local book must not disconnect OAuth, but the status
         // must stop describing a local copy as updated from Google.
         await page.locator('#libro-reserva-quitar').click();
         await page.waitForFunction(() => window.HAIKU_LIBRO_RESERVA_V1?.estado().cargado === false);
+        await page.waitForFunction(() => /sin copia local/i.test(document.querySelector('#sites-libro-online-detalle').textContent));
         assert.equal(await page.evaluate(() => HAIKU_LIBRO_GOOGLE_V1.estado().conectado), true);
         assert.match(await page.locator('#sites-libro-online-titulo').innerText(), /conectado/i);
         assert.doesNotMatch(await page.locator('#sites-libro-online-detalle').innerText(), /copia local actualizad|al día|vigente/i);
@@ -315,7 +344,7 @@ async function upload(page, name, bytes) {
         assert.deepEqual((await indexedVersions(page)).current.bytes, [...bytesB], 'manual local bytes remain authoritative');
         assert.match(await page.locator('#sites-libro-online-detalle').innerText(), /sin cambios|comprobado|comprobada/i);
         assert.match(await page.locator('#sites-libro-online-detalle').innerText(), /no comparad/i);
-        assert.match(await page.locator('#sites-libro-sync-titulo').innerText(), /Comprobación automática activa/i);
+        assert.match(await page.locator('#sites-libro-sync-titulo').innerText(), /Copia manual · Google conectado/i);
 
         await page.locator('#libro-reserva-quitar').click();
         await page.waitForFunction(() => window.HAIKU_LIBRO_RESERVA_V1?.estado().cargado === false);

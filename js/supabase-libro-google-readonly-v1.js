@@ -12,6 +12,13 @@
     const MIME_XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
     const DRIVE_SCOPE = "https://www.googleapis.com/auth/drive.readonly";
     const POLL_MS = 15_000;
+    const VIVO_MS = 1_000;
+    function libroVisible() {
+        if (informeReadonly || document.visibilityState !== "visible") return false;
+        const seccion = $("seccion-libro-reserva");
+        return Boolean(seccion?.getClientRects?.().length && !seccion.hidden &&
+            root.getComputedStyle(seccion).visibility !== "hidden");
+    }
     const SESSION_KEY = "haikuLibroGoogleSesionV1";
     const MODIFIED_KEY = "haikuLibroGoogleModifiedTimeV1";
     const informeReadonly = document.getElementById("seccion-libro-reserva")?.dataset?.libroModo === "informe-readonly";
@@ -22,7 +29,7 @@
     let tokenExpiraEn = 0;
     let tokenClient = null;
     let gisPromise = null;
-    let timer = null;
+    let timer = null, timerVivo = null;
     let sincronizando = false;
     let metadataActual = null;
     let fuenteControl = null;
@@ -32,6 +39,7 @@
     let clienteAuth = null;
     let ultimaComprobacion = 0;
     let ultimaComprobacionCorrecta = 0;
+    let copiaManual = false;
     let ultimaMedicion = null;
     let comprobacionAbort = null;
     let conexionServidor = false;
@@ -161,7 +169,7 @@
         try {
             return new Intl.DateTimeFormat("es-CL", {
                 dateStyle: "short",
-                timeStyle: "short"
+                timeStyle: "medium", timeZone: "America/Santiago"
             }).format(new Date(iso));
         } catch (_) {
             return iso;
@@ -244,17 +252,18 @@
         const onlineDetalle = $("sites-libro-online-detalle");
         const syncTitulo = $("sites-libro-sync-titulo");
         const syncDetalle = $("sites-libro-sync-detalle");
-        if (onlineTitulo) onlineTitulo.textContent = conectado
-            ? (estado === "error" ? "Conexión con incidencias" : "Conectado")
-            : (estado === "trabajando" ? "Conectando…" : "Sin conexión");
-        if (onlineDetalle) onlineDetalle.textContent = detalle || "Google Drive de solo lectura";
-        if (syncTitulo) syncTitulo.textContent = !conectado
-            ? "Sin sincronización activa"
-            : (sincronizando ? "Comprobando Google…" : estado === "error" ? "Comprobación con incidencias" : "Comprobación automática activa");
-        if (syncDetalle) syncDetalle.textContent = !conectado
-            ? "Conecta Google para actualizar"
-            : (estado === "error" ? detalle || "Revisa la conexión con Google"
-                : `${ultimaComprobacionCorrecta ? `Revisado ${horaChile(ultimaComprobacionCorrecta)}. ` : ""}Cada 15 s y al volver al panel; descarga si Google cambia`);
+        const vivo = conectado && libroVisible() && estado !== "error" && libroLocalCargado() && !copiaManual;
+        const trabajando = estado === "trabajando";
+        const escribir = (el, texto) => { if (el && el.textContent !== texto) el.textContent = texto; };
+        escribir(onlineTitulo, estado === "error" ? "Sin conexión" : trabajando ? "Sincronizando…"
+            : vivo ? "Conectado · En vivo" : conectado ? "Conectado" : "Sin conexión");
+        escribir(onlineDetalle, detalle || "Google Drive de solo lectura");
+        escribir(syncTitulo, estado === "error" ? "Comprobación con incidencias" : trabajando ? "Sincronizando…"
+            : conectado && copiaManual ? "Copia manual · Google conectado"
+            : conectado ? (vivo ? "En vivo · cada 1 s" : "Comprobación automática activa") : "Sin sincronización activa");
+        escribir(syncDetalle, estado === "error" ? detalle : !conectado ? "Conecta Google para actualizar"
+            : (ultimaComprobacionCorrecta ? `Última comprobación · ${horaChile(ultimaComprobacionCorrecta)}` : "Comprobando Google…")
+                + (libroVisible() ? "" : " · Cada 15 s y al volver al panel"));
         const conectarBtn = $("haiku-libro-google-conectar");
         const syncBtn = $("haiku-libro-google-sincronizar");
         const desconectarBtn = $("haiku-libro-google-desconectar");
@@ -550,7 +559,7 @@
         const abort = typeof root.AbortController === "function" ? new root.AbortController() : null;
         comprobacionAbort = abort;
         const timeout = abort ? setTimeout(() => abort.abort(), 30_000) : null;
-        pintar("trabajando", "Libro online", "Comprobando Google Drive…");
+        if (forzar || !metadataActual) pintar("trabajando", "Libro online", "Comprobando Google Drive…");
         try {
             await root.HAIKU_LIBRO_RESERVA_V1?.listo?.();
             comprobarInforme();
@@ -573,8 +582,7 @@
                 metadata.sha256Checksum.toLowerCase() === huellaLocal;
             // Después de F5 la fecha guardada sola no prueba que la copia sea la de Google.
             // Si Drive no ofrece SHA-256, descargar: el lector evita avisos por bytes idénticos.
-            const comprobarCopiaRestaurada = !previa && !mismaHuella;
-            const descargarCopia = forzar || (!verificadaVigente && (cambio || comprobarCopiaRestaurada)) || necesitaArchivo;
+            const descargarCopia = forzar || necesitaArchivo || (!verificadaVigente && !mismaHuella && (cambio || !previa));
             let copiaActualizada = false;
 
             if (descargarCopia) {
@@ -599,6 +607,7 @@
                 }
             }
 
+            if (descargarCopia || mismaHuella || verificadaVigente) copiaManual = false;
             metadataActual = metadata;
             medicion.version_google = metadata.version;
             medicion.version_local = root.HAIKU_LIBRO_RESERVA_V1?.estado?.().version || null;
@@ -606,9 +615,9 @@
             pintar(
                 "ok",
                 "Libro online conectado",
-                copiaActualizada
+                copiaManual ? "Google sin cambios · copia manual no comparada con Drive" : copiaActualizada
                     ? `Copia local actualizada desde Google · ${horaChile(metadata.modifiedTime)}${metadata.name ? ` · ${metadata.name}` : ""}`
-                    : `El archivo de Google sigue igual · ${horaChile(metadata.modifiedTime)} · aún debes compararlo con Proyecto H`
+                    : `Última edición en Drive · ${horaChile(metadata.modifiedTime)}`
             );
             return true;
         } catch (error) {
@@ -635,14 +644,25 @@
     function iniciarPolling() {
         detenerPolling();
         timer = setInterval(() => {
-            if (document.visibilityState !== "visible") return;
+            if (document.visibilityState !== "visible" || root.navigator?.onLine === false) return;
+            if (libroVisible() && !ultimoError && (conexionServidor || accessToken)) return;
             if (conexionServidor || accessToken) void sincronizar(false);
             else if (!servidorPausado && usuarioActual() && servidorDisponible()) void restaurarSesion();
         }, POLL_MS);
+        // El canal rápido sólo consulta metadatos, sin solapar solicitudes.
+        // En caso de error el canal normal se encarga del reintento.
+        if (informeReadonly || !document.getElementById("seccion-libro-reserva") || !(conexionServidor || accessToken)) return;
+        timerVivo = setInterval(() => {
+            if (sincronizacionPendiente || ultimoError || !(conexionServidor || accessToken) ||
+                root.navigator?.onLine === false || !libroVisible()) return;
+            void sincronizar(false);
+        }, VIVO_MS);
     }
 
     function detenerPolling() {
         if (timer) clearInterval(timer);
+        if (timerVivo) clearInterval(timerVivo);
+        timerVivo = null;
         timer = null;
     }
 
@@ -695,12 +715,16 @@
             pintar("neutral", "Libro online", "Listo para conectar con Google.");
         }
         function alVolver() {
-            if (document.visibilityState === "visible" && (conexionServidor || accessToken) && Date.now() - ultimaComprobacion >= 3000) void sincronizar(false);
+            if (root.navigator?.onLine === false) return;
+            if (document.visibilityState === "visible" && (conexionServidor || accessToken) && Date.now() - ultimaComprobacion >= (libroVisible() ? VIVO_MS : 3000)) void sincronizar(false);
             else if (document.visibilityState === "visible" && !autorizado() && servidorDisponible() && !servidorPausado) void restaurarSesion();
         }
         document.addEventListener("visibilitychange", alVolver);
         root.addEventListener("focus", alVolver);
-        root.addEventListener("online", alVolver);
+        root.addEventListener("offline", () => {
+            if (conexionServidor || accessToken) pintar("error", "Sin conexión", "Sin internet. Se conserva la última copia disponible.");
+        });
+        root.addEventListener("online", () => { ultimaComprobacion = 0; alVolver(); });
         root.addEventListener("pageshow", alVolver);
         root.addEventListener("haiku:auth-ready", () => {
             instalarSesion();
@@ -713,6 +737,7 @@
         void restaurarSesion();
         root.addEventListener("haiku:libro-vista-actualizada", evento => {
             if ((!conexionServidor && !accessToken) || evento.detail?.origen === "google") return;
+            copiaManual = Boolean(evento.detail?.cargado);
             pintar("neutral", "Libro online conectado", evento.detail?.cargado
                 ? "Copia local cargada; no verificada frente a Google."
                 : "Sin copia local; Google puede volver a descargarla.");
@@ -728,6 +753,8 @@
         desconectar,
         sincronizar: () => sincronizar(true),
         obtenerFuenteVerificada: async () => {
+            // Una verificación solicitada por recepción tiene prioridad sobre el sondeo.
+            if (sincronizacionPendiente) await sincronizacionPendiente;
             if (sincronizando) throw fallo("FUENTE_OCUPADA");
             return controladorFuente().obtener();
         },

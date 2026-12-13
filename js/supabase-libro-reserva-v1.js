@@ -361,7 +361,7 @@
         });
     }
 
-    function limpiarMemoria() {
+    function limpiarMemoria(conservarVista = false) {
         persistenciaConfirmada = false;
         cacheConsultas.clear();
         window.dispatchEvent(new CustomEvent("haiku:libro-cambio"));
@@ -379,6 +379,12 @@
         combinacionesCargadas = [];
         rangoCargado = null;
         paginaActual = 0;
+        if (conservarVista) {
+            const selector = $("libro-reserva-hoja");
+            if (selector) selector.disabled = true;
+            actualizarPaginacion();
+            return;
+        }
         zoomLibro = ZOOM_LIBRO_INICIAL;
         const controlesZoom = $("sites-libro-zoom-slot")?.querySelectorAll?.("button");
         if (controlesZoom?.length === 3) {
@@ -418,7 +424,7 @@
         return estados;
     }
 
-    function poblarSelector() {
+    function poblarSelector(preferida) {
         const selector = $("libro-reserva-hoja");
         if (!selector || !libroIndice) return;
         selector.replaceChildren();
@@ -443,7 +449,7 @@
         agregarGrupo("Hojas visibles", visibles);
         agregarGrupo("Ocultas en el archivo", ocultas);
         selector.disabled = false;
-        hojaActual = visibles[0] || libroIndice.SheetNames[0] || "";
+        hojaActual = libroIndice.SheetNames.includes(preferida) ? preferida : visibles[0] || libroIndice.SheetNames[0] || "";
         selector.value = hojaActual;
     }
 
@@ -680,7 +686,24 @@
         if (estado) estado.textContent = `Filas ${filaInicio.toLocaleString("es-CL")}–${filaFin.toLocaleString("es-CL")} de ${(rangoCargado.e.r + 1).toLocaleString("es-CL")}`;
     }
 
-    function dibujarPagina() {
+    function resaltarCambios(anterior, nueva) {
+        const firma = celda => [celda.innerHTML, celda.style.backgroundColor, celda.style.color,
+            celda.style.fontWeight, celda.rowSpan, celda.colSpan].join("|");
+        const celdas = tabla => tabla.querySelectorAll("td[data-fila][data-columna]");
+        const clave = td => td.dataset.fila + ":" + td.dataset.columna;
+        const antes = new Map();
+        for (const td of celdas(anterior)) antes.set(clave(td), firma(td));
+        const reducir = window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches;
+        for (const td of celdas(nueva)) {
+            const previo = antes.get(clave(td));
+            if (previo === firma(td) || (previo == null && !td.textContent.trim())) continue;
+            const marca = "inset 0 0 0 3px #9a244b, inset 0 0 0 5px #ffe2a6";
+            td.animate?.([{boxShadow:marca}, {boxShadow:marca,offset:reducir ? 1 : 0.7},
+                {boxShadow:"none"}], 5500);
+        }
+    }
+
+    function dibujarPagina(vista) {
         if (!hojaCargada || !rangoCargado) return;
         const rango = rangoCargado;
         const columnas = rango.e.c - rango.s.c + 1;
@@ -781,9 +804,12 @@
         tabla.appendChild(cuerpo);
         const visor = $("libro-reserva-visor");
         if (!visor) return;
+        const anterior = vista && paginaActual === vista.pagina && visor.querySelector("table");
+        const top = visor.scrollTop, left = visor.scrollLeft;
+        if (anterior) resaltarCambios(anterior, tabla);
         visor.replaceChildren(tabla);
         instalarZoomLibro(visor, tabla);
-        visor.scrollTo({ top: 0, left: 0 });
+        visor.scrollTo({ top: anterior ? top : 0, left: anterior ? left : 0, behavior: "instant" });
         const meta = $("libro-reserva-meta");
         if (meta) {
             meta.textContent = `${libroIndice.SheetNames.length} hojas detectadas · “${hojaActual}” · ${filas.toLocaleString("es-CL")} filas × ${columnas.toLocaleString("es-CL")} columnas · formato visual del XLSX`;
@@ -791,13 +817,13 @@
         actualizarPieVisor();
     }
 
-    async function renderizarHoja(nombre) {
+    async function renderizarHoja(nombre, vista) {
         if (informeReadonly) return;
         if (!archivoBuffer || !nombre) return;
         const miRender = ++renderId;
         hojaActual = nombre;
         actualizarPieVisor();
-        mostrarCargando(`Abriendo “${nombre}” y recuperando su formato…`);
+        if (!vista) mostrarCargando(`Abriendo “${nombre}” y recuperando su formato…`);
 
         try {
             const resultado = await leerEnSegundoPlano("hoja", nombre);
@@ -820,8 +846,8 @@
             filasCargadas = resultado.filas || [];
             combinacionesCargadas = resultado.combinaciones || [];
             rangoCargado = resultado.rango;
-            paginaActual = 0;
-            dibujarPagina();
+            paginaActual = vista?.pagina ?? 0;
+            dibujarPagina(vista);
         } catch (error) {
             if (miRender !== renderId) return;
             if (!informeReadonly) console.error("LIBRO RESERVA · No fue posible abrir la hoja:", error);
@@ -836,10 +862,12 @@
             return;
         }
 
-        limpiarMemoria();
+        const vista = origen === "google" && hojaActual && $("libro-reserva-visor")?.querySelector?.("table")
+            ? {nombre:hojaActual, pagina:paginaActual} : null;
+        limpiarMemoria(Boolean(vista));
         const cargaId = ++operacionLibro;
         if ($("libro-reserva-quitar")) $("libro-reserva-quitar").disabled = false;
-        mostrarCargando("Leyendo la copia local del libro…");
+        if (!vista) mostrarCargando("Leyendo la copia local del libro…");
         try {
             const buffer = await archivo.arrayBuffer();
             if (cargaId !== operacionLibro) return;
@@ -880,7 +908,7 @@
                     if (cargaId !== operacionLibro) return;
                 }
             }
-            poblarSelector();
+            poblarSelector(vista?.nombre);
             const quitar = $("libro-reserva-quitar");
             if (quitar) quitar.disabled = false;
             actualizarEstado(
@@ -889,7 +917,10 @@
             );
             void actualizarMemoriaVisual();
             notificarVistaLibro(origen, true);
-            renderizarHoja(hojaActual);
+            const mismaHoja = vista && hojaActual === vista.nombre;
+            if (mismaHoja) await renderizarHoja(hojaActual, vista);
+            else renderizarHoja(hojaActual);
+            if (cargaId !== operacionLibro) return;
             const consultaAbierta = window.HAIKU_ASISTENTE?.abierta?.() === true ||
                 document.getElementById("haiku-asistente-panel")?.hidden === false;
             if ((avisarActualizacion || consultaAbierta) && !restaurado && actualizacion && persistenciaConfirmada) {

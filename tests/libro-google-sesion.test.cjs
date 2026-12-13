@@ -40,8 +40,9 @@ function browser(options = {}) {
         haikuSesion: options.user === null ? null : { auth: { id: options.user || 'usuario-a' }, usuario: { activo: true } },
         haikuSupabase: { auth: { onAuthStateChange(cb) { callback = cb; } } },
         sessionStorage: storage(session, options.failStorage), localStorage: storage(local, options.failStorage),
+        getComputedStyle: () => ({visibility:'visible'}),
         document: { readyState: 'complete', visibilityState: 'visible',
-            getElementById: id => id === 'seccion-libro-reserva' && options.readonly ? { dataset: { libroModo: 'informe-readonly' } } : null,
+            getElementById: id => id === 'seccion-libro-reserva' ? (options.readonly ? { dataset: { libroModo: 'informe-readonly' } } : options.section || null) : null,
             querySelector: () => null, addEventListener: docEvents.addEventListener.bind(docEvents) },
         addEventListener: events.addEventListener.bind(events), dispatchEvent: events.dispatchEvent.bind(events),
         setTimeout: (f, ms) => { timers.set(++seq, { f, ms }); return seq; }, clearTimeout: id => timers.delete(id),
@@ -395,4 +396,24 @@ test('servidor: supabase-ready después de validar la identidad inicia la carga'
     b.root.haikuSesion={auth:{id:'usuario-a'},usuario:{activo:true}};
     b.documentEvent('haiku:supabase-ready');await b.idle();
     assert.equal(b.api.estado().conectado,true);assert.equal(b.loads.length,1);assert.equal(b.oauth(),0);
+});
+
+test('Libro visible consulta cada segundo, sin duplicar la lectura ni descargar de nuevo',async()=>{
+    const section={getClientRects:()=>[{}],hidden:false};
+    const b=browser({server:true,section});
+    await b.idle();
+    const timer=ms=>[...b.intervals.values()].find(v=>v.ms===ms).f;
+    const rapido=timer(1000), normal=timer(15000);
+    const inicio=b.serverRequests.length;
+    normal(); rapido(); rapido(); await b.idle();
+    assert.equal(b.serverRequests.length,inicio+1);
+    assert.equal(b.serverRequests.at(-1).body.accion,'metadata');
+    section.hidden=true;
+    rapido(); await b.idle(); assert.equal(b.serverRequests.length,inicio+1);
+    normal(); await b.idle(); assert.equal(b.serverRequests.length,inicio+2);
+    section.hidden=false;
+    b.visibility('hidden'); rapido(); normal(); await b.idle();
+    assert.equal(b.serverRequests.length,inicio+2);
+    assert.equal(b.loads.length,1);
+    b.api.desconectar(); assert.equal(b.intervals.size,0);
 });
