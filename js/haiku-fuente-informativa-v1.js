@@ -473,3 +473,69 @@ window.haikuSupabase?.auth.onAuthStateChange((evento, session) => {
     }
 });
 comprobarAcceso();
+
+// The private workbook is independent of Fuente's per-browser document library.
+const turnosButton = document.createElement('button');
+turnosButton.type = 'button';
+turnosButton.textContent = 'Turnos y masajes';
+turnosButton.hidden = true;
+turnosButton.setAttribute('aria-pressed','false');
+buscar('.fuente-modos').append(turnosButton);
+const turnosPanel = document.createElement('div');
+turnosPanel.hidden = true;
+paneles.after(turnosPanel);
+const dispositivo = buscar('.fuente-dispositivo');
+const avisoOriginal = dispositivo.textContent;
+function verTurnos(on){
+    turnosPanel.hidden = !on;
+    paneles.hidden = on;
+    dispositivo.textContent = on ? 'Copia privada editable · El Excel original se conserva sin cambios.' : avisoOriginal;
+    turnosButton.setAttribute('aria-pressed',String(on));
+    if(on) modos.forEach(b=>b.setAttribute('aria-pressed','false'));
+}
+modos.forEach(b=>b.addEventListener('click',()=>verTurnos(false)));
+let turnoUsuario;
+async function accesoTurnos(){
+    const id=identidad();
+    if(id===turnoUsuario && (!id||!turnosButton.hidden))return;
+    turnoUsuario=id;
+    verTurnos(false);
+    turnosButton.hidden=true;
+    turnosPanel.firstElementChild?.cleanup?.();
+    turnosPanel.replaceChildren();
+    if(!id||!window.haikuSupabase?.from)return;
+    try{
+        const {data}=await window.haikuSupabase.from('haiku_turnos_excel').select('revision').eq('propietario',id).maybeSingle();
+        if(id===turnoUsuario&&data)turnosButton.hidden=false;
+    }catch{}
+}
+turnosButton.onclick=async()=>{
+    verTurnos(true);
+    if(turnosPanel.firstElementChild)return;
+    const host=document.createElement('div');
+    turnosPanel.replaceChildren(host);
+    host.textContent='Abriendo Turnos totales…';
+    try {
+        const editor=await import('./turnos-editor.js');
+        if(host.isConnected)await editor.mount(host,turnoUsuario,window.haikuSupabase);
+    }catch{
+        if(host.isConnected){
+            host.cleanup?.();
+            host.remove();
+            turnosPanel.textContent='No se pudo abrir la copia. Vuelve a pulsar Turnos y masajes para reintentar.';
+        }
+    }
+};
+window.addEventListener('haiku:auth-ready',accesoTurnos);
+window.addEventListener('haiku:fuente-cuenta-movil',accesoTurnos);
+menu?.addEventListener('click',accesoTurnos);
+window.haikuSupabase?.auth.onAuthStateChange(event=>{
+    if(event==='SIGNED_OUT'){
+        turnoUsuario=undefined;
+        turnosButton.hidden=true;
+        turnosPanel.firstElementChild?.cleanup?.();
+        turnosPanel.replaceChildren();
+        verTurnos(false);
+    }
+});
+accesoTurnos();
