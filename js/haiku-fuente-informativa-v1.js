@@ -511,18 +511,23 @@ async function accesoTurnos(){
 }
 turnosButton.onclick=async()=>{
     verTurnos(true);
-    if(turnosPanel.firstElementChild)return;
+    if(turnosPanel.firstElementChild?.tagName==='DIV')return;
     const host=document.createElement('div');
     turnosPanel.replaceChildren(host);
     host.textContent='Abriendo Turnos totales…';
     try {
-        const editor=await import('./turnos-editor.js');
+        const editor=await import('./turnos-editor.js?v=2');
         if(host.isConnected)await editor.mount(host,turnoUsuario,window.haikuSupabase);
     }catch{
         if(host.isConnected){
             host.cleanup?.();
             host.remove();
-            turnosPanel.textContent='No se pudo abrir la copia. Vuelve a pulsar Turnos y masajes para reintentar.';
+            turnosPanel.textContent='No se pudo abrir la planilla. Comprueba tu conexión y vuelve a intentarlo. ';
+            const retry=document.createElement('button');
+            retry.type='button';
+            retry.textContent='Reintentar';
+            retry.onclick=()=>turnosButton.click();
+            turnosPanel.append(retry);
         }
     }
 };

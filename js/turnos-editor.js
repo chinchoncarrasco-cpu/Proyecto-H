@@ -1,4 +1,4 @@
-import {openBook,entry,col,coords} from './turnos-libro.js';
+import {quickBook,entry,col,coords} from './turnos-libro.js?v=2';
 const table='haiku_turnos_excel';
 export async function mount(host,uid,db){
     const root=host.attachShadow({mode:'open'});
@@ -36,10 +36,25 @@ export async function mount(host,uid,db){
     const say=(msg,warning=false)=>{status.textContent=msg;status.classList.toggle('warn',warning)};
     const query=()=>db.from(table);
     const active=()=>host.isConnected && window.haikuSesion?.auth?.id===uid;
-    const {data,error}=await query().select('original,cambios,revision').eq('propietario',uid).single();
-    if(error||!data) throw Error('Sin acceso');
-    const book=await openBook(data.original);
-    if(!active())return;
+    $('section').inert=true;
+    async function fetchRow(columns){
+        const {data,error}=await query().select(columns).eq('propietario',uid).single();
+        if(error||!data||!active())throw Error('No se pudo leer la copia privada.');
+        return data;
+    }
+    async function bounded(task,ms){
+        let timer;
+        try{
+            return await Promise.race([task,new Promise((_,reject)=>{
+                timer=setTimeout(()=>reject(Error('Se agotó el tiempo de carga.')),ms);
+            })]);
+        }finally{clearTimeout(timer)}
+    }
+    const data=await bounded(fetchRow('vista_gzip,cambios,revision'),15000);
+    say('Preparando las hojas…');
+    const book=await bounded(quickBook(data.vista_gzip,async()=> (await fetchRow('original')).original),20000);
+    if(!active())throw Error('Sesión interrumpida');
+    $('section').inert=false;
     let changes=data.cambios,rev=data.revision,dirty=false,saving=false,conflict=false,timer;
     let i=3,ref='A2',selected,positions={},skip=new Set(),history=[],future=[],draft=false;
     const last={2:book.sheets[2].last+10,3:book.sheets[3].last+14};
@@ -204,10 +219,12 @@ export async function mount(host,uid,db){
         if(!commit())return;
         const b=e.currentTarget;b.disabled=true;
         try{
-            const blob=await book.download(changes);if(!active())return;
+            b.textContent='Preparando Excel…';
+            const blob=await bounded(book.download(changes),35000);
+            if(!active())return;
             const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='TURNOS TOTALES.xlsx';a.click();
             setTimeout(()=>URL.revokeObjectURL(a.href),30000);
-        }catch{say('No se pudo descargar. Intenta otra vez.',true)}finally{b.disabled=false}
+        }catch{say('No se pudo descargar. Intenta otra vez.',true)}finally{b.disabled=false;b.textContent='↓ Descargar Excel'}
     };
     $('#full').onclick=()=>{if(document.fullscreenElement===host)document.exitFullscreen();else host.requestFullscreen().catch(()=>say('Pantalla completa no disponible.',true))};
     $('#more').onclick=()=>{if(!commit())return;const y=grid.rows.length;last[i]=y+19;render();select('A'+y,true)};

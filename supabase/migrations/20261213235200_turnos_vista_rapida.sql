@@ -1,0 +1,1 @@
+alter table public.haiku_turnos_excel add column vista_gzip text;

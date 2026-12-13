@@ -1,5 +1,5 @@
 // Patch the original OOXML package. Historic sheets, comments and drawings stay intact.
-import './turnos-jszip.min.js';
+
 const parse = text => new DOMParser().parseFromString(text,'application/xml');
 const xml = doc => new XMLSerializer().serializeToString(doc);
 const all = (el,tag) => Array.from(el.getElementsByTagName(tag));
@@ -33,6 +33,7 @@ export function entry(raw,style,money=false){
     return {v:raw,s:style};
 }
 export async function openBook(original){
+    await import("./turnos-jszip.min.js?v=2");
     const zip=await window.JSZip.loadAsync(original,{base64:true});
     const read=async path=>parse(await zip.file('xl/'+path+'.xml').async('string'));
     const strings=all(await read('sharedStrings'),'si').map(n=>n.textContent);
@@ -57,13 +58,6 @@ export async function openBook(original){
             cells[ref]={v,s,date:typeof v==='number' && dateStyle(xf[s]?.fmt)};
         }
         sheets[i]={path,doc,cells,merges,widths,hidden,last};
-    }
-    function display(c,edit=false){
-        if(!c)return '';
-        if(typeof c.v!=='number')return c.v;
-        if(c.date)return fmtDate(c.v);
-        if(!edit && xf[c.s]?.fmt===166)return '$'+c.v.toLocaleString('es-CL');
-        return String(c.v).replace('.',',');
     }
     async function download(changes){
         const out=zip.clone();
@@ -118,5 +112,32 @@ export async function openBook(original){
         if(extra.size)out.file('xl/styles.xml',xml(st));
         return out.generateAsync({type:'blob',compression:'DEFLATE',mimeType:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'});
     }
-    return {sheets,xf,display,download};
+    return {sheets,xf,display:formatter(xf),download};
+}
+
+function formatter(xf){
+    function display(c,edit=false){
+        if(!c)return '';
+        if(typeof c.v!=='number')return c.v;
+        if(c.date)return fmtDate(c.v);
+        if(!edit && xf[c.s]?.fmt===166)return '$'+c.v.toLocaleString('es-CL');
+        return String(c.v).replace('.',',');
+    }
+    return display;
+}
+
+// The private preview contains only the two editable sheets. Keep the workbook
+// untouched until export, when we need its original styles and hidden sheets.
+export async function quickBook(encoded,original){
+    if(encoded && window.DecompressionStream){
+        try{
+            const bytes=Uint8Array.from(atob(encoded),c=>c.charCodeAt(0));
+            const stream=new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'));
+            const {sheets,xf}=await new Response(stream).json();
+            if(sheets[3].cells && sheets[2].cells && xf.length){
+                return {sheets,xf,display:formatter(xf),download:async changes=>(await openBook(await original())).download(changes)};
+            }
+        }catch{ /* Older browsers can still open the original XLSX. */ }
+    }
+    return openBook(await original());
 }
