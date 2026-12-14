@@ -2,7 +2,7 @@ import {quickBook,entry,col,coords} from './turnos-libro.js?v=2';
 const table='haiku_turnos_excel';
 export async function mount(host,uid,db){
     const root=host.attachShadow({mode:'open'});
-    root.innerHTML=`<link rel="stylesheet" href="./js/turnos-editor.css">
+    root.innerHTML=`<link rel="stylesheet" href="./js/turnos-editor.css?v=3">
     <section>
     <header><strong>Turnos totales</strong><span role="status">Abriendo copia privada…</span>
     <button id="save">Guardar</button><button id="down">↓ Descargar Excel</button><button id="full" title="Pantalla completa" aria-label="Pantalla completa">⛶</button></header>
@@ -103,7 +103,7 @@ export async function mount(host,uid,db){
         td.style.color=style.color||'';
         td.style.fontWeight=style.bold?'700':'';
         td.style.textAlign=typeof c?.v==='number'?'right':td.colSpan>1?'center':'left';
-        td.classList.toggle('edited',!!changes[i]?.[k]);
+        td.classList.toggle('edited',!!changes[i]?.[k] && c.v!=='' && !td.matches('.heading,.labels'));
     }
     function select(k,reveal=false){
         if(!positions[k])return;
@@ -116,6 +116,25 @@ export async function mount(host,uid,db){
             if(a.left<b.left+42 || a.right>b.right)scroll.scrollLeft+=a.left-b.left-44;
         }
     }
+    // Follow merged titles and header rows, including sections created in Haku.
+    function massageBlocks(end){
+        const blocks=new Map();
+        if(i!==3)return blocks;
+        for(let r=1;r<end;r++){
+            if(!/^fecha/i.test(get('A'+(r+1))?.v||'') || !get('A'+r)?.v)continue;
+            let last=r+1;
+            for(let y=r+2;y<=end;y++){
+                if(/^fecha/i.test(get('A'+(y+1))?.v||''))break;
+                if(![...'ABCDEF'].some(x=>{
+                    const c=get(x+y);
+                    return c && (c.v!=='' || [43,114,117,120,131].includes(c.s));
+                }))break;
+                last=y;
+            }
+            for(let y=r;y<=last;y++)blocks.set(y,{first:r,last});
+        }
+        return blocks;
+    }
     function render(){
         const end=Math.max(last[i],...Object.keys(changes[i]||{}).map(k=>coords(k)[1]+3));
         positions={};skip=new Set();const spans={};
@@ -124,6 +143,7 @@ export async function mount(host,uid,db){
             spans[start]=[xx-x+1,yy-y+1];
             for(let r=y;r<=yy;r++)for(let a=x;a<=xx;a++)if(a!==x||r!==y)skip.add(col(a)+r);
         }
+        const blocks=massageBlocks(end);
         const body=document.createElement('tbody');
         const tr=body.insertRow();tr.append(document.createElement('th'));
         for(let x=1;x<=maxX();x++){
@@ -138,6 +158,15 @@ export async function mount(host,uid,db){
                 const k=col(x)+y;if(skip.has(k))continue;
                 const td=row.insertCell();positions[k]=td;td.dataset.k=k;
                 if(spans[k])[td.colSpan,td.rowSpan]=spans[k];
+                const block=blocks.get(y);
+                if(block && x<=7 && (block.first!==y || x===1)){
+                    td.classList.add('block');
+                    if(x===1)td.classList.add('start');
+                    if(x===7||y===block.first)td.classList.add('end');
+                    if(y===block.first)td.classList.add('heading');
+                    if(y===block.first+1)td.classList.add('labels');
+                    if(y+td.rowSpan-1===block.last)td.classList.add('bottom');
+                }
                 paint(td,k);
             }
         }
@@ -238,7 +267,7 @@ export async function mount(host,uid,db){
         e.preventDefault();const name=$('#name').value.trim();if(!name)return;
         const [year,m]=$('#month').value.split('-');
         const month=new Date(+year,+m-1,1).toLocaleString('es-CL',{month:'long'});
-        const y=Math.max(sheet().last,...Object.keys(changes[3]||{}).filter(k=>get(k).v!=='').map(k=>coords(k)[1]))+2;
+        const y=Math.max(sheet().last,...Object.keys(changes[3]||{}).map(k=>coords(k)[1]))+2;
         const items={['A'+y]:{v:('Masajes '+name+' '+month+' '+year).toUpperCase(),s:sheet().cells.A2.s}};
         for(const x of 'ABCDEFG')items[x+(y+1)]={v:x==='G'?'PAGO / COMPROBANTE':sheet().cells[x+'3'].v,s:sheet().cells.A3.s};
         last[i]=Math.max(last[i],y+12);
