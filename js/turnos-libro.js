@@ -32,6 +32,13 @@ export function entry(raw,style,money=false){
     if(raw.length>32767) throw Error('Texto demasiado largo para Excel.');
     return {v:raw,s:style};
 }
+export function contrast(color){
+    const [r,g,b]=color.slice(1).match(/../g).map(pair=>{
+        const channel=parseInt(pair,16)/255;
+        return channel<=0.04045?channel/12.92:((channel+0.055)/1.055)**2.4;
+    });
+    return 0.2126*r+0.7152*g+0.0722*b>0.179?'#000000':'#FFFFFF';
+}
 export async function openBook(original){
     await import("./turnos-jszip.min.js?v=2");
     const zip=await window.JSZip.loadAsync(original,{base64:true});
@@ -62,12 +69,53 @@ export async function openBook(original){
     async function download(changes){
         const out=zip.clone();
         const st=styles.cloneNode(true),formats=st.querySelector('cellXfs'),extra=new Map();
+        const fills=st.querySelector('fills'), fonts=st.querySelector('fonts');
+        const fillIds=new Map(), fontIds=new Map(), colored=new Map();
+        const node=name=>st.createElementNS(st.documentElement.namespaceURI,name);
+        function append(list,n){
+            const id=list.children.length;
+            list.append(n);list.setAttribute('count',id+1);return id;
+        }
+        function coloredStyle(base,color,style={}){
+            const key=JSON.stringify([base,color,style.bold,style.align]);
+            if(colored.has(key))return colored.get(key);
+            if(color&&!fillIds.has(color)){
+                const fill=node('fill'),pattern=node('patternFill'),fg=node('fgColor');
+                pattern.setAttribute('patternType','solid');
+                fg.setAttribute('rgb','FF'+color.slice(1).toUpperCase());
+                pattern.append(fg);fill.append(pattern);
+                fillIds.set(color,append(fills,fill));
+            }
+            const xf=formats.children[base].cloneNode(true);
+            if(color){xf.setAttribute('fillId',fillIds.get(color));xf.setAttribute('applyFill','1')}
+            if(style.align){
+                const align=xf.querySelector('alignment')||node('alignment');
+                if(!align.parentNode)xf.insertBefore(align,xf.firstChild);
+                align.setAttribute('horizontal',style.align);xf.setAttribute('applyAlignment','1');
+            }
+            const original=+attr(xf,'fontId'),ink=color?contrast(color):'',fontKey=JSON.stringify([original,ink,style.bold]);
+            if(!fontIds.has(fontKey)){
+                const font=fonts.children[original].cloneNode(true),fg=node('color');
+                fg.setAttribute('rgb','FF'+ink.slice(1));
+                const old=font.querySelector('color');
+                if(color){if(old)old.replaceWith(fg);else font.append(fg)}
+                if(style.bold!=null){
+                    font.querySelector('b')?.remove();
+                    const bold=node('b');bold.setAttribute('val',style.bold?'1':'0');font.prepend(bold);
+                }
+                fontIds.set(fontKey,append(fonts,font));
+            }
+            xf.setAttribute('fontId',fontIds.get(fontKey));xf.setAttribute('applyFont','1');
+            const id=append(formats,xf);colored.set(key,id);return id;
+        }
         for(const i of [2,3]){
             const sheet=sheets[i],doc=sheet.doc.cloneNode(true),data=doc.querySelector('sheetData');
             const map=new Map(all(doc,'c').map(c=>[attr(c,'r'),c]));
             const rows=new Map(all(doc,'row').map(r=>[+attr(r,'r'),r]));
             const make=name=>doc.createElementNS(data.namespaceURI,name);
-            for(const [ref,cell] of Object.entries(changes[i]||{})){
+            const colors=changes.fills?.[i]||{},styles=changes.styles?.[i]||{};
+            for(const ref of new Set([...Object.keys(changes[i]||{}),...Object.keys(colors),...Object.keys(styles)])){
+                const cell=changes[i]?.[ref],color=colors[ref];
                 const [x,y]=coords(ref);
                 let row=rows.get(y);
                 if(!row){
@@ -78,6 +126,10 @@ export async function openBook(original){
                 if(!c){
                     c=make('c');c.setAttribute('r',ref);
                     row.insertBefore(c,Array.from(row.children).find(b=>coords(attr(b,'r'))[0]>x)||null);
+                }
+                if(!cell){
+                    c.setAttribute('s',coloredStyle(+attr(c,'s'),color,styles[ref]));
+                    continue;
                 }
                 c.replaceChildren();c.removeAttribute('t');
                 let s=cell.s||0;
@@ -90,7 +142,7 @@ export async function openBook(original){
                     }
                     s=extra.get(s);
                 }
-                c.setAttribute('s',s);
+                c.setAttribute('s',color||styles[ref]?coloredStyle(s,color,styles[ref]):s);
                 if(cell.v==='') continue;
                 if(typeof cell.v==='number'){
                     const v=make('v');v.textContent=cell.v;c.append(v);
@@ -109,7 +161,7 @@ export async function openBook(original){
             }
             out.file('xl/'+sheet.path+'.xml',xml(doc));
         }
-        if(extra.size)out.file('xl/styles.xml',xml(st));
+        if(extra.size||colored.size)out.file('xl/styles.xml',xml(st));
         return out.generateAsync({type:'blob',compression:'DEFLATE',mimeType:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'});
     }
     return {sheets,xf,display:formatter(xf),download};

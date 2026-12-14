@@ -1,8 +1,8 @@
-import {quickBook,entry,col,coords} from './turnos-libro.js?v=2';
+import {contrast,quickBook,entry,col,coords} from './turnos-libro.js?v=3';
 const table='haiku_turnos_excel';
 export async function mount(host,uid,db){
     const root=host.attachShadow({mode:'open'});
-    root.innerHTML=`<link rel="stylesheet" href="./js/turnos-editor.css?v=4">
+    root.innerHTML=`<link rel="stylesheet" href="./js/turnos-editor.css?v=5">
     <section>
     <header><strong>Turnos totales</strong><span role="status">Abriendo copia privada…</span>
     <button id="save">Guardar</button><button id="down">↓ Descargar Excel</button><button id="full" title="Pantalla completa" aria-label="Pantalla completa">⛶</button></header>
@@ -12,6 +12,12 @@ export async function mount(host,uid,db){
     <button id="undo" aria-label="Deshacer" title="Deshacer">↶</button><button id="redo" aria-label="Rehacer" title="Rehacer">↷</button>
     <input type="search" id="find" placeholder="Buscar en la hoja" aria-label="Buscar en la hoja">
     <button id="next">Buscar</button></div>
+    <div class="format"><button id="color" title="Color de relleno" aria-haspopup="dialog"><i></i> Color</button>
+    <button id="bold" title="Negrita (Ctrl+B)" aria-label="Negrita"><b>N</b></button>
+    <select id="align" aria-label="Alineación"><option disabled selected>Alinear</option><option value="left">Izquierda</option><option value="center">Centro</option><option value="right">Derecha</option><option value="">Original</option></select>
+    <button id="fill" title="Copiar la primera fila a celdas vacías (Ctrl+D)">Rellenar ↓</button>
+    <select id="zoom" aria-label="Zoom"><option value=".75">75%</option><option value=".9">90%</option><option value="1" selected>100%</option><option value="1.15">115%</option><option value="1.35">135%</option></select>
+    <span id="summary" aria-live="polite"></span></div>
     <div class="editing"><b id="ref"></b><input id="value" aria-label="Valor de celda" autocomplete="off"><button id="ok" aria-label="Aceptar edición">✓</button></div>
     <div class="scroll" tabindex="0" aria-label="Planilla editable"><table></table></div>
     <footer>Shift + flechas selecciona celdas. Ctrl + C copia el rango. Doble clic para editar. Enter baja y Tab avanza. Las fechas usan día/mes/año.</footer>
@@ -31,6 +37,12 @@ export async function mount(host,uid,db){
     <datalist id="states"><option>POR PAGAR</option><option>PAGADO CAJA CHICA</option><option>PAGADO TRANSFERENCIA</option></datalist>
     <div><button type="button" id="cancelPay">Cancelar</button> <button>Registrar en la hoja</button></div>
     </form></dialog>
+    <dialog id="palette" aria-labelledby="colorTitle">
+    <div><strong id="colorTitle">Color de relleno</strong> <b id="area"></b></div>
+    <div id="swatches"></div>
+    <div class="customRow"><label>Personalizado <input type="color" id="custom" value="#ffeb85"></label><button id="useColor">Aplicar</button></div>
+    <div class="customRow"><button id="resetColor">Restaurar original</button><button id="closeColor">Cancelar</button></div>
+    </dialog>
     </section>`;
     const $=s=>root.querySelector(s), status=$('[role=status]'), grid=$('table'),scroll=$('.scroll'),input=$('#value');
     const say=(msg,warning=false)=>{status.textContent=msg;status.classList.toggle('warn',warning)};
@@ -89,8 +101,11 @@ export async function mount(host,uid,db){
         if(full)render();
         if(!conflict){say('Cambios pendientes');clearTimeout(timer);timer=setTimeout(save,450)}
     }
-    function update(items,merge){
+    function remember(){
         history.push(changes);if(history.length>60)history.shift();future=[];
+    }
+    function update(items,merge){
+        remember();
         const next={...changes,[i]:{...changes[i],...items}};
         if(merge)next.merges=[...(changes.merges||[]),merge];
         apply(next,!!merge||Object.keys(items).length>1);
@@ -99,18 +114,108 @@ export async function mount(host,uid,db){
     function paint(td,k){
         const c=get(k),style=book.xf[c?.s||0];
         td.textContent=book.display(c);td.title=td.textContent;
-        td.style.backgroundColor=style.bg||'';
-        td.style.color=style.color||'';
-        td.style.fontWeight=style.bold?'700':'';
-        td.style.textAlign=typeof c?.v==='number'?'right':td.colSpan>1?'center':'left';
+        const color=changes.fills?.[i]?.[k];
+        td.style.backgroundColor=color||style.bg||'';
+        td.style.color=color?contrast(color):style.color||'';
+        const fmt=changes.styles?.[i]?.[k];
+        td.style.fontWeight=(fmt?.bold??style.bold)?'700':'400';
+        td.style.textAlign=fmt?.align||(typeof c?.v==='number'?'right':td.colSpan>1?'center':'left');
         td.classList.toggle('edited',!!changes[i]?.[k] && c.v!=='' && !td.matches('.heading,.labels'));
     }
     // Keep the original cell active while the other end moves with Shift.
     let tip, range, marked=[];
+    const palette=$('#palette'),custom=$('#custom');
+    const swatches=[
+        ['Amarillo','#ffeb85'],['Verde','#b5e5ae'],['Celeste','#afe4fa'],['Rosa','#ffbdcd'],['Naranjo','#ffc68e'],['Lavanda','#d8c6ff'],
+        ['Dorado','#d7ab38'],['Esmeralda','#14765f'],['Azul','#215493'],['Cereza','#89173d'],['Rojo','#db3838'],['Violeta','#6947a0'],
+        ['Blanco','#ffffff'],['Marfil','#fff6e0'],['Gris claro','#e1e4e8'],['Gris','#9498a1'],['Grafito','#383841'],['Negro','#000000']
+    ];
+    function chooseColor(color){
+        // Keep formatting separate so recoloring never rewrites a payment or formula.
+        const cells=range?marked:[selected],fills={...changes.fills?.[i]};
+        let changed=false;
+        for(const td of cells){
+            const k=td.dataset.k;
+            if((fills[k]||null)===color)continue;
+            if(color)fills[k]=color;else delete fills[k];
+            changed=true;
+        }
+        if(changed){
+            remember();
+            apply({...changes,fills:{...changes.fills,[i]:fills}},false);
+            for(const td of cells)paint(td,td.dataset.k);
+        }
+        if(color)custom.value=color;
+        $('#color i').style.background=color||'transparent';
+        palette.close();
+        scroll.focus({preventScroll:true});
+    }
+    for(const [name,color] of swatches){
+        const btn=document.createElement('button');
+        btn.title=name;btn.setAttribute('aria-label',name);
+        btn.style.background=color;btn.onclick=()=>chooseColor(color);
+        $('#swatches').append(btn);
+    }
+    $('#color').onclick=()=>{
+        $('#area').textContent=$('#ref').textContent;
+        const current=changes.fills?.[i]?.[ref];
+        if(current)custom.value=current;
+        palette.showModal();
+    };
+    $('#useColor').onclick=()=>chooseColor(custom.value);
+    $('#resetColor').onclick=()=>chooseColor(null);
+    $('#closeColor').onclick=()=>palette.close();
+    function stats(){
+        const nums=[];let count=0;
+        for(const td of marked){
+            const c=get(td.dataset.k);
+            if(c?.v!=null&&c.v!=='')count++;
+            if(typeof c?.v==='number'&&!c.date)nums.push(c.v);
+        }
+        const sum=nums.reduce((a,b)=>a+b,0);
+        const fmt=n=>n.toLocaleString('es-CL',{maximumFractionDigits:2});
+        $('#summary').textContent=range?'Datos '+count+(nums.length?'   ·   Suma '+fmt(sum)+'   ·   Promedio '+fmt(sum/nums.length)+'   ·   Mín '+fmt(Math.min(...nums))+'   ·   Máx '+fmt(Math.max(...nums)):''):'';
+        $('#fill').disabled=!range||range.top===range.bottom;
+    }
+    function format(field,value){
+        const cells=range?marked:[selected],styles={...changes.styles?.[i]};
+        for(const td of cells){
+            const k=td.dataset.k,style={...styles[k]};
+            if(value===null)delete style[field];else style[field]=value;
+            if(Object.keys(style).length)styles[k]=style;else delete styles[k];
+        }
+        remember();
+        apply({...changes,styles:{...changes.styles,[i]:styles}},false);
+        for(const td of cells)paint(td,td.dataset.k);
+        scroll.focus({preventScroll:true});
+    }
+    $('#bold').onclick=()=>format('bold',selected.style.fontWeight!=='700');
+    $('#align').onchange=e=>{format('align',e.target.value||null);e.target.selectedIndex=0};
+    $('#zoom').onchange=e=>{grid.style.zoom=e.target.value;revealCell(selected)};
+    $('#fill').onclick=()=>{
+        if(!range||range.bottom===range.top)return;
+        const {top,left,right,bottom}=range,items={};
+        if(marked.some(td=>td.colSpan>1||td.rowSpan>1)){
+            $('#summary').textContent='Selecciona un rango sin celdas combinadas.';return;
+        }
+        for(let x=left;x<=right;x++){
+            const first=get(col(x)+top);
+            if(!first||first.v==='')continue;
+            for(let y=top+1;y<=bottom;y++){
+                const k=col(x)+y;
+                if((get(k)?.v??'')!==''){
+                    $('#summary').textContent='Hay datos debajo. Selecciona solo el origen y filas vacías.';return;
+                }
+                items[k]={...first,s:get(k)?.s||first.s};
+            }
+        }
+        if(Object.keys(items).length){update(items);scroll.focus({preventScroll:true})}
+    };
     function clearRange(){
         for(const td of marked)td.classList.remove('in-range');
-        marked=[];range=null;tip=ref;
+        marked=[];range=null;tip=ref;stats();
         $('#ref').textContent=ref;
+        $('#color i').style.background=changes.fills?.[i]?.[ref]||'transparent';
     }
     function revealCell(td){
         const a=td.getBoundingClientRect(),b=scroll.getBoundingClientRect();
@@ -143,7 +248,7 @@ export async function mount(host,uid,db){
             if(td){marked.push(td);td.classList.add('in-range')}
         }
         $('#ref').textContent=col(left)+top+':'+col(right)+bottom;
-        revealCell(positions[k]);
+        stats();revealCell(positions[k]);
     }
     function select(k,reveal=false){
         if(!positions[k])return;
@@ -172,7 +277,7 @@ export async function mount(host,uid,db){
         return blocks;
     }
     function render(){
-        const end=Math.max(last[i],...Object.keys(changes[i]||{}).map(k=>coords(k)[1]+3));
+        const end=Math.max(last[i],...Object.keys(changes.styles?.[i]||{}).map(k=>coords(k)[1]),...Object.keys(changes.fills?.[i]||{}).map(k=>coords(k)[1]),...Object.keys(changes[i]||{}).map(k=>coords(k)[1]+3));
         positions={};skip=new Set();const spans={};
         for(const range of sheet().merges.concat(i===3?changes.merges||[]:[])){
             const [start,finish]=range.split(':'),[x,y]=coords(start),[xx,yy]=coords(finish);
@@ -240,7 +345,27 @@ export async function mount(host,uid,db){
         }
     });
     root.addEventListener('click',e=>{if(e.target.closest('button')&&!commit()){e.preventDefault();e.stopPropagation()}},true);
-    grid.onclick=e=>{const k=e.target.dataset.k;if(!k||!commit())return;select(k);scroll.focus({preventScroll:true});if(matchMedia('(pointer:coarse)').matches)edit(true)};
+    let dragging=false;
+    grid.onpointerdown=e=>{
+        const k=e.target.dataset.k;
+        dragging=false;
+        if(e.pointerType!=='mouse'||e.button!==0||!k||!commit())return;
+        dragging=true;
+        if(e.shiftKey)extend(k);else select(k);
+        scroll.focus({preventScroll:true});
+    };
+    grid.onpointerover=e=>{
+        const k=e.target.dataset.k;
+        if(!e.buttons)dragging=false;
+        if(dragging&&e.buttons===1&&k&&tip!==k)extend(k);
+    };
+    grid.onclick=e=>{
+        if(dragging){dragging=false;return}
+        const k=e.target.dataset.k;
+        if(!k||!commit())return;
+        select(k);scroll.focus({preventScroll:true});
+        if(matchMedia('(pointer:coarse)').matches)edit(true);
+    };
     grid.ondblclick=()=>edit(true);
     $('#ok').onclick=()=>{if(commit())move(0,1)};
     function key(e){
@@ -252,6 +377,8 @@ export async function mount(host,uid,db){
         if(ctrl&&e.key.toLowerCase()==='s'){e.preventDefault();if(commit())save();return}
         if(e.target===input)return;
         if(ctrl){
+            const shortcut={b:'#bold',d:'#fill',f:'#find'}[e.key.toLowerCase()];
+            if(shortcut){e.preventDefault();e.stopPropagation();if(shortcut==='#find')$('#find').select();else $(shortcut).click();return}
             if(['z','y'].includes(e.key.toLowerCase())){e.preventDefault();$(e.shiftKey||e.key==='y'?'#redo':'#undo').click()}
             return;
         }
