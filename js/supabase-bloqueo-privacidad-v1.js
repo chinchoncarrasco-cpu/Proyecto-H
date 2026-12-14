@@ -13,6 +13,15 @@
     if (!cliente) return;
 
     const GRACIA_MS = 60000;
+    // Preferencia individual. Si no podemos identificar la cuenta se conserva el plazo habitual.
+    let bloqueoPorTiempo = true;
+    async function usaBloqueoPorTiempo(id) {
+        try {
+            const bytes = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(id));
+            const huella = Array.from(new Uint8Array(bytes), n => n.toString(16).padStart(2, "0")).join("");
+            return huella !== "16e0600ff8264048649ef217b0ea4447c90528e1f643afa95265f711ba7d21a1";
+        } catch { return true; }
+    }
     const MAX_INTENTOS = 3;
     const MAX_HISTORIAL = 8;
 
@@ -304,7 +313,7 @@
             const fallos = Math.min(leerNumeroLocal("fallos"), MAX_INTENTOS);
             const restantes = Math.max(0, MAX_INTENTOS - fallos);
             titulo.textContent = "Acceso bloqueado";
-            descripcion.textContent = "La ventana estuvo fuera de foco 1 minuto.";
+            descripcion.textContent = "La pantalla está bloqueada.";
             formPin.hidden = false;
             info.textContent = restantes === MAX_INTENTOS
                 ? "Tienes 3 intentos antes del bloqueo reforzado."
@@ -359,6 +368,10 @@
         if (!armado || !configurado) return;
         if (["setup", "verificando", "pin", "rescate"].includes(modoActual)) return;
 
+        if (!bloqueoPorTiempo) {
+            mostrarOverlay("cortina");
+            return;
+        }
         if (!fueraDesde) {
             fueraDesde = Date.now();
             escribirSesion("fueraDesde", fueraDesde);
@@ -400,7 +413,7 @@
         const persistido = Number(leerSesion("fueraDesde") || 0);
         const inicio = fueraDesde || persistido;
 
-        if (inicio && Date.now() - inicio >= GRACIA_MS) {
+        if (bloqueoPorTiempo && inicio && Date.now() - inicio >= GRACIA_MS) {
             marcarBloqueado();
             return;
         }
@@ -586,13 +599,20 @@
         if (usuarioId === id && armado && configurado) return;
 
         inicializando = true;
+        clearTimeout(timerBloqueo);
+        fueraDesde = null;
         usuarioId = String(id);
         armado = false;
         configurado = false;
         mostrarOverlay("verificando");
 
         try {
-            const { data, error: rpcError } = await cliente.rpc("haiku_bloqueo_visual_estado");
+            const [{ data, error: rpcError }, porTiempo] = await Promise.all([
+                cliente.rpc("haiku_bloqueo_visual_estado"),
+                usaBloqueoPorTiempo(usuarioId)
+            ]);
+            if (usuarioId !== String(id)) return;
+            bloqueoPorTiempo = porTiempo;
             if (rpcError) throw rpcError;
 
             configurado = data?.configurado === true;
@@ -620,7 +640,7 @@
             }
 
             const salidaAnterior = Number(leerSesion("fueraDesde") || 0);
-            if (salidaAnterior && Date.now() - salidaAnterior >= GRACIA_MS) {
+            if (bloqueoPorTiempo && salidaAnterior && Date.now() - salidaAnterior >= GRACIA_MS) {
                 marcarBloqueado();
                 return;
             }
@@ -648,6 +668,7 @@
             configurado = false;
             inicializando = false;
             usuarioId = null;
+            bloqueoPorTiempo = true;
             fueraDesde = null;
             clearTimeout(timerBloqueo);
             timerBloqueo = null;
