@@ -2,7 +2,7 @@ import {quickBook,entry,col,coords} from './turnos-libro.js?v=2';
 const table='haiku_turnos_excel';
 export async function mount(host,uid,db){
     const root=host.attachShadow({mode:'open'});
-    root.innerHTML=`<link rel="stylesheet" href="./js/turnos-editor.css?v=3">
+    root.innerHTML=`<link rel="stylesheet" href="./js/turnos-editor.css?v=4">
     <section>
     <header><strong>Turnos totales</strong><span role="status">Abriendo copia privada…</span>
     <button id="save">Guardar</button><button id="down">↓ Descargar Excel</button><button id="full" title="Pantalla completa" aria-label="Pantalla completa">⛶</button></header>
@@ -14,7 +14,7 @@ export async function mount(host,uid,db){
     <button id="next">Buscar</button></div>
     <div class="editing"><b id="ref"></b><input id="value" aria-label="Valor de celda" autocomplete="off"><button id="ok" aria-label="Aceptar edición">✓</button></div>
     <div class="scroll" tabindex="0" aria-label="Planilla editable"><table></table></div>
-    <footer>Selecciona una celda y escribe. Doble clic para editar. Enter baja y Tab avanza. Las fechas usan día/mes/año.</footer>
+    <footer>Shift + flechas selecciona celdas. Ctrl + C copia el rango. Doble clic para editar. Enter baja y Tab avanza. Las fechas usan día/mes/año.</footer>
     <dialog><form><strong>Nueva sección de masajes</strong><label>Masajista<input id="name" required maxlength="90" placeholder="Nombre"></label>
     <label>Mes y año<input type="month" id="month" required></label>
     <div><button type="button" id="cancel">Cancelar</button> <button id="create">Crear sección</button></div></form></dialog>
@@ -105,16 +105,52 @@ export async function mount(host,uid,db){
         td.style.textAlign=typeof c?.v==='number'?'right':td.colSpan>1?'center':'left';
         td.classList.toggle('edited',!!changes[i]?.[k] && c.v!=='' && !td.matches('.heading,.labels'));
     }
+    // Keep the original cell active while the other end moves with Shift.
+    let tip, range, marked=[];
+    function clearRange(){
+        for(const td of marked)td.classList.remove('in-range');
+        marked=[];range=null;tip=ref;
+        $('#ref').textContent=ref;
+    }
+    function revealCell(td){
+        const a=td.getBoundingClientRect(),b=scroll.getBoundingClientRect();
+        if(a.top<b.top+32 || a.bottom>b.bottom)scroll.scrollTop+=a.top-b.top-65;
+        if(a.left<b.left+42)scroll.scrollLeft+=a.left-b.left-44;
+        else if(a.right>b.right)scroll.scrollLeft+=a.right-b.right+16;
+    }
+    function extend(k){
+        clearRange();
+        if(k===ref){revealCell(selected);return}
+        tip=k;
+        const [ax,ay]=coords(ref),[bx,by]=coords(k);
+        let left=Math.min(ax,bx),right=Math.max(ax,bx),top=Math.min(ay,by),bottom=Math.max(ay,by);
+        // Include complete merged cells, even if only their far edge was touched.
+        let expanded;
+        do{
+            expanded=false;
+            for(const merge of sheet().merges.concat(i===3?changes.merges||[]:[])){
+                const [a,b]=merge.split(':'),[x,y]=coords(a),[xx,yy]=coords(b);
+                if(xx<left||x>right||yy<top||y>bottom)continue;
+                if(x<left||xx>right||y<top||yy>bottom){
+                    left=Math.min(left,x);right=Math.max(right,xx);
+                    top=Math.min(top,y);bottom=Math.max(bottom,yy);expanded=true;
+                }
+            }
+        }while(expanded);
+        range={left,right,top,bottom};
+        for(let y=top;y<=bottom;y++)for(let x=left;x<=right;x++){
+            const td=positions[col(x)+y];
+            if(td){marked.push(td);td.classList.add('in-range')}
+        }
+        $('#ref').textContent=col(left)+top+':'+col(right)+bottom;
+        revealCell(positions[k]);
+    }
     function select(k,reveal=false){
         if(!positions[k])return;
         selected?.classList.remove('current');selected=positions[k];ref=k;
-        selected.classList.add('current');$('#ref').textContent=k;
+        clearRange();selected.classList.add('current');
         input.value=book.display(get(k),true);draft=false;
-        if(reveal){
-            const a=selected.getBoundingClientRect(),b=scroll.getBoundingClientRect();
-            if(a.top<b.top+32 || a.bottom>b.bottom)scroll.scrollTop+=a.top-b.top-65;
-            if(a.left<b.left+42 || a.right>b.right)scroll.scrollLeft+=a.left-b.left-44;
-        }
+        if(reveal)revealCell(selected);
     }
     // Follow merged titles and header rows, including sections created in Haku.
     function massageBlocks(end){
@@ -185,13 +221,17 @@ export async function mount(host,uid,db){
             draft=false;input.setCustomValidity('');return true;
         }catch(e){input.setCustomValidity(e.message);input.reportValidity();return false}
     }
-    function move(dx,dy){
-        let [x,y]=coords(ref);
+    function move(dx,dy,stretch=false){
+        let [x,y]=coords(stretch?tip:ref);
         do{x+=dx;y+=dy}while(x>0&&x<=maxX()&&y>0&&skip.has(col(x)+y));
-        if(x>0&&x<=maxX()&&y>0)select(col(x)+y,true);
+        if(x>0&&x<=maxX()&&y>0&&positions[col(x)+y]){
+            if(stretch)extend(col(x)+y);
+            else select(col(x)+y,true);
+        }else if(!stretch)clearRange();
         scroll.focus({preventScroll:true});
     }
     function edit(clear=false){input.focus();if(clear)input.select();else input.setSelectionRange(input.value.length,input.value.length)}
+    input.onfocus=clearRange;
     input.oninput=()=>{draft=true;input.setCustomValidity('')};
     input.onblur=commit;
     input.addEventListener('paste',e=>{
@@ -216,16 +256,26 @@ export async function mount(host,uid,db){
             return;
         }
         const dir={ArrowDown:[0,1],ArrowUp:[0,-1],ArrowRight:[1,0],ArrowLeft:[-1,0]}[e.key];
-        if(dir){e.preventDefault();move(...dir)}
+        if(dir){e.preventDefault();e.stopPropagation();move(...dir,e.shiftKey)}
         else if(e.key==='Delete'||e.key==='Backspace'){e.preventDefault();update({[ref]:cell(ref,'')});select(ref)}
         else if(e.key==='F2')edit();
         else if(e.key.length===1&&!e.altKey){e.preventDefault();edit(true);input.value=e.key;draft=true}
     }
     scroll.onkeydown=input.onkeydown=key;
-    scroll.oncopy=e=>{e.preventDefault();e.clipboardData.setData('text/plain',book.display(get(ref),true))};
+    scroll.oncopy=e=>{
+        e.preventDefault();
+        if(!range){e.clipboardData.setData('text/plain',book.display(get(ref),true));return}
+        const rows=[];
+        for(let y=range.top;y<=range.bottom;y++){
+            const row=[];
+            for(let x=range.left;x<=range.right;x++)row.push(book.display(get(col(x)+y),true));
+            rows.push(row.join('\t'));
+        }
+        e.clipboardData.setData('text/plain',rows.join('\n'));
+    };
     scroll.onpaste=e=>{
         e.preventDefault();
-        const [x,y]=coords(ref),items={};
+        const [x,y]=range?[range.left,range.top]:coords(ref),items={};
         try{
             const lines=e.clipboardData.getData('text/plain').replace(/\r/g,'').replace(/\n$/,'').split('\n');
             lines.forEach((line,r)=>line.split('\t').forEach((v,j)=>{

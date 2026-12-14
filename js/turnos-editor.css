@@ -63,3 +63,6 @@ footer{display:none}
 dialog{max-height:88dvh;overflow:auto}
 #payment form{gap:10px}
 #payment input,#payment select{width:100%}
+td.in-range{background-image:linear-gradient(#a20c3c30,#a20c3c30);outline:1px solid #a20c3c;outline-offset:-1px}
+td.current.in-range{outline-width:2px;outline-offset:-2px;background-image:none}
+#ref{width:auto;min-width:53px;white-space:nowrap;font-variant-numeric:tabular-nums}

@@ -516,7 +516,7 @@ turnosButton.onclick=async()=>{
     turnosPanel.replaceChildren(host);
     host.textContent='Abriendo Turnos totales…';
     try {
-        const editor=await import('./turnos-editor.js?v=3');
+        const editor=await import('./turnos-editor.js?v=4');
         if(host.isConnected)await editor.mount(host,turnoUsuario,window.haikuSupabase);
     }catch{
         if(host.isConnected){
