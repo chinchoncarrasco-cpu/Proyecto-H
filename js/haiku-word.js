@@ -1,6 +1,6 @@
 const css = document.createElement('link');
 css.rel = 'stylesheet';
-css.href = new URL('../css/haiku-word.css?v=1',import.meta.url);
+css.href = new URL('../css/haiku-word.css?v=2',import.meta.url);
 document.head.append(css);
 
 const permitidas = new Set('P DIV BR B STRONG I EM U UL OL LI H2'.split(' '));
@@ -61,30 +61,54 @@ async function descargar(titulo, html) {
     setTimeout(()=>URL.revokeObjectURL(a.href),30000);
 }
 
+const icons={
+    sheet:'M6 2h8l5 5v15H5V2z M14 2v6h5 M9 12h6 M9 16h6',
+    search:'M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0 M15 15l6 6',
+    plus:'M12 5v14M5 12h14',
+    save:'M4 3h13l4 4v14H3V3z M8 3v6h8V3 M7 21v-8h10v8',
+    down:'M12 3v12m-5-5 5 5 5-5 M4 16v5h16v-5',
+    undo:'M8 4 3 9l5 5 M4 9h10a6 6 0 0 1 0 12h-3',
+    redo:'M16 4l5 5-5 5 M20 9H10a6 6 0 0 0 0 12h3',
+    list:'M9 6h12M9 12h12M9 18h12 M3 6h1M3 12h1M3 18h1',
+    numbers:'M10 6h11M10 12h11M10 18h11 M3 5l2-1v6M3 15q1-3 3-1t-3 6h4',
+    trash:'M3 6h18M9 6V3h6v3 M6 6l1 15h10l1-15M10 10v7M14 10v7',
+    side:'M3 4h18v16H3z M9 4v16',
+    folder:'M2 6V4h8l2 3h10v13H2z M2 10h20'
+};
+const icon = name => `<svg aria-hidden="true" viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="${icons[name]}"/></svg>`;
+const tool = (cmd,label,content) => `<button type="button" data-cmd="${cmd}" aria-label="${label}" title="${label}">${content}</button>`;
+
 export function montar(host,cuenta,db,identidad) {
     host.className='hword';
     host.innerHTML=`
-    <aside>
-        <button type="button" class="fuente-primario" data-new>＋ Nuevo documento</button>
-        <input type="search" placeholder="Buscar por título" aria-label="Buscar por título">
+    <aside aria-label="Mis documentos">
+        <div class="hw-heading">${icon('folder')} Mis documentos <span></span></div>
+        <button type="button" class="fuente-primario" data-new>${icon('plus')} Nuevo documento</button>
+        <label class="hw-search">${icon('search')}<input type="search" placeholder="Buscar por título" aria-label="Buscar por título"></label>
         <div class="hw-list"></div>
     </aside>
     <div class="hw-editor">
         <div class="hw-row">
-            <input class="hw-title" aria-label="Título del documento" maxlength="140" placeholder="Documento sin título">
-            <button type="button" data-save class="fuente-primario">Guardar</button>
-            <button type="button" data-download>Descargar Word</button>
+            <div class="hw-name">${icon('sheet')}<input class="hw-title" aria-label="Título del documento" maxlength="140" placeholder="Documento sin título"></div>
+            <button type="button" data-save title="Guardar (Ctrl + S)">${icon('save')} Guardar</button>
+            <button type="button" data-download class="fuente-primario">${icon('down')} Descargar Word</button>
         </div>
         <div class="hw-tools" role="group" aria-label="Formato">
-            <button type="button" data-cmd="bold" aria-label="Negrita" title="Negrita"><b>N</b></button>
-            <button type="button" data-cmd="italic" aria-label="Cursiva" title="Cursiva"><i>C</i></button>
-            <button type="button" data-cmd="underline" aria-label="Subrayado" title="Subrayado"><u>S</u></button>
-            <button type="button" data-cmd="insertUnorderedList" aria-label="Viñetas" title="Viñetas">• Lista</button>
-            <button type="button" data-cmd="insertOrderedList" aria-label="Numeración" title="Numeración">1. Lista</button>
-            <span role="status"></span>
+            <button type="button" data-side aria-label="Ocultar documentos" title="Ocultar documentos">${icon('side')}</button>
+            <i class="hw-divider"></i>
+            ${tool('undo','Deshacer',icon('undo'))}
+            ${tool('redo','Rehacer',icon('redo'))}
+            <i class="hw-divider"></i>
+            ${tool('formatBlock','Subtítulo','<strong>H2</strong>')}
+            ${tool('bold','Negrita','<b>N</b>')}
+            ${tool('italic','Cursiva','<i>C</i>')}
+            ${tool('underline','Subrayado','<u>S</u>')}
+            <i class="hw-divider"></i>
+            ${tool('insertUnorderedList','Viñetas',icon('list'))}
+            ${tool('insertOrderedList','Numeración',icon('numbers'))}
         </div>
-        <div class="hw-paper" contenteditable="true" role="textbox" aria-label="Texto del documento" aria-multiline="true" lang="en" spellcheck="true"></div>
-        <div class="hw-bottom"><span></span><button type="button" data-copy hidden>Guardar como copia</button><button type="button" data-remove hidden>Eliminar</button></div>
+        <div class="hw-desk"><div class="hw-paper" contenteditable="true" role="textbox" aria-label="Texto del documento" aria-multiline="true" lang="en" spellcheck="true"></div></div>
+        <div class="hw-bottom"><span></span><span role="status"></span><button type="button" data-copy hidden>Guardar como copia</button><button type="button" data-remove hidden title="Eliminar documento" aria-label="Eliminar documento">${icon('trash')}</button></div>
     </div>`;
     const el = s=>host.querySelector(s);
     const title=el('.hw-title'), paper=el('.hw-paper'), status=el('[role=status]');
@@ -99,12 +123,18 @@ export function montar(host,cuenta,db,identidad) {
         el('.hw-bottom span').textContent=n+(n===1?' palabra':' palabras');
     }
     function pintar(){
+        el('.hw-heading span').textContent=String(docs.length);
         list.replaceChildren();
         const term=search.value.trim().toLowerCase();
         for(const doc of docs.filter(d=>d.titulo.toLowerCase().includes(term))){
             const b=document.createElement('button');
             b.type='button';
-            b.textContent=doc.titulo;
+            b.innerHTML=icon('sheet')+'<span><strong></strong><small></small></span>';
+            b.querySelector('strong').textContent=doc.titulo;
+            b.title=doc.titulo;
+            b.querySelector('small').textContent=new Date(doc.actualizado).toLocaleString('es-CL',{
+                day:'numeric',month:'short',hour:'2-digit',minute:'2-digit',hourCycle:'h23',timeZone:'America/Santiago'
+            });
             b.setAttribute('aria-current',String(doc.id===id));
             b.onclick=()=>abrir(doc.id);
             list.append(b);
@@ -134,6 +164,8 @@ export function montar(host,cuenta,db,identidad) {
         rev=doc?.revision;
         title.value=doc?.titulo||'';
         paper.replaceChildren(...limpio(doc?.contenido||'').childNodes);
+        el('.hw-desk').scrollTop=0;
+        for(const b of host.querySelectorAll('[data-cmd]'))b.removeAttribute('aria-pressed');
         dirty=false;
         copy.hidden=true;
         remove.hidden=!rev;
@@ -183,7 +215,7 @@ export function montar(host,cuenta,db,identidad) {
                     remove.hidden=false;
                     copy.hidden=true;
                     ++request;
-                    docs=[{id,titulo:row.titulo},...docs.filter(d=>d.id!==id)];
+                    docs=[{id,titulo:row.titulo,actualizado:row.actualizado},...docs.filter(d=>d.id!==id)];
                     pintar();
                 }
                 aviso('Guardado');
@@ -206,9 +238,34 @@ export function montar(host,cuenta,db,identidad) {
     host.onkeydown=e=>{
         if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='s'){e.preventDefault();el('[data-save]').click();}
     };
-    for(const b of host.querySelectorAll('[data-cmd]')){
+    const side=el('[data-side]');
+    side.onclick=()=>{
+        const off=host.classList.toggle('hw-wide');
+        side.title=off?'Mostrar documentos':'Ocultar documentos';
+        side.setAttribute('aria-label',side.title);
+    };
+    const tools=host.querySelectorAll('[data-cmd]');
+    function reflejarFormato(){
+        if(!paper.contains(document.getSelection()?.anchorNode))return;
+        for(const b of tools){
+            const cmd=b.dataset.cmd;
+            if(cmd==='redo'||cmd==='undo')continue;
+            const activo=cmd==='formatBlock' ? document.queryCommandValue(cmd).toLowerCase()==='h2' : document.queryCommandState(cmd);
+            b.setAttribute('aria-pressed',String(activo));
+        }
+    }
+    document.addEventListener('selectionchange',reflejarFormato);
+    for(const b of tools){
         b.onmousedown=e=>e.preventDefault();
-        b.onclick=()=>{paper.focus();document.execCommand(b.dataset.cmd);};
+        b.onclick=()=>{
+            paper.focus();
+            const cmd=b.dataset.cmd;
+            if(cmd==='formatBlock'){
+                const actual=document.queryCommandValue(cmd).toLowerCase();
+                document.execCommand(cmd,false,actual==='h2'?'p':'h2');
+            }else document.execCommand(cmd);
+            reflejarFormato();
+        };
     }
     el('[data-save]').onclick=()=>{if(!rev&&!dirty)cambio();void guardar();};
     el('[data-new]').onclick=()=>abrir();
@@ -233,6 +290,7 @@ export function montar(host,cuenta,db,identidad) {
     document.addEventListener('visibilitychange',pausa);
     mostrar();void actualizar();
     return {actualizar,cerrar(){
+        document.removeEventListener('selectionchange',reflejarFormato);
         disposed=true;clearTimeout(timer);
         window.removeEventListener('beforeunload',salir);
         document.removeEventListener('visibilitychange',pausa);

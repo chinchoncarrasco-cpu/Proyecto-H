@@ -47,11 +47,14 @@ const server=http.createServer((req,res)=>{
         await p.locator('.hw-list button').filter({hasText:'Inglés'}).click();
         assert.equal(await paper.innerText(),'Welcome to Haiku!');
         assert.equal(await p.evaluate(()=>rows.length),2);
+        const side=p.locator('[data-side]'),list=p.locator('aside[aria-label="Mis documentos"]');
+        await side.click();assert.equal(await list.isVisible(),false);
+        await side.click();assert.equal(await list.isVisible(),true);
         const [d]=await Promise.all([p.waitForEvent('download'),p.locator('[data-download]').click()]);
         const bytes=await fs.promises.readFile(await d.path());
         assert.ok((await (await require('jszip').loadAsync(bytes)).file('word/document.xml').async('string')).includes('Welcome to Haiku!'));
         if(process.env.DOCX_OUT)await d.saveAs(process.env.DOCX_OUT);
-        for(const [width,theme] of [[1200,'claro'],[390,'oscuro'],[320,'claro']]){
+        for(const [width,theme] of [[1200,'claro'],[390,'oscuro'],[320,'claro'],[1440,'oscuro']]){
             await p.setViewportSize({width,height:760});
             await p.evaluate(t=>document.documentElement.dataset.haikuTema=t,theme);
             assert.ok(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),String(width));
@@ -66,6 +69,14 @@ const server=http.createServer((req,res)=>{
         await p.waitForFunction(()=>rows.length===3);
         await p.locator('[data-fuente-modo=documentos]').click();assert.equal(await paper.isVisible(),false);
         await word.click();assert.equal(await paper.innerText(),'Cambio local');
+        await p.locator('[data-new]').click();
+        await paper.fill('Vocabulary');await p.keyboard.press('Control+a');
+        await p.locator('[data-cmd=formatBlock]').click();
+        assert.equal(await paper.locator('h2').innerText(),'Vocabulary');
+        await p.locator('[data-cmd=undo]').click();assert.equal(await paper.locator('h2').count(),0);
+        await p.locator('[data-cmd=redo]').click();assert.equal(await paper.locator('h2').innerText(),'Vocabulary');
+        await p.locator('[data-save]').click();
+        await p.waitForFunction(()=>rows.some(x=>x.contenido.includes('<h2>')));
         await p.evaluate(()=>listeners.forEach(f=>f('SIGNED_OUT')));
         assert.equal(await paper.count(),0);assert.deepEqual(errors,[]);
         console.log('OK editor, autoguardado, lista, reapertura, DOCX, conflicto, salida y vistas adaptables');
