@@ -1,6 +1,6 @@
 const css = document.createElement('link');
 css.rel = 'stylesheet';
-css.href = new URL('../css/haiku-word.css?v=2',import.meta.url);
+css.href = new URL('../css/haiku-word.css?v=3',import.meta.url);
 document.head.append(css);
 
 const permitidas = new Set('P DIV BR B STRONG I EM U UL OL LI H2'.split(' '));
@@ -72,6 +72,8 @@ const icons={
     list:'M9 6h12M9 12h12M9 18h12 M3 6h1M3 12h1M3 18h1',
     numbers:'M10 6h11M10 12h11M10 18h11 M3 5l2-1v6M3 15q1-3 3-1t-3 6h4',
     trash:'M3 6h18M9 6V3h6v3 M6 6l1 15h10l1-15M10 10v7M14 10v7',
+    full:'M3 9V3h6 M15 3h6v6 M21 15v6h-6 M9 21H3v-6',
+    shrink:'M9 3v6H3 M15 3v6h6 M21 15h-6v6 M3 15h6v6',
     side:'M3 4h18v16H3z M9 4v16',
     folder:'M2 6V4h8l2 3h10v13H2z M2 10h20'
 };
@@ -106,6 +108,7 @@ export function montar(host,cuenta,db,identidad) {
             <i class="hw-divider"></i>
             ${tool('insertUnorderedList','Viñetas',icon('list'))}
             ${tool('insertOrderedList','Numeración',icon('numbers'))}
+            <button type="button" data-full aria-label="Pantalla completa" title="Pantalla completa">${icon('full')}</button>
         </div>
         <div class="hw-desk"><div class="hw-paper" contenteditable="true" role="textbox" aria-label="Texto del documento" aria-multiline="true" lang="en" spellcheck="true"></div></div>
         <div class="hw-bottom"><span></span><span role="status"></span><button type="button" data-copy hidden>Guardar como copia</button><button type="button" data-remove hidden title="Eliminar documento" aria-label="Eliminar documento">${icon('trash')}</button></div>
@@ -238,6 +241,31 @@ export function montar(host,cuenta,db,identidad) {
     host.onkeydown=e=>{
         if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='s'){e.preventDefault();el('[data-save]').click();}
     };
+    const editor=el('.hw-editor'),full=el('[data-full]');
+    function ajustar(){
+        if(!editor.getClientRects().length || document.fullscreenElement===editor)return;
+        const y=editor.getBoundingClientRect().top+window.scrollY;
+        host.style.setProperty('--hw-height',Math.max(320,Math.floor(innerHeight-y-8))+'px');
+    }
+    const medidas=new ResizeObserver(ajustar);
+    medidas.observe(host.parentElement);
+    medidas.observe(el('aside'));
+    window.addEventListener('resize',ajustar);
+    full.hidden=!document.fullscreenEnabled;
+    function cambiarPantalla(){
+        const grande=document.fullscreenElement===editor;
+        full.title=grande?'Salir de pantalla completa (Esc)':'Pantalla completa';
+        full.setAttribute('aria-label',full.title);
+        full.innerHTML=icon(grande?'shrink':'full');
+        ajustar();
+    }
+    document.addEventListener('fullscreenchange',cambiarPantalla);
+    full.onclick=async()=>{
+        try{
+            if(document.fullscreenElement===editor)await document.exitFullscreen();
+            else await editor.requestFullscreen();
+        }catch{full.title='El navegador bloqueó la pantalla completa';}
+    };
     const side=el('[data-side]');
     side.onclick=()=>{
         const off=host.classList.toggle('hw-wide');
@@ -294,6 +322,9 @@ export function montar(host,cuenta,db,identidad) {
         disposed=true;clearTimeout(timer);
         window.removeEventListener('beforeunload',salir);
         document.removeEventListener('visibilitychange',pausa);
+        medidas.disconnect();
+        window.removeEventListener('resize',ajustar);
+        document.removeEventListener('fullscreenchange',cambiarPantalla);
         host.onkeydown=null;
     }};
 }
