@@ -577,11 +577,11 @@ wordBtn.onclick = async () => {
     paneles.hidden = true;
     wordBtn.setAttribute('aria-pressed','true');
     wordPanel.hidden = false;
-    dispositivo.textContent = 'Mis Word · Documentos privados de tu cuenta de Haku.';
+    dispositivo.textContent = 'Documentos privados de tu cuenta.';
     if (editorWord) return editorWord.actualizar();
     wordPanel.textContent = 'Abriendo documentos…';
     try {
-        const {montar} = await import('./haiku-word.js?v=1');
+        const {montar} = await import('./haiku-word.js?v=2');
         if (usuario !== cuenta || editorWord) return;
         editorWord = montar(wordPanel,cuenta,window.haikuSupabase,identidad);
     } catch {
