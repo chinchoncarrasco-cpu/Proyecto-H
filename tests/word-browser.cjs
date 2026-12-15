@@ -1,0 +1,73 @@
+const fs=require('node:fs'),http=require('node:http'),assert=require('node:assert/strict'),path=require('node:path');
+const {chromium}=require('playwright');
+const root=path.resolve(__dirname,'..');
+const server=http.createServer((req,res)=>{
+    const name=new URL(req.url,'http://localhost').pathname.slice(1);
+    if(!/^(js|css)\/[\w.-]+$/.test(name)||!fs.existsSync(path.join(root,name)))return res.writeHead(404).end();
+    res.setHeader('Content-Type',name.endsWith('.css')?'text/css':'text/javascript');
+    res.end(fs.readFileSync(path.join(root,name)));
+});
+(async()=>{
+    await new Promise(r=>server.listen(0,'127.0.0.1',r));
+    const browser=await chromium.launch({executablePath:process.env.HAKU_CHROMIUM_PATH});
+    try{
+        const p=await browser.newPage();p.setDefaultTimeout(4500);
+        const errors=[];p.on('pageerror',e=>{console.error(e);errors.push(e.message)});
+        const url='http://127.0.0.1:'+server.address().port;
+        await p.route(url+'/',r=>r.fulfill({contentType:'text/html',body:'<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="/css/haiku-paleta-v1.css"><link rel="stylesheet" href="/css/haiku-fuente-informativa-v1.css"><style>*{box-sizing:border-box}body{margin:0;font:14px system-ui;background:var(--cereza-lienzo)}</style>'}));
+        await p.goto(url);
+        await p.evaluate(async html=>{
+            document.body.append(new DOMParser().parseFromString(html,'text/html').getElementById('seccion-fuente-informativa'));
+            window.haikuSesion={auth:{id:'prueba'}};
+            window.rows=[];
+            window.haikuSupabase={auth:{onAuthStateChange(fn){(window.listeners??=[]).push(fn)}},from(name){
+                let data=rows.slice(),action,values;
+                const q={select:()=>q,order:()=>q,eq(k,v){data=data.filter(d=>d[k]===v);return q},
+                    range:()=>({data}),single:()=>({data:data[0]}),
+                    insert(v){action='alta';values=v;return q},update(v){values=v;return q},
+                    maybeSingle(){
+                        if(name!=='haiku_apuntes_word')return {data:null};
+                        if(action==='alta'){rows.push(values);return {data:values}}
+                        if(!data.length)return {data:null};
+                        Object.assign(data[0],values);return {data:data[0]};
+                    }};
+                return q;
+            }};
+            await import('/js/haiku-fuente-informativa-v1.js');
+        },fs.readFileSync(path.join(root,'index.html'),'utf8'));
+        const word=p.getByRole('button',{name:'Mis Word',exact:true}),paper=p.locator('.hw-paper');
+        await word.click();
+        await p.locator('.hw-title').fill('Inglés en recepción');
+        await paper.fill('Welcome to Haiku!');await p.keyboard.press('Control+a');
+        await p.locator('[data-cmd=bold]').click();
+        await p.waitForFunction(()=>rows[0]?.contenido.includes('Welcome')&&rows[0].contenido.includes('<b>'));
+        await p.locator('[data-new]').click();assert.equal(await paper.innerText(),'');
+        await p.locator('.hw-title').fill('Vocabulario');await paper.fill('Key · llave');
+        await p.locator('[data-save]').click();
+        await p.locator('.hw-list button').filter({hasText:'Inglés'}).click();
+        assert.equal(await paper.innerText(),'Welcome to Haiku!');
+        assert.equal(await p.evaluate(()=>rows.length),2);
+        const [d]=await Promise.all([p.waitForEvent('download'),p.locator('[data-download]').click()]);
+        const bytes=await fs.promises.readFile(await d.path());
+        assert.ok((await (await require('jszip').loadAsync(bytes)).file('word/document.xml').async('string')).includes('Welcome to Haiku!'));
+        if(process.env.DOCX_OUT)await d.saveAs(process.env.DOCX_OUT);
+        for(const [width,theme] of [[1200,'claro'],[390,'oscuro'],[320,'claro']]){
+            await p.setViewportSize({width,height:760});
+            await p.evaluate(t=>document.documentElement.dataset.haikuTema=t,theme);
+            assert.ok(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),String(width));
+            if(process.env.SHOTS)await p.screenshot({path:process.env.SHOTS+'/word'+width+'.png'});
+        }
+        await p.evaluate(()=>rows[0].revision='otra');
+        await paper.fill('Cambio local');
+        await p.locator('[data-save]').click();
+        await p.locator('[data-copy]').waitFor();
+        assert.ok(await p.evaluate(()=>rows[0].contenido.includes('Welcome')));
+        await p.locator('[data-copy]').click();
+        await p.waitForFunction(()=>rows.length===3);
+        await p.locator('[data-fuente-modo=documentos]').click();assert.equal(await paper.isVisible(),false);
+        await word.click();assert.equal(await paper.innerText(),'Cambio local');
+        await p.evaluate(()=>listeners.forEach(f=>f('SIGNED_OUT')));
+        assert.equal(await paper.count(),0);assert.deepEqual(errors,[]);
+        console.log('OK editor, autoguardado, lista, reapertura, DOCX, conflicto, salida y vistas adaptables');
+    }finally{await browser.close();}
+})().catch(e=>{console.error(e);process.exitCode=1}).finally(()=>server.close());

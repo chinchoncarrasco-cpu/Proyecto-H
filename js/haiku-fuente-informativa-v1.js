@@ -409,8 +409,10 @@ archivos.addEventListener("change", async () => {
     }
 });
 
+let cerrarApuntes;
 function sesion(id) {
     if (usuario === id) return;
+    cerrarApuntes?.();
     ++versionUsuario;
     usuario = id;
     filas = [];
@@ -499,7 +501,7 @@ async function accesoTurnos(){
     const id=identidad();
     if(id===turnoUsuario && (!id||!turnosButton.hidden))return;
     turnoUsuario=id;
-    verTurnos(false);
+    if (!turnosPanel.hidden) verTurnos(false);
     turnosButton.hidden=true;
     turnosPanel.firstElementChild?.cleanup?.();
     turnosPanel.replaceChildren();
@@ -544,3 +546,45 @@ window.haikuSupabase?.auth.onAuthStateChange(event=>{
     }
 });
 accesoTurnos();
+
+// Documentos personales separados de los archivos de consulta del navegador.
+const wordBtn = nodo('button','Mis Word');
+wordBtn.type = 'button';
+wordBtn.setAttribute('aria-pressed','false');
+turnosButton.before(wordBtn);
+const wordPanel = nodo('div');
+wordPanel.hidden = true;
+turnosPanel.after(wordPanel);
+let editorWord;
+function ocultarWord() {
+    wordPanel.hidden = true;
+    wordBtn.setAttribute('aria-pressed','false');
+}
+cerrarApuntes = () => {
+    editorWord?.cerrar();
+    editorWord = null;
+    wordPanel.replaceChildren();
+    ocultarWord();
+    paneles.hidden = false;
+    dispositivo.textContent = avisoOriginal;
+};
+for (const boton of [...modos,turnosButton]) boton.addEventListener('click', ocultarWord);
+wordBtn.onclick = async () => {
+    const cuenta = usuario;
+    if (!cuenta || identidad() !== cuenta) return;
+    verTurnos(false);
+    for (const b of modos) b.setAttribute('aria-pressed','false');
+    paneles.hidden = true;
+    wordBtn.setAttribute('aria-pressed','true');
+    wordPanel.hidden = false;
+    dispositivo.textContent = 'Mis Word · Documentos privados de tu cuenta de Haku.';
+    if (editorWord) return editorWord.actualizar();
+    wordPanel.textContent = 'Abriendo documentos…';
+    try {
+        const {montar} = await import('./haiku-word.js?v=1');
+        if (usuario !== cuenta || editorWord) return;
+        editorWord = montar(wordPanel,cuenta,window.haikuSupabase,identidad);
+    } catch {
+        if (usuario === cuenta) wordPanel.textContent = 'No se pudo abrir el editor. Pulsa Mis Word para reintentar.';
+    }
+};
