@@ -1622,3 +1622,16 @@ html[data-haiku-tema="oscuro"] #seccion-cabanas { --cb-request-text:#f2c58d; --c
 #seccion-cabanas .cb-checkout-card .cb-cabin-guest { display:flex; align-items:center; gap:6px; }
 #seccion-cabanas .cb-checkout-card .cb-cabin-holder { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:var(--cb-text); font-size:11px; }
 #seccion-cabanas .cb-checkout-card .cb-cabin-movement { flex:none; color:var(--cb-progress-text); font-size:9px; }
+
+#seccion-cabanas .cb-review-fold > summary {
+  display:flex; align-items:center; justify-content:space-between; gap:8px;
+  min-height:34px; cursor:pointer; list-style:none; font-size:13px; font-weight:700;
+}
+#seccion-cabanas .cb-review-fold > summary::-webkit-details-marker {display:none}
+#seccion-cabanas .cb-review-fold > summary::after {
+  content:""; width:7px; height:7px; margin:0 6px 3px 0; flex:none;
+  border:solid currentColor; border-width:0 1.5px 1.5px 0; transform:rotate(45deg);
+}
+#seccion-cabanas .cb-review-fold[open] > summary::after {transform:rotate(225deg); margin-top:6px}
+#seccion-cabanas .cb-review-fold[open] > summary {margin-bottom:6px}
+#seccion-cabanas .cb-review-fold:not([open]) > :not(summary) {display:none!important}

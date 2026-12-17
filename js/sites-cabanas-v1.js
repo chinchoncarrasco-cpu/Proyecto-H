@@ -871,8 +871,13 @@
         if (estado.numero) pintarDetalle(fecha);
         aplicarVista();
     }
+    function plegarPanelesRevision() {
+        document.querySelectorAll("#seccion-cabanas .cb-review-fold").forEach(panel => { panel.open = false; });
+    }
+
     function abrir(numero, origen = estado.tab, modo = "completa", opciones = {}) {
         if (!numeroValido(numero)) return;
+        plegarPanelesRevision();
         if (!opciones.restaurando) {
             const prefijo = `${usuarioActual()}:${fechaActual()}:${numero}:`;
             for (const clave of expressAutomaticos) if (clave.startsWith(prefijo)) expressAutomaticos.delete(clave);
@@ -1353,6 +1358,7 @@
         } else {
             const guardada = expressGuardada || completaGuardada;
             if (numeroValido(guardada || "")) {
+                plegarPanelesRevision();
                 estado.numero = guardada;
                 estado.modo = "completa";
                 localStorage.removeItem("haikuAseoExpressCabana");
