@@ -75,6 +75,23 @@ export async function mount(host,uid,db){
     const message=()=>say('Guardado en tu cuenta · copia privada');
     const leave=e=>{if(dirty||saving||draft){e.preventDefault();e.returnValue=''}};
     window.addEventListener('beforeunload',leave);
+    let leyendo=false;
+    const ocupado=()=>!active()||dirty||saving||conflict||draft||root.querySelector('dialog[open]')||root.activeElement===input;
+    host.refrescar=async()=>{
+        if(leyendo||ocupado())return;
+        leyendo=true;
+        const anterior=rev;
+        try{
+            const version=await bounded(fetchRow('revision'),12000);
+            if(version.revision===rev||ocupado()||rev!==anterior)return;
+            const reciente=await bounded(fetchRow('cambios,revision'),15000);
+            if(ocupado()||rev!==anterior||reciente.revision<=rev)return;
+            changes=reciente.cambios;rev=reciente.revision;history=[];future=[];
+            $('#undo').disabled=$('#redo').disabled=true;
+            render();say('Planilla actualizada desde tu cuenta.');
+        }catch{if(active()&&!dirty&&!saving)say('No se pudo actualizar. Reintenta la sincronización.',true);}
+        finally{leyendo=false;}
+    };
     host.cleanup=()=>{clearTimeout(timer);window.removeEventListener('beforeunload',leave);$('dialog').close()};
     async function save(){
         clearTimeout(timer);
@@ -497,3 +514,4 @@ export async function mount(host,uid,db){
     $('#find').onkeydown=e=>{if(e.key==='Enter')$('#next').click()};
     $('#undo').disabled=$('#redo').disabled=true;render();message();
 }
+

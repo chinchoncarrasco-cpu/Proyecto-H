@@ -1,3 +1,4 @@
+import { reconciliar } from './haiku-fuente-sync-v1.js';
 import { respuestasIniciales } from "./haiku-fuente-textos-v1.js";
 import { nodo, boton, desplegableLector, presentarArchivo } from "./haiku-fuente-visores-v1.js?v=3";
 
@@ -175,15 +176,12 @@ function descarga(archivo, url, texto) {
 }
 
 async function borrar(item) {
-    if (!window.confirm("¿Quitar «" + item.titulo + "» de este navegador?")) return;
+    if (!window.confirm("¿Quitar «" + item.titulo + "» de tu cuenta y de los equipos sincronizados?")) return;
     const cuenta = usuario;
     try {
-        if (respuestasIniciales.some(r => r.id === item.id)) {
-            await operar("readwrite", almacen => almacen.put({usuario:cuenta,id:item.id,eliminada:true}));
-        } else {
-            await operar("readwrite", almacen => almacen.delete([cuenta,item.id]));
-        }
-        if (cuenta === usuario && await cargar(cuenta)) mostrarEstado("Elemento retirado.");
+        await operar("readwrite", almacen => almacen.put({usuario:cuenta,id:item.id,eliminada:true,
+            revision:item.revision,pendiente:crypto.randomUUID()}));
+        if (cuenta === usuario && await cargar(cuenta)) { mostrarEstado("Elemento retirado."); sincronizarFuente(); }
     } catch {
         mostrarEstado("No se pudo quitar el elemento.");
     }
@@ -365,12 +363,12 @@ formulario.addEventListener("submit", async evento => {
     const submit = formulario.querySelector('[type="submit"]');
     submit.disabled = true;
     try {
-        await operar("readwrite", almacen => almacen.put({usuario:cuenta,id,canal,titulo,texto,imagen}));
+        await operar("readwrite", almacen => almacen.put({usuario:cuenta,id,canal,titulo,texto,imagen,revision:respuestaEditada?.revision,pendiente:crypto.randomUUID()}));
         if (cuenta !== usuario) return;
         entrada.value = "";
         seleccionado = id;
         dialogo.close();
-        if (await cargar(cuenta)) mostrarEstado("Guardado en este navegador.");
+        if (await cargar(cuenta)) { mostrarEstado("Guardado localmente. Sincronizando…"); sincronizarFuente(); }
     } catch {
         error.textContent = "No se pudo guardar. Revisa el espacio disponible del navegador.";
     } finally {
@@ -390,7 +388,7 @@ archivos.addEventListener("change", async () => {
     }
     const nuevos = validos.map(archivo => ({
         usuario:cuenta,
-        id:crypto.randomUUID(),
+        id:crypto.randomUUID(),pendiente:crypto.randomUUID(),
         titulo:archivo.name,
         formato:formato(archivo),
         archivo,
@@ -404,6 +402,7 @@ archivos.addEventListener("change", async () => {
         }
         if (await cargar(cuenta)) mostrarEstado(`${nuevos.length} archivo(s) guardado(s).` +
             (nuevos.length < elegidos.length ? " Se omitieron los archivos inválidos o mayores a 40 MB." : ""));
+        sincronizarFuente();
     } catch {
         mostrarEstado("No se pudieron guardar los archivos. Revisa el espacio del navegador.");
     }
@@ -429,7 +428,7 @@ function sesion(id) {
     vista.hidden = !id;
     if (!id) return;
     seleccionar("respuestas", "whatsapp");
-    cargar(id).catch(() => mostrarEstado("No se pudo abrir el almacenamiento de este navegador."));
+    cargar(id).then(ok=>{if(ok)sincronizarFuente();}).catch(() => mostrarEstado("No se pudo abrir el almacenamiento de este navegador."));
 }
 
 agregar.addEventListener("click", () => modo === "documentos" ? archivos.click() : editar());
@@ -513,12 +512,12 @@ async function accesoTurnos(){
 }
 turnosButton.onclick=async()=>{
     verTurnos(true);
-    if(turnosPanel.firstElementChild?.tagName==='DIV')return;
+    if(turnosPanel.firstElementChild?.tagName==='DIV')return turnosPanel.firstElementChild.refrescar?.();
     const host=document.createElement('div');
     turnosPanel.replaceChildren(host);
     host.textContent='Abriendo Turnos totales…';
     try {
-        const editor=await import('./turnos-editor.js?v=5');
+        const editor=await import('./turnos-editor.js?v=6');
         if(host.isConnected)await editor.mount(host,turnoUsuario,window.haikuSupabase);
     }catch{
         if(host.isConnected){
@@ -578,13 +577,96 @@ wordBtn.onclick = async () => {
     wordBtn.setAttribute('aria-pressed','true');
     wordPanel.hidden = false;
     dispositivo.textContent = 'Documentos privados de tu cuenta.';
-    if (editorWord) return editorWord.actualizar();
+    if (editorWord) return editorWord.refrescar();
     wordPanel.textContent = 'Abriendo documentos…';
     try {
-        const {montar} = await import('./haiku-word.js?v=3');
+        const {montar} = await import('./haiku-word.js?v=4');
         if (usuario !== cuenta || editorWord) return;
         editorWord = montar(wordPanel,cuenta,window.haikuSupabase,identidad);
     } catch {
         if (usuario === cuenta) wordPanel.textContent = 'No se pudo abrir el editor. Pulsa Mis Word para reintentar.';
     }
 };
+
+// Store server acknowledgements only if this copy has not changed in another tab.
+async function aplicarCambio(cuenta,id,previo,nuevo,copia) {
+    await operar("readwrite",store=>{
+        const req=store.get([cuenta,id]);
+        req.onsuccess=()=>{
+            const actual=req.result;
+            if (Boolean(actual)!==Boolean(previo) || actual?.revision!==previo?.revision ||
+                actual?.pendiente!==previo?.pendiente) {
+                if(actual?.pendiente && previo?.pendiente && nuevo.revision===previo.pendiente && actual.revision===previo.revision)
+                    store.put({...actual,revision:nuevo.revision});
+                return;
+            }
+            if(copia) store.put(copia);
+            store.put(nuevo);
+        };
+    });
+}
+let tareaFuente, repetirFuente=false;
+function sincronizarFuente() {
+    if(!usuario || usuario!==identidad())return;
+    if(tareaFuente){repetirFuente=true;return tareaFuente;}
+    const cuenta=usuario, turno=versionUsuario;
+    const activo=()=>cuenta===usuario && turno===versionUsuario && identidad()===cuenta;
+    tareaFuente=(async()=>{
+        try {
+            sincronizarBtn.disabled=true;
+            sincronizarBtn.textContent='Sincronizando…';
+            const locales=await operar('readonly',store=>store.index('usuario').getAll(cuenta));
+            const resultado=await reconciliar({db:window.haikuSupabase, cuenta, locales, activo,
+                aplicar:(...args)=>aplicarCambio(cuenta,...args)});
+            if(!activo())return;
+            const {errores,conflictos,subidas,recibidas}=resultado;
+            const datos=await operar('readonly',store=>store.index('usuario').getAll(cuenta));
+            if(!activo())return;
+            const cambios=datos.length!==filas.length || datos.some((x,i)=>
+                x.id!==filas[i]?.id || x.revision!==filas[i]?.revision || x.pendiente!==filas[i]?.pendiente);
+            if(cambios) {
+                filas=datos;
+                if(!lectura.open)render();
+            }
+            sincronizarBtn.title=errores?'Hay cambios pendientes. Vuelve a intentar.':
+                'Última sincronización '+new Date().toLocaleTimeString('es-CL');
+            if(errores)mostrarEstado('Sincronización incompleta. Se conserva la copia local. Pulsa Reintentar.');
+            else if(conflictos)mostrarEstado('Hay versiones diferentes. Revisa las respuestas y las copias antes de quitar alguna.');
+            else if(subidas||recibidas)mostrarEstado('Sincronizado · '+subidas+' enviados · '+recibidas+' recibidos');
+            return !errores;
+        } catch {
+            if(activo())mostrarEstado('Sin conexión con tu cuenta. Tus cambios locales siguen en este navegador.');
+            return false;
+        }
+    })().then(ok=>{
+        tareaFuente=null;
+        sincronizarBtn.disabled=false;
+        sincronizarBtn.textContent=ok||!activo()?'Sincronizar ahora':'Reintentar sincronización';
+        if(repetirFuente){repetirFuente=false;return sincronizarFuente();}
+        return ok;
+    });
+    return tareaFuente;
+}
+const sincronizarBtn=document.createElement('button');
+sincronizarBtn.type='button';
+sincronizarBtn.textContent='Sincronizar ahora';
+buscar('.fuente-modos').append(sincronizarBtn);
+async function actualizarFuente(manual=false) {
+    if(!usuario||usuario!==identidad())return;
+    if(manual)estado.textContent='';
+    if(!wordPanel.hidden)await editorWord?.refrescar?.();
+    if(!turnosPanel.hidden)await turnosPanel.firstElementChild?.refrescar?.();
+    if(manual || (!paneles.hidden && !dialogo.open && !lectura.open)){
+        const ok=await sincronizarFuente();
+        if(manual && ok && !estado.textContent)mostrarEstado('Respuestas y documentos al día.');
+    }
+}
+sincronizarBtn.onclick=()=>actualizarFuente(true);
+function refrescarVisible(){
+    if(!document.hidden && seccion.getClientRects().length)void actualizarFuente();
+}
+for(const evento of ['focus','online'])window.addEventListener(evento,refrescarVisible);
+document.addEventListener('visibilitychange',refrescarVisible);
+menu?.addEventListener('click',()=>setTimeout(refrescarVisible,100));
+setInterval(refrescarVisible,20000);
+

@@ -149,7 +149,7 @@ export function montar(host,cuenta,db,identidad) {
         try{
             let rows=[];
             for(let start=0;;start+=100){
-                const {data,error}=await table().select('id,titulo,actualizado').eq('propietario',cuenta)
+                const {data,error}=await table().select('id,titulo,actualizado,revision').eq('propietario',cuenta)
                     .order('actualizado',{ascending:false}).order('id').range(start,start+99);
                 if(!active()||stamp!==request)return;
                 if(error)throw error;
@@ -158,6 +158,7 @@ export function montar(host,cuenta,db,identidad) {
             }
             docs=rows;
             pintar();
+            return true;
         }catch{
             if(active()&&stamp===request) list.textContent='No se pudo cargar la lista. Pulsa Mis Word para reintentar.';
         }
@@ -317,7 +318,27 @@ export function montar(host,cuenta,db,identidad) {
     window.addEventListener('beforeunload',salir);
     document.addEventListener('visibilitychange',pausa);
     mostrar();void actualizar();
-    return {actualizar,cerrar(){
+    async function refrescar(){
+        if(!active()||loading||writing)return;
+        const key=id,stamp=version;
+        if(!await actualizar()||!active()||key!==id||!rev)return;
+        const remote=docs.find(d=>d.id===key);
+        if(remote?.revision===rev)return;
+        if(dirty||writing||loading||stamp!==version)return;
+        if(!remote){aviso('Documento eliminado en otro equipo. Guarda una copia si deseas conservarlo.');copy.hidden=false;return;}
+        if(document.activeElement===paper || document.activeElement===title){
+            aviso('Hay cambios en otro equipo. Sal del campo para actualizar.');return;
+        }
+        try{
+            const {data,error}=await table().select('*').eq('propietario',cuenta).eq('id',key).single();
+            if(error||!data)throw Error();
+            if(active() && key===id && stamp===version && !dirty && !writing && !loading &&
+                document.activeElement!==paper && document.activeElement!==title && data.revision===remote.revision) {
+                mostrar(data);aviso('Actualizado desde tu cuenta');
+            }
+        }catch{aviso('No se pudo actualizar. Vuelve a intentar.');}
+    }
+    return {actualizar,refrescar,cerrar(){
         document.removeEventListener('selectionchange',reflejarFormato);
         disposed=true;clearTimeout(timer);
         window.removeEventListener('beforeunload',salir);
@@ -328,3 +349,4 @@ export function montar(host,cuenta,db,identidad) {
         host.onkeydown=null;
     }};
 }
+
