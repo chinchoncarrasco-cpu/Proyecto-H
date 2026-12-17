@@ -71,12 +71,35 @@ const server=http.createServer((req,res)=>{
         await word.click();assert.equal(await paper.innerText(),'Cambio local');
         await p.locator('[data-new]').click();
         await paper.fill('Vocabulary');await p.keyboard.press('Control+a');
-        await p.locator('[data-cmd=formatBlock]').click();
+        await p.locator('[data-level=h2]').click();
         assert.equal(await paper.locator('h2').innerText(),'Vocabulary');
         await p.locator('[data-cmd=undo]').click();assert.equal(await paper.locator('h2').count(),0);
         await p.locator('[data-cmd=redo]').click();assert.equal(await paper.locator('h2').innerText(),'Vocabulary');
         await p.locator('[data-save]').click();
         await p.waitForFunction(()=>rows.some(x=>x.contenido.includes('<h2>')));
+        await p.locator('[data-index]').click();
+        const entries=p.locator('.hw-sections button');
+        for(const n of [1,3,4,2]){
+            await p.locator('[data-level=h'+n+']').click();
+            assert.equal(await entries.first().getAttribute('data-depth'),String(n));
+        }
+        await paper.evaluate(e=>{
+            e.innerHTML='<h1>English</h1><h2>Arrival</h2><h3>Cabin</h3><h4>Keys</h4>'+'<div>Text</div>'.repeat(55)+'<div># Português</div><div>## Chegada</div><div>### Cabana</div><div>#### Chaves</div>';
+            e.dispatchEvent(new Event('input'));
+        });
+        assert.deepEqual(await entries.allTextContents(),['English','Arrival','Cabin','Keys','Português','Chegada','Cabana','Chaves']);
+        await entries.last().click();
+        assert.ok(await p.locator('.hw-desk').evaluate(e=>e.scrollTop>0));
+        await p.locator('[data-save]').click();
+        await p.waitForFunction(()=>rows.some(x=>x.contenido.includes('<h4>Keys</h4>')));
+        const [out]=await Promise.all([p.waitForEvent('download'),p.locator('[data-download]').click()]);
+        const doc=await require('jszip').loadAsync(await fs.promises.readFile(await out.path()));
+        const xml=await doc.file('word/document.xml').async('string');
+        for(let i=0;i<4;i++)assert.ok(xml.includes('<w:outlineLvl w:val="'+i+'"/>'));
+        await p.setViewportSize({width:390,height:760});
+        await entries.first().click();
+        await p.waitForFunction(()=>document.querySelector("[data-level=h1]").getAttribute("aria-pressed")==="true");
+        assert.equal(await p.locator('.hw-index').isVisible(),false);
         await p.evaluate(()=>listeners.forEach(f=>f('SIGNED_OUT')));
         assert.equal(await paper.count(),0);assert.deepEqual(errors,[]);
         console.log('OK editor, autoguardado, lista, reapertura, DOCX, conflicto, salida y vistas adaptables');
