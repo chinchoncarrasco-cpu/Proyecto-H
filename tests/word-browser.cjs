@@ -37,19 +37,26 @@ const server=http.createServer((req,res)=>{
         },fs.readFileSync(path.join(root,'index.html'),'utf8'));
         const word=p.getByRole('button',{name:'Mis Word',exact:true}),paper=p.locator('.hw-paper');
         await word.click();
+        const side=p.locator('[data-side]'),list=p.locator('aside[aria-label="Mis documentos"]');
+        await side.waitFor();
+        assert.ok(await p.locator('.fuente-modos [data-side]').isVisible());
+        assert.equal(await list.isVisible(),false);
         await p.locator('.hw-title').fill('Inglés en recepción');
         await paper.fill('Welcome to Haiku!');await p.keyboard.press('Control+a');
         await p.locator('[data-cmd=bold]').click();
         await p.waitForFunction(()=>rows[0]?.contenido.includes('Welcome')&&rows[0].contenido.includes('<b>'));
-        await p.locator('[data-new]').click();assert.equal(await paper.innerText(),'');
+        await side.click();await p.locator('[data-new]').click();assert.equal(await paper.innerText(),'');
         await p.locator('.hw-title').fill('Vocabulario');await paper.fill('Key · llave');
         await p.locator('[data-save]').click();
+        await side.click();
+        await p.locator('.hw-search input').fill('Ingl');
+        assert.equal(await p.locator('.hw-list button').count(),1);
         await p.locator('.hw-list button').filter({hasText:'Inglés'}).click();
         assert.equal(await paper.innerText(),'Welcome to Haiku!');
         assert.equal(await p.evaluate(()=>rows.length),2);
-        const side=p.locator('[data-side]'),list=p.locator('aside[aria-label="Mis documentos"]');
-        await side.click();assert.equal(await list.isVisible(),false);
+        assert.equal(await list.isVisible(),false);
         await side.click();assert.equal(await list.isVisible(),true);
+        await p.keyboard.press('Escape');assert.equal(await list.isVisible(),false);
         const [d]=await Promise.all([p.waitForEvent('download'),p.locator('[data-download]').click()]);
         const bytes=await fs.promises.readFile(await d.path());
         assert.ok((await (await require('jszip').loadAsync(bytes)).file('word/document.xml').async('string')).includes('Welcome to Haiku!'));
@@ -58,7 +65,23 @@ const server=http.createServer((req,res)=>{
             await p.setViewportSize({width,height:760});
             await p.evaluate(t=>document.documentElement.dataset.haikuTema=t,theme);
             assert.ok(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),String(width));
+            const w=await paper.evaluate(e=>e.clientWidth);
+            await side.click();
+            assert.equal(await paper.evaluate(e=>e.clientWidth),w);
+            const box=await list.boundingBox();
+            assert.ok(box.x>=0&&box.x+box.width<=width);
+            if(process.env.SHOTS)await p.screenshot({path:process.env.SHOTS+'/docs'+width+'.png'});
+            await word.click();
+            assert.equal(await list.isVisible(),false);
             if(process.env.SHOTS)await p.screenshot({path:process.env.SHOTS+'/word'+width+'.png'});
+        }
+        if(await p.evaluate(()=>document.fullscreenEnabled)){
+            await p.locator('[data-full]').click();
+            await p.locator('.hw-tools [data-side]').waitFor();
+            await side.click();assert.ok(await list.isVisible());
+            await p.keyboard.press('Escape');
+            if(await p.evaluate(()=>!!document.fullscreenElement))await p.evaluate(()=>document.exitFullscreen());
+            await p.locator('.fuente-modos [data-side]').waitFor();
         }
         await p.evaluate(()=>rows[0].revision='otra');
         await paper.fill('Cambio local');
@@ -67,9 +90,9 @@ const server=http.createServer((req,res)=>{
         assert.ok(await p.evaluate(()=>rows[0].contenido.includes('Welcome')));
         await p.locator('[data-copy]').click();
         await p.waitForFunction(()=>rows.length===3);
-        await p.locator('[data-fuente-modo=documentos]').click();assert.equal(await paper.isVisible(),false);
+        await p.locator('[data-fuente-modo=documentos]').click();assert.equal(await paper.isVisible(),false);assert.equal(await side.isVisible(),false);
         await word.click();assert.equal(await paper.innerText(),'Cambio local');
-        await p.locator('[data-new]').click();
+        await side.click();await p.locator('[data-new]').click();
         await paper.fill('Vocabulary');await p.keyboard.press('Control+a');
         await p.locator('[data-level=h2]').click();
         assert.equal(await paper.locator('h2').innerText(),'Vocabulary');
