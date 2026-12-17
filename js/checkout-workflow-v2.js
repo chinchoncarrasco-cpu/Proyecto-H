@@ -152,7 +152,7 @@
   const headings = { cocina: '🍳 COCINA', bano: '🚿 BAÑO', living: '🛏️ LIVING/CAMA', terraza: '🌄 TERRAZA', general: 'OBSERVACIONES' };
   const bullet = text => '- ' + String(text).trim().replace(/\r\n?/g, '\n').replace(/\n/g, '\n  ');
   function housekeepingMessage(cabin, row, loans) {
-    const sections = ['CAB ' + cabin + ' · Chequeada; Favor reponer'];
+    const sections = ['CAB ' + cabin + ' · Checked Out; Favor reponer'];
     const borrowed = loans || loansFor(row.notas_prestamos || [], row.prestamos || {}, row.recuperados || []);
     const notes = [];
     for (const sector of sectors) {
@@ -171,7 +171,7 @@
       if (noteLines.length) notes.push(sector.title + ': ' + noteLines.join('\n').replace(/\n/g, '\n  '));
     }
     const activeLoans = borrowed.filter(item => !item.descartado);
-    if (activeLoans.length) sections.push('*🤝 Prestados:*\n' + activeLoans.map(item => bullet(item.label + (item.cantidad > 1 ? ' x' + item.cantidad : ''))).join('\n'));
+    if (activeLoans.length) sections.push('*🤝 Recuperados:*\n' + activeLoans.map(item => bullet(item.label + (item.cantidad > 1 ? ' x' + item.cantidad : ''))).join('\n'));
     if (notes.length) sections.push('*📝 Nota:*\n' + notes.join('\n'));
     return sections.join('\n\n');
   }
