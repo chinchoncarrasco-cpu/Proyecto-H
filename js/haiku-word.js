@@ -1,9 +1,12 @@
 const css = document.createElement('link');
 css.rel = 'stylesheet';
-css.href = new URL('../css/haiku-word.css?v=5',import.meta.url);
+css.href = new URL('../css/haiku-word.css?v=6',import.meta.url);
 document.head.append(css);
 
-const permitidas = new Set('P DIV BR B STRONG I EM U UL OL LI H1 H2 H3 H4'.split(' '));
+// Los dos bloques adicionales conservan su estilo al deshacer y guardar.
+const estilos={p:'Texto normal',h5:'Título',h6:'Subtítulo',h1:'Encabezado 1',h2:'Encabezado 2',h3:'Encabezado 3',h4:'Encabezado 4'};
+const profundidad={H5:1,H6:2,H1:1,H2:2,H3:3,H4:4};
+const permitidas = new Set('P DIV BR B STRONG I EM U UL OL LI H1 H2 H3 H4 H5 H6'.split(' '));
 function limpio(html) {
     const plantilla = document.createElement('template');
     plantilla.innerHTML = html;
@@ -42,12 +45,12 @@ async function descargar(titulo, html) {
             return;
         }
         if (tag==='BR') return salto(true);
-        const bloque=['P','DIV','LI','H1','H2','H3','H4','UL','OL'].includes(tag);
+        const bloque=['P','DIV','LI','H1','H2','H3','H4','H5','H6','UL','OL'].includes(tag);
         if (bloque) salto();
         if(tag==='LI') texto(n.parentNode.nodeName==='OL' ? (Array.from(n.parentNode.children).indexOf(n)+1)+'. ' : '• ', '');
         const previo=nivel;
-        if(/^H[1-4]$/.test(tag))nivel=Number(tag[1]);
-        const marca = nivel!==previo ? '<w:b/><w:sz w:val="'+[0,38,32,28,24][nivel]+'"/>' : {B:'<w:b/>',STRONG:'<w:b/>',I:'<w:i/>',EM:'<w:i/>',U:'<w:u w:val="single"/>'}[tag] || '';
+        if(profundidad[tag])nivel=profundidad[tag];
+        const marca = tag==='H5'?'<w:b/><w:sz w:val="48"/>' : tag==='H6'?'<w:i/><w:sz w:val="36"/>' : nivel!==previo ? '<w:b/><w:sz w:val="'+[0,38,32,28,24][nivel]+'"/>' : {B:'<w:b/>',STRONG:'<w:b/>',I:'<w:i/>',EM:'<w:i/>',U:'<w:u w:val="single"/>'}[tag] || '';
         for(const hijo of n.childNodes) recorrer(hijo,formato+marca);
         if(bloque) salto();
         nivel=previo;
@@ -103,8 +106,10 @@ export function montar(host,cuenta,db,identidad,wordBtn) {
             ${tool('redo','Rehacer',icon('redo'))}
             <i class="hw-divider"></i>
             <button type="button" data-index aria-expanded="false" title="Índice de títulos y subtítulos">Índice</button>
-            ${['Título principal','Subtítulo','Subtítulo de nivel 3','Subtítulo de nivel 4'].map((label,i)=>
-                `<button type="button" data-cmd="formatBlock" data-level="h${i+1}" title="${label} · Pulsa otra vez para volver a texto normal" aria-label="H${i+1} · ${label}"><strong>H${i+1}</strong></button>`).join('')}
+            <button type="button" data-styles aria-controls="hw-styles" aria-expanded="false" title="Estilo de párrafo"><span>Texto normal</span>${icon('chevron')}</button>
+            <div id="hw-styles" role="group" aria-label="Estilos de párrafo" hidden>
+                ${Object.entries(estilos).map(([tag,label])=>`<button type="button" data-cmd="formatBlock" data-level="${tag}">${label}</button>`).join('')}
+            </div>
             ${tool('bold','Negrita','<b>N</b>')}
             ${tool('italic','Cursiva','<i>C</i>')}
             ${tool('underline','Subrayado','<u>S</u>')}
@@ -116,6 +121,7 @@ export function montar(host,cuenta,db,identidad,wordBtn) {
         <div class="hw-work">
         <nav class="hw-index" aria-label="Índice del documento" hidden>
             <div><strong>Índice</strong><button type="button" data-close-index aria-label="Cerrar índice">×</button></div>
+            <div class="hw-docname">${icon('sheet')}<strong></strong></div>
             <div class="hw-sections"></div>
         </nav>
         <div class="hw-desk"><div class="hw-paper" contenteditable="true" role="textbox" aria-label="Texto del documento" aria-multiline="true" lang="en" spellcheck="true"></div></div></div>
@@ -130,8 +136,36 @@ export function montar(host,cuenta,db,identidad,wordBtn) {
     const nombre=()=>title.value.trim()||'Documento sin título';
     const aviso=s=>{ if(active()) status.textContent=s; };
     const indice=el('.hw-index'), secciones=el('.hw-sections'), indiceBtn=el('[data-index]');
+    const desk=el('.hw-desk');
+    let anclas=[],fijada=null;
+    function marcar(actual){
+        const anterior=secciones.querySelector('[aria-current]');
+        if(anterior===actual)return;
+        anterior?.removeAttribute('aria-current');
+        if(!actual)return;
+        actual.setAttribute('aria-current','location');
+        const box=actual.getBoundingClientRect(),zona=secciones.getBoundingClientRect();
+        if(box.top<zona.top)secciones.scrollTop+=box.top-zona.top;
+        else if(box.bottom>zona.bottom)secciones.scrollTop+=box.bottom-zona.bottom;
+    }
+    function seguir(){
+        if(indice.hidden||!anclas.length)return;
+        if(fijada&&Math.abs(fijada.y-desk.scrollTop)<2)return;
+        fijada=null;
+        const limite=desk.getBoundingClientRect().top+40;
+        let i=0,j=anclas.length;
+        while(i<j){
+            const medio=(i+j)>>1;
+            if(anclas[medio].top()<=limite)i=medio+1;
+            else j=medio;
+        }
+        marcar(anclas[Math.max(0,i-1)].b);
+    }
+    desk.onscroll=seguir;
     function actualizarIndice(){
         if(indice.hidden)return;
+        el('.hw-docname strong').textContent=nombre();
+        anclas=[];fijada=null;
         const items=document.createDocumentFragment();
         function agregar(nivel,texto,nodo,offset=0){
             const nombre=texto.replace(/^\s*#{1,4}\s+/,'').trim();
@@ -139,7 +173,14 @@ export function montar(host,cuenta,db,identidad,wordBtn) {
             const b=document.createElement('button');
             b.type='button';
             b.dataset.depth=nivel;
-            b.textContent=nombre;
+            b.textContent=b.title=nombre;
+            const top=()=>{
+                if(nodo.nodeType===1)return nodo.getBoundingClientRect().top;
+                const range=document.createRange();
+                range.setStart(nodo,offset);range.collapse(true);
+                return range.getClientRects()[0]?.top??nodo.parentElement.getBoundingClientRect().top;
+            };
+            anclas.push({b,top,nodo,offset});
             b.onclick=()=>{
                 if(getComputedStyle(indice).position==='absolute')verIndice(false);
                 paper.focus({preventScroll:true});
@@ -148,9 +189,8 @@ export function montar(host,cuenta,db,identidad,wordBtn) {
                 r.collapse(true);
                 const sel=document.getSelection();
                 sel.removeAllRanges();sel.addRange(r);
-                const desk=el('.hw-desk');
-                const top=r.getClientRects()[0]?.top ?? nodo.getBoundingClientRect?.().top ?? nodo.parentElement.getBoundingClientRect().top;
-                desk.scrollTop+=top-desk.getBoundingClientRect().top-16;
+                desk.scrollTop+=top()-desk.getBoundingClientRect().top-16;
+                fijada={y:desk.scrollTop};marcar(b);
                 reflejarFormato();
             };
             items.append(b);
@@ -158,18 +198,19 @@ export function montar(host,cuenta,db,identidad,wordBtn) {
         // Los títulos pegados como texto se leen sin reescribir el documento.
         const walker=document.createTreeWalker(paper,NodeFilter.SHOW_ELEMENT|NodeFilter.SHOW_TEXT);
         for(let n=walker.nextNode();n;n=walker.nextNode()){
-            if(/^H[1-4]$/.test(n.nodeName))agregar(n.nodeName[1],n.textContent,n);
-            else if(n.nodeType===3&&!n.parentElement.closest('h1,h2,h3,h4')){
+            if(profundidad[n.nodeName])agregar(profundidad[n.nodeName],n.textContent,n);
+            else if(n.nodeType===3&&!n.parentElement.closest('h1,h2,h3,h4,h5,h6')){
                 for(const m of n.data.matchAll(/^[ \t]*(#{1,4})[ \t]+(.+)$/gm)){
-                    if(!m.index&&n.previousSibling&&!/^(BR|DIV|P|H[1-4]|UL|OL)$/.test(n.previousSibling.nodeName))continue;
+                    if(!m.index&&n.previousSibling&&!/^(BR|DIV|P|H[1-6]|UL|OL)$/.test(n.previousSibling.nodeName))continue;
                     agregar(m[1].length,m[2],n,m.index);
                 }
             }
         }
         const scroll=secciones.scrollTop;
         secciones.replaceChildren(items);
-        if(!secciones.childElementCount)secciones.textContent='Aplica H1, H2, H3 o H4 a un párrafo para verlo aquí.';
+        if(!secciones.childElementCount)secciones.textContent='Elige un título o encabezado en «Texto normal» para verlo aquí.';
         secciones.scrollTop=scroll;
+        seguir();
     }
     function verIndice(on){
         indice.hidden=!on;
@@ -228,6 +269,7 @@ export function montar(host,cuenta,db,identidad,wordBtn) {
         paper.replaceChildren(...limpio(doc?.contenido||'').childNodes);
         el('.hw-desk').scrollTop=0;secciones.scrollTop=0;
         for(const b of host.querySelectorAll('[data-cmd]'))b.removeAttribute('aria-pressed');
+        estiloActual('p');
         dirty=false;
         copy.hidden=true;
         remove.hidden=!rev;
@@ -337,7 +379,35 @@ export function montar(host,cuenta,db,identidad,wordBtn) {
     side.setAttribute('aria-expanded','false');
     side.innerHTML=icon('folder')+' Mis documentos '+icon('chevron');
     wordBtn.after(side);
+    const selector=el('[data-styles]'), opciones=el('#hw-styles');
+    function estiloActual(tag){
+        selector.querySelector('span').textContent=estilos[tag]||estilos.p;
+        for(const b of opciones.children)b.setAttribute('aria-pressed',String(b.dataset.level===(estilos[tag]?tag:'p')));
+    }
+    function cerrarEstilos(){
+        opciones.hidden=true;
+        selector.setAttribute('aria-expanded','false');
+    }
+    selector.onmousedown=e=>e.preventDefault();
+    selector.onclick=e=>{
+        if(!opciones.hidden)return cerrarEstilos();
+        opciones.hidden=false;
+        selector.setAttribute('aria-expanded','true');
+        const caja=editor.getBoundingClientRect(),boton=selector.getBoundingClientRect();
+        const y=boton.bottom-caja.top+3;
+        opciones.style.left=Math.max(0,Math.min(boton.left-caja.left,editor.clientWidth-opciones.offsetWidth))+'px';
+        opciones.style.top=y+'px';
+        opciones.style.maxHeight=(editor.clientHeight-y-6)+'px';
+        if(!e.detail)opciones.querySelector('[aria-pressed=true]')?.focus();
+    };
+    opciones.onkeydown=e=>{
+        if(!['ArrowDown','ArrowUp'].includes(e.key))return;
+        e.preventDefault();
+        const botones=[...opciones.children];
+        botones[(botones.indexOf(e.target)+(e.key==='ArrowDown'?1:-1)+botones.length)%botones.length].focus();
+    };
     function ocultarMenu(){
+        cerrarEstilos();
         menu.hidden=true;
         side.setAttribute('aria-expanded','false');
     }
@@ -359,9 +429,13 @@ export function montar(host,cuenta,db,identidad,wordBtn) {
         search.focus({preventScroll:true});
     };
     function fuera(e){
+        if(!opciones.hidden&&!opciones.contains(e.target)&&!selector.contains(e.target))cerrarEstilos();
         if(!menu.hidden&&!menu.contains(e.target)&&!side.contains(e.target))ocultarMenu();
     }
     function escape(e){
+        if(!opciones.hidden&&e.key==='Escape'){
+            e.preventDefault();e.stopPropagation();cerrarEstilos();paper.focus();return;
+        }
         if(!menu.hidden&&e.key==='Escape'){
             e.preventDefault();e.stopPropagation();ocultarMenu();side.focus();
         }
@@ -373,10 +447,16 @@ export function montar(host,cuenta,db,identidad,wordBtn) {
     const tools=host.querySelectorAll('[data-cmd]');
     function reflejarFormato(){
         if(!paper.contains(document.getSelection()?.anchorNode))return;
+        estiloActual(document.queryCommandValue('formatBlock').toLowerCase());
+        if(!indice.hidden){
+            const sel=document.getSelection();
+            const entrada=anclas.findLast(a=>a.nodo.contains(sel.focusNode)&&(a.nodo!==sel.focusNode||a.offset<=sel.focusOffset));
+            if(entrada){marcar(entrada.b);fijada={y:desk.scrollTop};}
+        }
         for(const b of tools){
             const cmd=b.dataset.cmd;
-            if(cmd==='redo'||cmd==='undo')continue;
-            const activo=cmd==='formatBlock' ? document.queryCommandValue(cmd).toLowerCase()===b.dataset.level : document.queryCommandState(cmd);
+            if(cmd==='redo'||cmd==='undo'||cmd==='formatBlock')continue;
+            const activo=document.queryCommandState(cmd);
             b.setAttribute('aria-pressed',String(activo));
         }
     }
@@ -384,11 +464,11 @@ export function montar(host,cuenta,db,identidad,wordBtn) {
     for(const b of tools){
         b.onmousedown=e=>e.preventDefault();
         b.onclick=()=>{
-            paper.focus();
+            cerrarEstilos();
+            paper.focus({preventScroll:true});
             const cmd=b.dataset.cmd;
             if(cmd==='formatBlock'){
-                const actual=document.queryCommandValue(cmd).toLowerCase();
-                document.execCommand(cmd,false,actual===b.dataset.level?'p':b.dataset.level);
+                document.execCommand(cmd,false,b.dataset.level);
             }else document.execCommand(cmd);
             reflejarFormato();
         };
