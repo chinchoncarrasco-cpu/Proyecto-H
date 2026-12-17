@@ -40,7 +40,7 @@
             const fuente = html.getElementById("seccion-fuente-informativa");
             if (!fuente || !window.haikuSupabase) throw Error();
             contenedor.append(fuente);
-            await import("./js/haiku-fuente-informativa-v1.js?v=13");
+            await import("./js/haiku-fuente-informativa-v1.js?v=14");
         } catch {
             estado.textContent = "No se pudo abrir Fuente Informativa. Comprueba tu conexión y recarga.";
         }

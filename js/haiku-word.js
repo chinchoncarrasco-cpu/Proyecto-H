@@ -1,6 +1,6 @@
 const css = document.createElement('link');
 css.rel = 'stylesheet';
-css.href = new URL('../css/haiku-word.css?v=4',import.meta.url);
+css.href = new URL('../css/haiku-word.css?v=5',import.meta.url);
 document.head.append(css);
 
 const permitidas = new Set('P DIV BR B STRONG I EM U UL OL LI H1 H2 H3 H4'.split(' '));
@@ -77,30 +77,28 @@ const icons={
     trash:'M3 6h18M9 6V3h6v3 M6 6l1 15h10l1-15M10 10v7M14 10v7',
     full:'M3 9V3h6 M15 3h6v6 M21 15v6h-6 M9 21H3v-6',
     shrink:'M9 3v6H3 M15 3v6h6 M21 15h-6v6 M3 15h6v6',
-    side:'M3 4h18v16H3z M9 4v16',
+    chevron:'M6 9l6 6 6-6',
     folder:'M2 6V4h8l2 3h10v13H2z M2 10h20'
 };
 const icon = name => `<svg aria-hidden="true" viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="${icons[name]}"/></svg>`;
 const tool = (cmd,label,content) => `<button type="button" data-cmd="${cmd}" aria-label="${label}" title="${label}">${content}</button>`;
 
-export function montar(host,cuenta,db,identidad) {
+export function montar(host,cuenta,db,identidad,wordBtn) {
     host.className='hword';
     host.innerHTML=`
-    <aside aria-label="Mis documentos">
+    <div class="hw-editor">
+    <aside id="hw-docs" aria-label="Mis documentos" hidden>
         <div class="hw-heading">${icon('folder')} Mis documentos <span></span></div>
         <button type="button" class="fuente-primario" data-new>${icon('plus')} Nuevo documento</button>
         <label class="hw-search">${icon('search')}<input type="search" placeholder="Buscar por título" aria-label="Buscar por título"></label>
         <div class="hw-list"></div>
     </aside>
-    <div class="hw-editor">
         <div class="hw-row">
             <div class="hw-name">${icon('sheet')}<input class="hw-title" aria-label="Título del documento" maxlength="140" placeholder="Documento sin título"></div>
             <button type="button" data-save title="Guardar (Ctrl + S)">${icon('save')} Guardar</button>
             <button type="button" data-download class="fuente-primario">${icon('down')} Descargar Word</button>
         </div>
         <div class="hw-tools" role="group" aria-label="Formato">
-            <button type="button" data-side aria-label="Ocultar documentos" title="Ocultar documentos">${icon('side')}</button>
-            <i class="hw-divider"></i>
             ${tool('undo','Deshacer',icon('undo'))}
             ${tool('redo','Rehacer',icon('redo'))}
             <i class="hw-divider"></i>
@@ -244,6 +242,7 @@ export function montar(host,cuenta,db,identidad) {
     }
     async function abrir(key){
         if(!active()||loading)return;
+        ocultarMenu();
         bloquear(true);
         try{
             if(!await guardar()||!active())return;
@@ -311,11 +310,14 @@ export function montar(host,cuenta,db,identidad) {
     }
     const medidas=new ResizeObserver(ajustar);
     medidas.observe(host.parentElement);
-    medidas.observe(el('aside'));
+    medidas.observe(editor);
     window.addEventListener('resize',ajustar);
     full.hidden=!document.fullscreenEnabled;
     function cambiarPantalla(){
         const grande=document.fullscreenElement===editor;
+        ocultarMenu();
+        if(grande)el('.hw-tools').prepend(side);
+        else wordBtn.after(side);
         full.title=grande?'Salir de pantalla completa (Esc)':'Pantalla completa';
         full.setAttribute('aria-label',full.title);
         full.innerHTML=icon(grande?'shrink':'full');
@@ -328,12 +330,46 @@ export function montar(host,cuenta,db,identidad) {
             else await editor.requestFullscreen();
         }catch{full.title='El navegador bloqueó la pantalla completa';}
     };
-    const side=el('[data-side]');
+    const side=document.createElement('button'), menu=el('#hw-docs');
+    side.type='button';
+    side.dataset.side='';
+    side.setAttribute('aria-controls',menu.id);
+    side.setAttribute('aria-expanded','false');
+    side.innerHTML=icon('folder')+' Mis documentos '+icon('chevron');
+    wordBtn.after(side);
+    function ocultarMenu(){
+        menu.hidden=true;
+        side.setAttribute('aria-expanded','false');
+    }
+    function ubicarMenu(){
+        if(menu.hidden)return;
+        const caja=editor.getBoundingClientRect(), boton=side.getBoundingClientRect();
+        menu.style.left=Math.max(0,Math.min(boton.left-caja.left,editor.clientWidth-menu.offsetWidth))+'px';
+        const y=Math.max(0,boton.bottom-caja.top+4);
+        menu.style.top=y+'px';
+        menu.style.maxHeight=Math.min(450,editor.clientHeight-y-4)+'px';
+    }
     side.onclick=()=>{
-        const off=host.classList.toggle('hw-wide');
-        side.title=off?'Mostrar documentos':'Ocultar documentos';
-        side.setAttribute('aria-label',side.title);
+        if(!menu.hidden)return ocultarMenu();
+        menu.hidden=false;
+        side.setAttribute('aria-expanded','true');
+        search.value='';
+        pintar();
+        ubicarMenu();
+        search.focus({preventScroll:true});
     };
+    function fuera(e){
+        if(!menu.hidden&&!menu.contains(e.target)&&!side.contains(e.target))ocultarMenu();
+    }
+    function escape(e){
+        if(!menu.hidden&&e.key==='Escape'){
+            e.preventDefault();e.stopPropagation();ocultarMenu();side.focus();
+        }
+    }
+    document.addEventListener('pointerdown',fuera,true);
+    document.addEventListener('focusin',fuera,true);
+    document.addEventListener('keydown',escape,true);
+    window.addEventListener('resize',ubicarMenu);
     const tools=host.querySelectorAll('[data-cmd]');
     function reflejarFormato(){
         if(!paper.contains(document.getSelection()?.anchorNode))return;
@@ -399,7 +435,12 @@ export function montar(host,cuenta,db,identidad) {
             }
         }catch{aviso('No se pudo actualizar. Vuelve a intentar.');}
     }
-    return {actualizar,refrescar,cerrar(){
+    return {actualizar,refrescar,ocultarMenu,cerrar(){
+        side.remove();
+        document.removeEventListener('pointerdown',fuera,true);
+        document.removeEventListener('focusin',fuera,true);
+        document.removeEventListener('keydown',escape,true);
+        window.removeEventListener('resize',ubicarMenu);
         document.removeEventListener('selectionchange',reflejarFormato);
         disposed=true;clearTimeout(timer);
         window.removeEventListener('beforeunload',salir);

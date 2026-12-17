@@ -556,6 +556,7 @@ wordPanel.hidden = true;
 turnosPanel.after(wordPanel);
 let editorWord;
 function ocultarWord() {
+    editorWord?.ocultarMenu();
     wordPanel.hidden = true;
     wordBtn.setAttribute('aria-pressed','false');
 }
@@ -580,9 +581,9 @@ wordBtn.onclick = async () => {
     if (editorWord) return editorWord.refrescar();
     wordPanel.textContent = 'Abriendo documentos…';
     try {
-        const {montar} = await import('./haiku-word.js?v=5');
+        const {montar} = await import('./haiku-word.js?v=6');
         if (usuario !== cuenta || editorWord) return;
-        editorWord = montar(wordPanel,cuenta,window.haikuSupabase,identidad);
+        editorWord = montar(wordPanel,cuenta,window.haikuSupabase,identidad,wordBtn);
     } catch {
         if (usuario === cuenta) wordPanel.textContent = 'No se pudo abrir el editor. Pulsa Mis Word para reintentar.';
     }
