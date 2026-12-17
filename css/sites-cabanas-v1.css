@@ -1048,7 +1048,8 @@ body:has(> .sites-shell-topbar):has(#seccion-cabanas.activa #cabinsDetail:not([h
   box-shadow: 0 0 0 3px rgba(45, 115, 80, .1);
 }
 
-#seccion-cabanas :is(#revision-checklist, #repaso-checklist) .checklist-section-detail-copy {
+#seccion-cabanas :is(#revision-checklist, #repaso-checklist) .checklist-section-detail-copy,
+#seccion-cabanas .cb-observation-editor :is(#copiar-detalles,#pegar-detalles) {
   position: absolute;
   z-index: 1;
   top: 34px;
@@ -1068,18 +1069,21 @@ body:has(> .sites-shell-topbar):has(#seccion-cabanas.activa #cabinsDetail:not([h
   transition: color .15s ease, background .15s ease, border-color .15s ease;
 }
 
-#seccion-cabanas :is(#revision-checklist, #repaso-checklist) .checklist-section-detail-copy:hover {
+#seccion-cabanas :is(#revision-checklist, #repaso-checklist) .checklist-section-detail-copy:hover,
+#seccion-cabanas .cb-observation-editor :is(#copiar-detalles,#pegar-detalles):hover {
   border-color: var(--cereza-linea);
   background: var(--cereza-relieve);
   color: #315c45;
 }
 
-#seccion-cabanas :is(#revision-checklist, #repaso-checklist) .checklist-section-detail-copy:focus-visible {
+#seccion-cabanas :is(#revision-checklist, #repaso-checklist) .checklist-section-detail-copy:focus-visible,
+#seccion-cabanas .cb-observation-editor :is(#copiar-detalles,#pegar-detalles):focus-visible {
   outline: 2px solid #76a98c;
   outline-offset: 2px;
 }
 
-#seccion-cabanas :is(#revision-checklist, #repaso-checklist) .checklist-section-detail-copy .copy-icon {
+#seccion-cabanas :is(#revision-checklist, #repaso-checklist) .checklist-section-detail-copy .copy-icon,
+#seccion-cabanas .cb-observation-editor :is(#copiar-detalles,#pegar-detalles) .copy-icon {
   width: 14px;
   height: 14px;
   fill: none;
@@ -1209,7 +1213,8 @@ body:has(> .sites-shell-topbar):has(#seccion-cabanas.activa #cabinsDetail:not([h
     font-size: 16px;
   }
 
-  #seccion-cabanas :is(#revision-checklist, #repaso-checklist) .checklist-section-detail-copy {
+  #seccion-cabanas :is(#revision-checklist, #repaso-checklist) .checklist-section-detail-copy,
+#seccion-cabanas .cb-observation-editor :is(#copiar-detalles,#pegar-detalles) {
     width: 30px;
     height: 30px;
   }
@@ -1641,12 +1646,10 @@ html[data-haiku-tema="oscuro"] #seccion-cabanas { --cb-request-text:#f2c58d; --c
 #seccion-cabanas .cb-observation-editor .revision-clipboard-acciones {
   position:absolute;top:7px;right:7px;display:flex;gap:5px;margin:0;padding:0;width:auto;z-index:1;
 }
-#seccion-cabanas .cb-observation-editor :is(#copiar-detalles,#pegar-detalles) {
-  display:grid;place-items:center;width:28px;height:28px;min-width:0;min-height:0;margin:0;padding:0;
-  border:1px solid transparent;border-radius:7px;background:var(--cereza-superficie,rgba(247,250,248,.94));
-  color:var(--cereza-acento,#647a6c);box-shadow:0 1px 2px rgba(31,60,44,.06);cursor:pointer;
-}
-#seccion-cabanas .cb-observation-editor button svg {display:block;width:16px;height:16px;stroke:currentColor;stroke-width:1.6;fill:none;stroke-linecap:round;stroke-linejoin:round}
-#seccion-cabanas .cb-observation-editor button:is(:hover,:focus-visible) {outline:1px solid currentColor}
-#seccion-cabanas .cb-observation-editor button.revision-clipboard-ok svg {display:none}
-#seccion-cabanas .cb-observation-editor button.revision-clipboard-ok::before {content:"✓"}
+
+#seccion-cabanas .cb-observation-editor :is(#copiar-detalles,#pegar-detalles) { position:static;flex:none;min-width:0;min-height:0;box-sizing:border-box }
+#seccion-cabanas .cb-observation-editor :is(#copiar-detalles,#pegar-detalles) svg.copy-icon {flex:none;display:block}
+#seccion-cabanas .cb-observation-editor :is(#copiar-detalles,#pegar-detalles).revision-clipboard-ok svg.copy-icon {display:none}
+#seccion-cabanas .cb-observation-editor :is(#copiar-detalles,#pegar-detalles).revision-clipboard-ok::before {content:"✓"}
+html[data-haiku-tema="oscuro"] #seccion-cabanas .cb-observation-editor :is(#copiar-detalles,#pegar-detalles) {color:#baadb5;background:rgba(35,31,37,.94);border-color:transparent}
+html[data-haiku-tema="oscuro"] #seccion-cabanas .cb-observation-editor :is(#copiar-detalles,#pegar-detalles):hover {color:#9fd2b3;background:var(--cereza-relieve)}

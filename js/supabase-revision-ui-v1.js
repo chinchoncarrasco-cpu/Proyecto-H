@@ -178,7 +178,7 @@
         }
 
         copiar.dataset.haikuClipboardV1 = "1";
-        copiar.classList.add("revision-clipboard-btn");
+        copiar.classList.add("cb-clipboard-icon");
         copiar.title = "Copiar observaciones";
         copiar.setAttribute("aria-label", "Copiar observaciones");
         copiar.innerHTML = `<svg class="copy-icon copy-icon-default" viewBox="0 0 20 20" aria-hidden="true">
@@ -191,10 +191,10 @@
             pegar = document.createElement("button");
             pegar.type = "button";
             pegar.id = "pegar-detalles";
-            pegar.className = "revision-clipboard-btn";
+            pegar.className = "cb-clipboard-icon";
             pegar.title = "Pegar observaciones";
             pegar.setAttribute("aria-label", "Pegar observaciones");
-            pegar.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="2" width="8" height="5" rx="1.5"/><path d="M8 4H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V6a2 2 0 0 0-2-2h-2M8 12h8M8 16h6"/></svg>`;
+            pegar.innerHTML = `<svg class="copy-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="2" width="8" height="5" rx="1.5"/><path d="M8 4H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V6a2 2 0 0 0-2-2h-2M8 12h8M8 16h6"/></svg>`;
         }
 
         let acciones = copiar.closest(".revision-clipboard-acciones");
