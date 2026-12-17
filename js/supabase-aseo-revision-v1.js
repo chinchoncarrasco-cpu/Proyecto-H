@@ -543,7 +543,7 @@
 
         if (
             detalles &&
-            Date.now() >= detallesEditandoHasta
+            document.activeElement !== detalles && Date.now() >= detallesEditandoHasta
         ) {
             detalles.value = revision?.observaciones || "";
         }
@@ -570,6 +570,9 @@
 
                 textarea.value = revision?.[campo] || "";
             });
+        if (Date.now() >= detallesEditandoHasta && document.activeElement !== detalles) {
+            contenedor.refrescarObservaciones?.();
+        }
     }
 
     async function refrescarChecklistAbierto(payload = null, intento = 0) {

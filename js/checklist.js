@@ -1695,11 +1695,12 @@ function conectarObservacionesRevision(contenedor, numeroCabana) {
     if (!salida) return;
     const titulo = "CAB " + numeroCabana + ", chequeada; favor repasar.";
     const campos = detallesRevisionPorSector.map(({ campo }, i) => ({
+        campo,
         entrada: contenedor.querySelector('[data-revision-detalle-seccion="' + campo + '"]'),
         nombre: ["🍳 COCINA", "🚿 BAÑO", "🛏️ LIVING/C", "🌄 TERRAZA"][i]
     })).filter(x => x.entrada);
     const compactar = texto => texto.split(/\r?\n|·/).map(s => s.trim()).filter(Boolean).join(" · ");
-    const leer = () => campos.map(x => compactar(x.entrada.value));
+    const leer = () => campos.map(x => compactar(contenedor.querySelector(`[data-revision-detalle-seccion="${x.campo}"]`)?.value || ""));
     let anteriores = leer();
 
     function actualizar(guardar) {
@@ -1729,7 +1730,16 @@ function conectarObservacionesRevision(contenedor, numeroCabana) {
         salida.style.height = "auto";
         salida.style.height = Math.max(112, salida.scrollHeight + 4) + "px";
     }
-    campos.forEach(({ entrada }) => entrada.addEventListener("input", () => actualizar(true)));
+    // El panel puede reconstruir los campos al recuperar la revisión remota.
+    if (contenedor.alEditarDetalle) contenedor.removeEventListener("input", contenedor.alEditarDetalle, true);
+    contenedor.alEditarDetalle = evento => {
+        if (!evento.target?.matches?.("textarea[data-revision-detalle-seccion]")) return;
+        actualizar(true);
+    };
+    contenedor.addEventListener("input", contenedor.alEditarDetalle, true);
+    contenedor.refrescarObservaciones = () => {
+        if (leer().some(Boolean) || salida.value.startsWith(titulo)) actualizar(false);
+    };
     if (anteriores.some(Boolean) || salida.value.startsWith(titulo)) actualizar(false);
     else salida.style.height = "";
     contenedor.prepararCopiaRevision = () => {
@@ -1775,6 +1785,9 @@ function mostrarChecklistCabana(numeroCabana) {
         return;
     }
 
+    if (contenedor.alEditarDetalle) contenedor.removeEventListener("input", contenedor.alEditarDetalle, true);
+    delete contenedor.alEditarDetalle;
+    delete contenedor.refrescarObservaciones;
     delete contenedor.prepararCopiaRevision;
     contenedor.innerHTML = "";
 
