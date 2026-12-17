@@ -580,7 +580,7 @@ wordBtn.onclick = async () => {
     if (editorWord) return editorWord.refrescar();
     wordPanel.textContent = 'Abriendo documentos…';
     try {
-        const {montar} = await import('./haiku-word.js?v=4');
+        const {montar} = await import('./haiku-word.js?v=5');
         if (usuario !== cuenta || editorWord) return;
         editorWord = montar(wordPanel,cuenta,window.haikuSupabase,identidad);
     } catch {
