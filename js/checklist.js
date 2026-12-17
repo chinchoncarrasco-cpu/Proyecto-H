@@ -1689,6 +1689,83 @@ function crearDetalleRevisionSector(
     contenedor.appendChild(etiqueta);
 }
 
+
+function conectarObservacionesRevision(contenedor, numeroCabana) {
+    const salida = document.getElementById("revision-detalles");
+    if (!salida) return;
+    const titulo = "CAB " + numeroCabana + ", chequeada; favor repasar.";
+    const campos = detallesRevisionPorSector.map(({ campo }, i) => ({
+        entrada: contenedor.querySelector('[data-revision-detalle-seccion="' + campo + '"]'),
+        nombre: ["🍳 COCINA", "🚿 BAÑO", "🛏️ LIVING/C", "🌄 TERRAZA"][i]
+    })).filter(x => x.entrada);
+    const compactar = texto => texto.split(/\r?\n|·/).map(s => s.trim()).filter(Boolean).join(" · ");
+    const leer = () => campos.map(x => compactar(x.entrada.value));
+    let anteriores = leer();
+
+    function actualizar(guardar) {
+        const valores = leer();
+        const lineas = salida.value.split("\n");
+        // Quitar solamente el resumen generado. Conservar observaciones libres.
+        if (lineas[0] === titulo || /^CAB \d+[, ]+chequeada[,;] favor repasar[:.]?$/i.test(lineas[0])) {
+            lineas.shift();
+            if (lineas[0] === "") lineas.shift();
+            campos.forEach(({ nombre }, i) => {
+                const pos = lineas.findIndex(l => l.trim() === nombre || (nombre.endsWith("LIVING/C") && l.trim() === "🛋️ LIVING/C"));
+                if (pos < 0) return;
+                const escrito = lineas[pos + 1];
+                if (escrito != null && (escrito.trim() === anteriores[i] || escrito.trim() === valores[i])) lineas.splice(pos, 2);
+                else lineas.splice(pos, 1);
+            });
+        }
+        const manual = lineas.join("\n").trim();
+        const secciones = campos.flatMap(({ nombre }, i) => valores[i] ? [nombre, valores[i]] : []);
+        anteriores = valores;
+        const cuerpo = [secciones.join("\n"), manual].filter(Boolean).join("\n\n");
+        const texto = cuerpo ? titulo + "\n\n" + cuerpo : "";
+        if (salida.value !== texto) {
+            salida.value = texto;
+            if (guardar) salida.dispatchEvent(new Event("input", { bubbles: true }));
+        }
+        salida.style.height = "auto";
+        salida.style.height = Math.max(112, salida.scrollHeight + 4) + "px";
+    }
+    campos.forEach(({ entrada }) => entrada.addEventListener("input", () => actualizar(true)));
+    if (anteriores.some(Boolean) || salida.value.startsWith(titulo)) actualizar(false);
+    else salida.style.height = "";
+    contenedor.prepararCopiaRevision = () => {
+        if (!salida.value.startsWith(titulo)) actualizar(false);
+        return salida.value.trim();
+    };
+}
+
+if (typeof document !== "undefined") {
+    document.getElementById("copiar-detalles")?.addEventListener("click", async evento => {
+        const lista = document.getElementById("revision-checklist");
+        if (!lista?.prepararCopiaRevision) return;
+        evento.preventDefault();
+        evento.stopImmediatePropagation();
+        const boton = evento.currentTarget;
+        const texto = lista.prepararCopiaRevision();
+        const feedback = mensaje => {
+            const etiqueta = boton.dataset.etiquetaInicial || boton.innerHTML;
+            boton.dataset.etiquetaInicial = etiqueta;
+            clearTimeout(temporizadoresFeedbackCopiaDetalle.get(boton));
+            boton.textContent = mensaje;
+            temporizadoresFeedbackCopiaDetalle.set(boton, setTimeout(() => {
+                boton.innerHTML = etiqueta;
+                delete boton.dataset.etiquetaInicial;
+            }, 1300));
+        };
+        if (!texto) return feedback("Sin detalles");
+        try {
+            await copiarTextoDetalleRevision(texto);
+            feedback("Copiado");
+        } catch {
+            feedback("No se pudo copiar");
+        }
+    }, true);
+}
+
 function mostrarChecklistCabana(numeroCabana) {
 
     const contenedor =
@@ -1698,6 +1775,7 @@ function mostrarChecklistCabana(numeroCabana) {
         return;
     }
 
+    delete contenedor.prepararCopiaRevision;
     contenedor.innerHTML = "";
 
     const base = checklistsCabanas[numeroCabana];
@@ -1785,6 +1863,7 @@ function mostrarChecklistCabana(numeroCabana) {
         contenedor.appendChild(area);
 
     });
+    conectarObservacionesRevision(contenedor, numeroCabana);
 
 }
 
