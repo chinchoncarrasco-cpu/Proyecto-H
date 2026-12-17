@@ -1760,9 +1760,13 @@ if (typeof document !== "undefined") {
             const etiqueta = boton.dataset.etiquetaInicial || boton.innerHTML;
             boton.dataset.etiquetaInicial = etiqueta;
             clearTimeout(temporizadoresFeedbackCopiaDetalle.get(boton));
-            boton.textContent = mensaje;
+            boton.textContent = mensaje === "Copiado" ? "✓" : "!";
+            boton.setAttribute("aria-label", mensaje);
+            boton.title = mensaje;
             temporizadoresFeedbackCopiaDetalle.set(boton, setTimeout(() => {
                 boton.innerHTML = etiqueta;
+                boton.title = "Copiar observaciones";
+                boton.setAttribute("aria-label", boton.title);
                 delete boton.dataset.etiquetaInicial;
             }, 1300));
         };
