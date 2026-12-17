@@ -93,7 +93,9 @@ const server=http.createServer((req,res)=>{
         await p.locator('[data-fuente-modo=documentos]').click();assert.equal(await paper.isVisible(),false);assert.equal(await side.isVisible(),false);
         await word.click();assert.equal(await paper.innerText(),'Cambio local');
         await side.click();await p.locator('[data-new]').click();
+        await p.locator('.hw-title').fill('Idiomas');
         await paper.fill('Vocabulary');await p.keyboard.press('Control+a');
+        await p.locator("[data-styles]").click();
         await p.locator('[data-level=h2]').click();
         assert.equal(await paper.locator('h2').innerText(),'Vocabulary');
         await p.locator('[data-cmd=undo]').click();assert.equal(await paper.locator('h2').count(),0);
@@ -102,19 +104,37 @@ const server=http.createServer((req,res)=>{
         await p.waitForFunction(()=>rows.some(x=>x.contenido.includes('<h2>')));
         await p.locator('[data-index]').click();
         const entries=p.locator('.hw-sections button');
-        for(const n of [1,3,4,2]){
+        for(const n of [5,6,1,3,4,2]){
+            await p.locator("[data-styles]").click();
             await p.locator('[data-level=h'+n+']').click();
-            assert.equal(await entries.first().getAttribute('data-depth'),String(n));
+            assert.equal(await entries.first().getAttribute('data-depth'),String(n>4?n-4:n));
         }
+        await p.locator('[data-styles]').click();
+        await p.locator('[data-level=p]').click();
+        assert.equal(await entries.count(),0);
         await paper.evaluate(e=>{
             e.innerHTML='<h1>English</h1><h2>Arrival</h2><h3>Cabin</h3><h4>Keys</h4>'+'<div>Text</div>'.repeat(55)+'<div># Português</div><div>## Chegada</div><div>### Cabana</div><div>#### Chaves</div>';
             e.dispatchEvent(new Event('input'));
         });
         assert.deepEqual(await entries.allTextContents(),['English','Arrival','Cabin','Keys','Português','Chegada','Cabana','Chaves']);
+        await entries.nth(1).click();
+        assert.equal(await entries.nth(1).getAttribute('aria-current'),'location');
+        if(process.env.SHOTS){
+            await p.locator('[data-styles]').click();
+            await p.screenshot({path:process.env.SHOTS+'/styles.png'});
+            await p.keyboard.press('Escape');
+        }
+        await p.locator('.hw-desk').evaluate(e=>e.scrollTop=300);
+        await p.waitForFunction(()=>document.querySelector('.hw-sections [aria-current]')?.textContent==='Keys');
         await entries.last().click();
         assert.ok(await p.locator('.hw-desk').evaluate(e=>e.scrollTop>0));
         await p.locator('[data-save]').click();
         await p.waitForFunction(()=>rows.some(x=>x.contenido.includes('<h4>Keys</h4>')));
+        await side.click();await p.locator('[data-new]').click();
+        await side.click();await p.locator('.hw-list button').filter({hasText:'Idiomas'}).click();
+        await entries.nth(7).waitFor();
+        const offsets=await entries.evaluateAll(nodes=>nodes.slice(0,4).map(n=>parseFloat(getComputedStyle(n).paddingLeft)));
+        assert.ok(offsets.every((x,i)=>!i||x>offsets[i-1]));
         const [out]=await Promise.all([p.waitForEvent('download'),p.locator('[data-download]').click()]);
         const doc=await require('jszip').loadAsync(await fs.promises.readFile(await out.path()));
         const xml=await doc.file('word/document.xml').async('string');
@@ -122,6 +142,9 @@ const server=http.createServer((req,res)=>{
         await p.setViewportSize({width:390,height:760});
         await entries.first().click();
         await p.waitForFunction(()=>document.querySelector("[data-level=h1]").getAttribute("aria-pressed")==="true");
+        await p.locator("[data-styles]").click();
+        await p.locator("[data-level=h6]").click();
+        assert.equal(await paper.locator("h6").innerText(),"English");
         assert.equal(await p.locator('.hw-index').isVisible(),false);
         await p.evaluate(()=>listeners.forEach(f=>f('SIGNED_OUT')));
         assert.equal(await paper.count(),0);assert.deepEqual(errors,[]);

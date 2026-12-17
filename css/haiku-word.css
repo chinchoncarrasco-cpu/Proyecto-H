@@ -129,3 +129,24 @@
 }
 .hword .hw-search:focus-within{border-color:var(--cereza-acento)}
 .hword .hw-search input:focus{outline:none}
+.hw-paper h5{font:700 2em/1.25 system-ui,sans-serif;margin:0 0 .35em}
+.hw-paper h6{font:italic 1.5em/1.35 Georgia,serif;color:var(--cereza-secundario);margin:0 0 .5em}
+#seccion-fuente-informativa .hword .hw-tools button[data-styles]{width:145px;justify-content:space-between;padding-inline:9px;background:var(--cereza-superficie);font-size:13px}
+#hw-styles{position:absolute;z-index:7;width:min(230px,100%);overflow:auto;overscroll-behavior:contain;background:var(--cereza-superficie);border:1px solid var(--cereza-linea-fuerte);border-radius:9px;box-shadow:0 6px 18px #0003;padding:4px}
+#seccion-fuente-informativa #hw-styles button{width:100%;display:flex;justify-content:flex-start;min-height:42px;border-radius:5px;padding:6px 9px;font-size:14px;font-weight:400}
+#seccion-fuente-informativa #hw-styles button:before{content:'';width:16px;font:15px system-ui}
+#seccion-fuente-informativa #hw-styles button[aria-pressed=true]:before{content:'✓'}
+#seccion-fuente-informativa #hw-styles [data-level=h5]{font:bold 26px system-ui}
+#seccion-fuente-informativa #hw-styles [data-level=h6]{font:italic 22px Georgia,serif}
+#seccion-fuente-informativa #hw-styles [data-level=h1]{font:700 21px system-ui}
+#seccion-fuente-informativa #hw-styles [data-level=h2]{font:650 18px system-ui}
+#seccion-fuente-informativa #hw-styles [data-level=h3]{font:650 16px system-ui}
+#seccion-fuente-informativa #hw-styles [data-level=h4]{font:700 14px system-ui}
+.hw-docname{display:flex;align-items:center;gap:8px;background:var(--cereza-seleccion);color:var(--cereza-acento);padding:8px 10px;border-radius:14px;font-size:13px}
+.hw-docname strong{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.hw-sections{margin:5px 0 0 13px;border-left:1px solid var(--cereza-linea-fuerte)}
+#seccion-fuente-informativa .hword .hw-sections button[data-depth]{border-radius:0 6px 6px 0;white-space:nowrap;text-overflow:ellipsis;overflow:hidden;padding-left:12px;min-height:36px}
+#seccion-fuente-informativa .hword .hw-sections button[data-depth="2"]{padding-left:30px}
+#seccion-fuente-informativa .hword .hw-sections button[data-depth="3"]{padding-left:48px}
+#seccion-fuente-informativa .hword .hw-sections button[data-depth="4"]{padding-left:66px}
+#seccion-fuente-informativa .hword .hw-sections button[aria-current=location]{box-shadow:inset 3px 0 var(--cereza-acento);color:var(--cereza-acento);background:var(--cereza-relieve)}
