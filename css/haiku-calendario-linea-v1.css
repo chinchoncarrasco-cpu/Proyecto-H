@@ -1,0 +1,414 @@
+/* Vista por cabaña. La vista mensual y las redes mantienen sus propios paneles. */
+#seccion-calendario :is(.hcl-vistas, #calendario-linea, #calendario-linea *)[hidden],
+#seccion-calendario.hr-social-active :is(#calendario-linea, .hcl-vistas),
+#seccion-calendario.hcl-activa > :is(.sites-calendario-panel, #calendario-agenda-movil, .sites-calendario-leyenda),
+#seccion-calendario.hcl-activa .sites-calendario-encabezado-texto p { display: none !important; }
+
+#haiku-area-trabajo:has(> #seccion-calendario.activa.hcl-activa:not(.hr-social-active)) {
+    padding: 0 !important;
+}
+#seccion-calendario.hcl-activa:not(.hr-social-active) {
+    box-sizing: border-box;
+    max-width: none;
+    padding: 8px 12px;
+    container-type: inline-size;
+    color: var(--cereza-texto);
+}
+#seccion-calendario.hcl-activa.activa:not(.hr-social-active) {
+    display: flex;
+    flex-direction: column;
+    height: calc(100dvh - var(--hcl-nav, 62px));
+    min-height: 250px;
+}
+#haiku-area-trabajo[data-haiku-vista] > #seccion-calendario.hcl-activa.activa:not(.hr-social-active) {
+    height: 100%;
+    min-height: 0;
+}
+#seccion-calendario .sites-calendario-encabezado:has(.hcl-vistas) {
+    display: flex;
+    gap: 12px;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: flex-start;
+}
+#seccion-calendario.hcl-activa .sites-calendario-encabezado {
+    margin: 0 0 8px;
+    flex: none;
+}
+#seccion-calendario.hcl-activa .sites-calendario-encabezado h2 {
+    color: var(--cereza-texto);
+    font-size: 21px;
+    line-height: 1.2;
+    letter-spacing: -.025em;
+    margin: 0 4px 0 0;
+}
+#seccion-calendario :is(#haiku-calendario-modo, .hcl-vistas, .hcl-zoom) {
+    display: inline-flex;
+    align-items: center;
+    flex: none;
+    gap: 2px;
+    margin: 0;
+    padding: 2px;
+    border-radius: 8px;
+    border: 1px solid var(--cereza-linea);
+    background: var(--cereza-relieve);
+}
+#seccion-calendario :is(.hcl-vistas, #haiku-calendario-modo, .hcl-herramientas) button,
+#seccion-calendario .hcl-navegar input,
+#seccion-calendario.hcl-activa #activar-bloqueo-calendario {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 5px;
+    min-width: 0;
+    min-height: 32px;
+    height: 32px;
+    width: auto;
+    padding: 0 11px;
+    margin: 0;
+    border: 1px solid var(--cereza-linea-fuerte);
+    border-radius: 6px;
+    background: var(--cereza-superficie);
+    color: var(--cereza-texto);
+    font: 600 13px/1.2 var(--sites-shell-font);
+    white-space: nowrap;
+    cursor: pointer;
+}
+#seccion-calendario :is(.hcl-vistas, #haiku-calendario-modo, .hcl-zoom) button {
+    border-color: transparent;
+    background: transparent;
+    min-height: 30px;
+    height: 30px;
+}
+#seccion-calendario :is(.hcl-vistas, .hcl-herramientas, #haiku-calendario-modo) button:is(:hover, [aria-pressed="true"]),
+#seccion-calendario.hcl-activa #activar-bloqueo-calendario:is(:hover, .activo) {
+    color: var(--cereza-acento);
+    border-color: var(--cereza-linea-fuerte);
+    background: var(--cereza-seleccion);
+}
+#seccion-calendario #haiku-calendario-modo button[aria-pressed="true"] {
+    color: var(--cereza-sobre-primario);
+    background: var(--cereza-primario);
+    border-color: transparent;
+}
+#seccion-calendario.hcl-activa #activar-bloqueo-calendario { margin-left: auto; }
+#seccion-calendario.hcl-activa #calendario-bloqueo-ayuda { flex: none; margin: 0 0 6px; padding: 6px 10px; }
+#calendario-linea {
+    --lateral: 164px;
+    --alto-barra: 27px;
+    --franja: 0px;
+    --separacion: 4px;
+    --cuadricula: var(--cereza-linea);
+    --fondo: var(--cereza-superficie);
+    min-width: 0;
+    min-height: 0;
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    color: var(--cereza-texto);
+    font: 500 13px/1.25 var(--sites-shell-font);
+    font-variant-numeric: tabular-nums;
+    background: var(--fondo);
+    border: 1px solid var(--cereza-linea-fuerte);
+    border-radius: 10px;
+    overflow: hidden;
+}
+#calendario-linea *, #calendario-linea *::before { box-sizing: border-box; }
+#calendario-linea.hcl-tarifas { --franja: 20px; }
+#calendario-linea :is(.hcl-herramientas, .hcl-navegar, .hcl-opciones) {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+}
+#calendario-linea .hcl-herramientas {
+    flex: none;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    padding: 6px 10px;
+    border-bottom: 1px solid var(--cuadricula);
+}
+#calendario-linea .hcl-navegar input { font-weight: 550; width: 140px; padding: 0 7px; }
+#calendario-linea .hcl-fecha { position: relative; display: flex; margin: 0; }
+#calendario-linea .hcl-fecha span {
+    position: absolute;
+    inset: 2px 39px 2px 3px;
+    padding-left: 7px;
+    pointer-events: none;
+    display: flex;
+    align-items: center;
+    background: var(--cereza-superficie);
+    color: var(--cereza-texto);
+    font: 600 13px/1 var(--sites-shell-font);
+}
+#calendario-linea .hcl-fecha input:focus + span { display: none; }
+#calendario-linea .hcl-balance {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    font-size: 12px;
+    color: var(--cereza-secundario);
+}
+#calendario-linea .hcl-balance strong { color: var(--cereza-texto); text-transform: capitalize; }
+#calendario-linea .hcl-balance span { padding-left: 14px; border-left: 1px solid var(--cereza-linea-fuerte); }
+html[data-haiku-tema="oscuro"] #calendario-linea .hcl-navegar input { color-scheme: dark; }
+#calendario-linea .hcl-herramientas button:is([data-hcl="anterior"], [data-hcl="siguiente"], [data-hcl="mas"], [data-hcl="menos"]) {
+    padding: 0; width: 32px; font: 500 21px/1 Arial, sans-serif;
+}
+#calendario-linea .hcl-herramientas button:disabled { opacity: .45; cursor: default; }
+#calendario-linea .hcl-scroll {
+    flex: 1;
+    min-height: 0;
+    overflow: auto;
+    position: relative;
+    isolation: isolate;
+    overscroll-behavior-x: contain;
+    scrollbar-color: var(--cereza-secundario) var(--cereza-relieve);
+    scroll-padding: 76px 0 50px var(--lateral);
+    overflow-anchor: none;
+}
+#calendario-linea .hcl-tabla {
+    display: flex;
+    flex-direction: column;
+    width: calc(var(--lateral) + var(--pista));
+    min-height: 100%;
+}
+#calendario-linea :is(.hcl-meses, .hcl-fechas, .hcl-fila, .hcl-pista, .hcl-pie) { display: flex; }
+#calendario-linea :is(.hcl-cabecera, .hcl-pie) {
+    position: sticky;
+    flex: none;
+    z-index: 14;
+    background: var(--cereza-relieve);
+}
+#calendario-linea .hcl-cabecera { top: 0; box-shadow: 0 1px var(--cereza-linea-fuerte); }
+#calendario-linea .hcl-pie { bottom: 0; box-shadow: 0 -1px var(--cereza-linea-fuerte); }
+#calendario-linea .hcl-rotulo {
+    position: sticky;
+    left: 0;
+    z-index: 12;
+    flex: 0 0 var(--lateral);
+    width: var(--lateral);
+    border-right: 1px solid var(--cereza-linea-fuerte);
+    padding: 4px 14px;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    justify-content: center;
+    gap: 1px;
+    background: var(--cereza-relieve);
+}
+#calendario-linea .hcl-rotulo strong { color: var(--cereza-texto); font-size: 13px; font-weight: 680; }
+#calendario-linea small { font-size: 11.5px; font-weight: 500; color: var(--cereza-secundario); }
+#calendario-linea .hcl-meses {
+    font-size: 12px;
+    font-weight: 700;
+    height: 27px;
+    border-bottom: 1px solid var(--cuadricula);
+    background: var(--cereza-relieve);
+}
+#calendario-linea .hcl-mes { flex: none; color: var(--cereza-acento); border-left: 1px solid var(--cereza-linea-fuerte); }
+#calendario-linea .hcl-mes span {
+    position: sticky;
+    left: var(--lateral);
+    display: inline-block;
+    padding: 0 12px;
+    line-height: 26px;
+    white-space: nowrap;
+    text-transform: capitalize;
+}
+#calendario-linea :is(.hcl-dia, .hcl-total, .hcl-celda) {
+    flex: 0 0 var(--dia);
+    width: var(--dia);
+    padding: 0;
+    margin: 0;
+    border: 0;
+    border-right: 1px solid var(--cuadricula);
+    border-radius: 0;
+    background: transparent;
+    color: inherit;
+    text-align: center;
+    font: inherit;
+}
+#calendario-linea :is(.hcl-dia, .hcl-total) {
+    height: 46px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-direction: column;
+    gap: 2px;
+}
+#calendario-linea .hcl-dia { cursor: pointer; }
+#calendario-linea .hcl-dia strong { font-size: 12px; font-weight: 690; text-transform: uppercase; }
+#calendario-linea .hcl-total { height: 42px; }
+#calendario-linea .hcl-total small { font-size: 11px; }
+#calendario-linea .hcl-total strong { font-size: 13px; }
+#calendario-linea .hcl-fila { flex: 1 0 auto; border-bottom: 1px solid var(--cuadricula); }
+#calendario-linea .hcl-pista {
+    position: relative;
+    isolation: isolate;
+    width: var(--pista);
+    min-height: calc(var(--franja) + var(--carriles) * (var(--alto-barra) + var(--separacion)) + var(--separacion));
+}
+#calendario-linea .hcl-celda {
+    cursor: pointer;
+    color: var(--cereza-secundario);
+    font-size: 11px;
+    white-space: nowrap;
+}
+#calendario-linea .hcl-precio { display: none; }
+#calendario-linea.hcl-tarifas .hcl-precio {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 4px;
+    height: var(--franja);
+    line-height: var(--franja);
+    border-bottom: 1px solid color-mix(in srgb, var(--cuadricula) 60%, transparent);
+}
+#calendario-linea .hcl-precio b {
+    font-weight: 700;
+    color: var(--cereza-texto);
+    padding-right: 4px;
+    border-right: 1px solid var(--cereza-linea-fuerte);
+    line-height: 1;
+}
+#calendario-linea .hcl-precio .hcl-no-disponible { color: var(--cereza-secundario); font-weight: 500; }
+#calendario-linea.hcl-compacta .hcl-precio { gap: 2px; font-size: 10px; }
+#calendario-linea.hcl-compacta .hcl-precio b { padding-right: 2px; }
+#calendario-linea .hcl-finde { background: color-mix(in srgb, var(--cereza-secundario) 5%, transparent); }
+#calendario-linea .hcl-inicio-mes { border-left: 1px solid var(--cereza-linea-fuerte); }
+#calendario-linea .hcl-hoy {
+    background: var(--cereza-seleccion);
+    box-shadow: inset 1px 0 var(--cereza-linea-fuerte), inset -1px 0 var(--cereza-linea-fuerte);
+}
+#calendario-linea .hcl-dia.hcl-hoy { box-shadow: inset 0 3px var(--cereza-primario); }
+#calendario-linea .hcl-hoy strong { color: var(--cereza-acento); }
+#calendario-linea :is(.hcl-dia,.hcl-celda):hover { background: color-mix(in srgb, var(--cereza-acento) 16%, transparent); }
+#calendario-linea .hcl-rango { background: var(--cereza-dorado-fondo); box-shadow: inset 0 2px var(--cereza-dorado); }
+#calendario-linea .hcl-limite { box-shadow: inset 2px 0 var(--cereza-dorado); }
+#seccion-calendario #calendario-linea .calendario-reserva-barra {
+    position: absolute;
+    display: flex;
+    align-items: center;
+    top: calc(50% + var(--franja) / 2 + (var(--carril) - (var(--carriles) - 1) / 2) * (var(--alto-barra) + var(--separacion)));
+    transform: translateY(-50%);
+    height: var(--alto-barra);
+    min-width: 0;
+    margin: 0;
+    padding: 0 9px;
+    border-radius: 3px;
+    font: 630 12px/1.25 var(--sites-shell-font);
+    overflow: clip;
+    clip-path: polygon(var(--inicio) 0, 100% 0, calc(100% - var(--fin)) 100%, 0 100%);
+    box-shadow: none;
+    z-index: 5;
+}
+#calendario-linea .calendario-reserva-barra::before {
+    content: "";
+    position: absolute;
+    left: 0;
+    top: 0;
+    bottom: 0;
+    width: 2px;
+    transform-origin: bottom;
+    transform: skew(-20deg);
+    background: var(--calendario-estado-acento, var(--cal-sites-bar-accent));
+}
+#calendario-linea .calendario-reserva-barra[data-haiku-fullday]::before { transform: none; }
+#seccion-calendario #calendario-linea .sites-calendario-barra-titular {
+    position: sticky;
+    left: calc(var(--lateral) + 7px);
+    flex: 0 1 auto;
+    min-width: 0;
+    font: inherit;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+html:not([data-haiku-tema="oscuro"]) #calendario-linea .calendario-reserva-barra.cal-reserva-checkout { color: var(--cereza-texto); }
+#calendario-linea .calendario-reserva-barra:is(:hover, :focus-visible) { filter: brightness(1.12); }
+#seccion-calendario.modo-bloqueo #calendario-linea .calendario-reserva-barra { pointer-events: none !important; opacity: .65; }
+#calendario-linea :focus-visible { outline: 2px solid var(--cereza-acento); outline-offset: -3px; }
+#calendario-linea .hcl-detalle {
+    position: fixed;
+    z-index: 500;
+    display: grid;
+    gap: 4px;
+    max-width: min(440px, 96vw);
+    overflow-wrap: anywhere;
+    padding: 10px 13px;
+    background: var(--cereza-relieve);
+    border: 1px solid var(--cereza-linea-fuerte);
+    border-radius: 8px;
+    color: var(--cereza-texto);
+    box-shadow: 0 4px 18px #0002;
+    pointer-events: none;
+}
+#calendario-linea .hcl-detalle span { color: var(--cereza-secundario); font-size: 12px; }
+
+@media (max-height: 925px) {
+    #calendario-linea { --alto-barra: 24px; --separacion: 3px; }
+    #calendario-linea.hcl-tarifas { --franja: 17px; }
+}
+@media (max-height: 810px) and (min-width: 781px) {
+    #calendario-linea { --alto-barra: 21px; --separacion: 2px; }
+    #calendario-linea.hcl-tarifas { --franja: 16px; }
+    #calendario-linea .hcl-dia { height: 39px; }
+    #calendario-linea .hcl-total { height: 35px; }
+    #calendario-linea .hcl-rotulo { padding-block: 2px; }
+    #calendario-linea .hcl-herramientas { padding-block: 4px; }
+}
+@container (max-width: 940px) {
+    #calendario-linea .hcl-balance { display: none; }
+}
+@container (max-width: 880px) {
+    #seccion-calendario.hcl-activa .sites-calendario-encabezado { gap: 5px; }
+    #seccion-calendario.hcl-activa .sites-calendario-encabezado h2 { display: none; }
+    #seccion-calendario :is(.hcl-vistas, #haiku-calendario-modo, .hcl-herramientas) button,
+    #seccion-calendario.hcl-activa #activar-bloqueo-calendario { font-size: 12px; padding-inline: 8px; }
+    #calendario-linea { --lateral: 124px; }
+}
+@container (max-width: 620px) {
+    #seccion-calendario.hcl-activa .sites-calendario-encabezado-texto { display: none; }
+    #seccion-calendario.hcl-activa .sites-calendario-encabezado { justify-content: space-between; }
+    #seccion-calendario.hcl-activa #activar-bloqueo-calendario { width: auto; margin: 0; }
+    #calendario-linea { --lateral: 99px; --alto-barra: 31px; }
+    #calendario-linea .hcl-rotulo { padding: 4px 6px; }
+    #calendario-linea .hcl-rotulo strong { font-size: 12px; }
+    #calendario-linea .hcl-rotulo small { font-size: 10px; }
+    #calendario-linea .hcl-herramientas { padding: 5px; gap: 4px; }
+    #calendario-linea .hcl-navegar { gap: 3px; }
+    #calendario-linea .hcl-navegar input { width: 122px; font-size: 12px; }
+    #calendario-linea .hcl-dia { height: 40px; }
+    #calendario-linea .hcl-total { height: 36px; }
+    #calendario-linea .hcl-meses { height: 25px; }
+    #seccion-calendario #calendario-linea .calendario-reserva-barra { padding-inline: 8px; }
+}
+@container (max-width: 470px) {
+    #calendario-linea .hcl-opciones { gap: 4px; }
+    #seccion-calendario #calendario-linea .hcl-herramientas [data-hcl="tarifas"] { font-size: 0; min-width: 31px; padding: 0; width: 31px; gap: 0; }
+    #calendario-linea [data-hcl="tarifas"]::before { content: "$"; font-size: 16px; }
+    #calendario-linea .hcl-herramientas button:is([data-hcl="anterior"], [data-hcl="siguiente"], [data-hcl="mas"], [data-hcl="menos"]) { width: 30px; }
+    #calendario-linea .hcl-fecha span { inset-inline-end: 28px; padding-left: 3px; font-size: 12px; }
+    #seccion-calendario.hcl-activa .sites-calendario-encabezado { display: grid; grid-template-columns: auto auto; }
+    #seccion-calendario.hcl-activa #activar-bloqueo-calendario { grid-row: 1; grid-column: 2; justify-self: end; }
+    #seccion-calendario.hcl-activa .hcl-vistas { grid-row: 2; grid-column: 1; width: max-content; }
+    #seccion-calendario :is(#haiku-calendario-modo,.hcl-vistas) button,
+    #seccion-calendario.hcl-activa #activar-bloqueo-calendario { padding-inline: 5px; }
+}
+@container (max-width: 346px) {
+    #calendario-linea .hcl-navegar input { width: 96px; }
+    #calendario-linea .hcl-fecha span { inset-inline: 1px; padding-left: 6px; border-radius: 5px; }
+    #calendario-linea .hcl-herramientas { padding: 4px 3px; gap: 2px; }
+    #calendario-linea .hcl-herramientas button[data-hcl="hoy"] { padding-inline: 5px; }
+    #calendario-linea .hcl-zoom { padding: 0; }
+}
+@media (max-height: 480px) {
+    #seccion-calendario.hcl-activa:not(.hr-social-active) { padding-block: 2px; }
+    #seccion-calendario.hcl-activa .sites-calendario-encabezado { margin-bottom: 3px; }
+    #calendario-linea .hcl-dia, #calendario-linea .hcl-total { flex-direction: row; gap: 4px; height: 30px; }
+    #calendario-linea .hcl-meses { height: 23px; }
+    #calendario-linea :is(.hcl-pie, .hcl-fechas) .hcl-rotulo small { display: none; }
+    #calendario-linea .hcl-herramientas { padding-block: 2px; }
+}
+@media (max-width: 780px) {
+    #seccion-calendario.hcl-activa:not(.hr-social-active) { padding: 5px; }
+}

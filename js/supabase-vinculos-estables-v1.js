@@ -59,27 +59,33 @@
         return Array.isArray(data) ? data : [];
     }
 
+    // Cada .in() viaja en la URL. Reunimos todos los resultados antes de
+    // contar vínculos, ya que un grupo puede abarcar varios lotes del calendario.
+    async function leerPorLotes(tabla, campos, columna, ids) {
+        const limite = 100;
+        const filas = [];
+        for (let i = 0; i < ids.length; i += limite) {
+            const { data, error } = await sb.from(tabla).select(campos)
+                .in(columna, ids.slice(i, i + limite));
+            if (error) throw error;
+            filas.push(...(data || []));
+        }
+        return filas;
+    }
+
     async function mapaVinculos(reservaIds) {
         const ids = idsUuid(reservaIds);
         const salida = new Map(ids.map(id => [id, false]));
         if (!ids.length) return salida;
 
-        const [reservasR, estadiasR] = await Promise.all([
-            sb
-                .from("reservas")
-                .select("id,grupo_reserva_id,estado_reserva")
-                .in("id", ids),
-            sb
-                .from("reserva_estadias")
-                .select("reserva_id,estado_estadia")
-                .in("reserva_id", ids)
+        const camposReserva = "id,grupo_reserva_id,estado_reserva";
+        const [reservas, estadias] = await Promise.all([
+            leerPorLotes("reservas", camposReserva, "id", ids),
+            leerPorLotes("reserva_estadias", "reserva_id,estado_estadia", "reserva_id", ids)
         ]);
 
-        if (reservasR.error) throw reservasR.error;
-        if (estadiasR.error) throw estadiasR.error;
-
         const conteoEstadias = new Map();
-        (estadiasR.data || []).forEach(e => {
+        estadias.forEach(e => {
             if (ESTADOS_INACTIVOS.has(String(e.estado_estadia || ""))) return;
             const id = String(e.reserva_id || "");
             if (!id) return;
@@ -92,7 +98,7 @@
 
         const grupoPorReserva = new Map();
         const grupos = new Set();
-        (reservasR.data || []).forEach(r => {
+        reservas.forEach(r => {
             if (ESTADOS_INACTIVOS.has(String(r.estado_reserva || ""))) return;
             if (!r.grupo_reserva_id) return;
             const id = String(r.id || "");
@@ -103,14 +109,10 @@
         });
 
         if (grupos.size) {
-            const { data: miembros, error } = await sb
-                .from("reservas")
-                .select("id,grupo_reserva_id,estado_reserva")
-                .in("grupo_reserva_id", [...grupos]);
-            if (error) throw error;
+            const miembros = await leerPorLotes("reservas", camposReserva, "grupo_reserva_id", [...grupos]);
 
             const conteoGrupo = new Map();
-            (miembros || []).forEach(r => {
+            miembros.forEach(r => {
                 if (ESTADOS_INACTIVOS.has(String(r.estado_reserva || ""))) return;
                 const grupoId = String(r.grupo_reserva_id || "");
                 if (!grupoId) return;

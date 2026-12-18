@@ -35,6 +35,7 @@
     <link rel="stylesheet" href="css/sites-shell-v1.css?v=cereza-1">
     <link rel="stylesheet" href="css/sites-resumen-v1.css">
     <link rel="stylesheet" href="css/sites-calendario-v1.css">
+    <link rel="stylesheet" href="css/haiku-calendario-linea-v1.css">
 <link rel="stylesheet" href="css/haiku-redes-v1.css">
     <link rel="stylesheet" href="css/sites-cabanas-v1.css?v=clip-20261217b">
     <link rel="stylesheet" href="css/haiku-tareas-generales-v1.css?v=2">
@@ -3384,6 +3385,16 @@
                 </p>
             </div>
 
+            <div id="haiku-calendario-modo" role="group" aria-label="Modo de calendario">
+                <button type="button" data-calendar-mode="reservas" aria-pressed="true">Reservas</button>
+                <button type="button" data-calendar-mode="redes" aria-pressed="false">Redes sociales</button>
+            </div>
+
+            <div class="hcl-vistas" role="group" aria-label="Vista de las reservas" hidden>
+                <button type="button" data-hcl="linea" aria-pressed="true">Por cabaña</button>
+                <button type="button" data-hcl="mes" aria-pressed="false">Mes</button>
+            </div>
+
             <button
                 type="button"
                 id="activar-bloqueo-calendario"
@@ -3395,10 +3406,6 @@
 
         </header>
 
-        <div id="haiku-calendario-modo" role="group" aria-label="Modo de calendario">
-            <button type="button" data-calendar-mode="reservas" aria-pressed="true">Reservas</button>
-            <button type="button" data-calendar-mode="redes" aria-pressed="false">Redes sociales</button>
-        </div>
         <section id="haiku-redes" aria-label="Calendario de redes sociales" hidden></section>
 
         <div
@@ -3408,6 +3415,30 @@
         >
             Selecciona la fecha inicial del bloqueo.
         </div>
+
+        <section id="calendario-linea" aria-label="Reservas por cabaña y fecha" hidden>
+            <div class="hcl-herramientas">
+                <div class="hcl-navegar" role="group" aria-label="Navegar por fechas">
+                    <button type="button" data-hcl="anterior" title="Semana anterior" aria-label="Semana anterior">‹</button>
+                    <button type="button" data-hcl="hoy">Hoy</button>
+                    <button type="button" data-hcl="siguiente" title="Semana siguiente" aria-label="Semana siguiente">›</button>
+                    <label class="hcl-fecha">
+                        <input type="date" min="1900-01-01" max="9999-12-31" aria-label="Ir a una fecha">
+                        <span aria-hidden="true"></span>
+                    </label>
+                </div>
+                <div class="hcl-balance" aria-live="polite"></div>
+                <div class="hcl-opciones">
+                    <button type="button" data-hcl="tarifas" aria-label="Tarifas base" aria-pressed="true" title="Disponibilidad y tarifa base de Haku por noche. 1 disponible, 0 sin disponibilidad.">Tarifas base</button>
+                    <div class="hcl-zoom" role="group" aria-label="Ancho de los días">
+                        <button type="button" data-hcl="menos" aria-label="Ver más días" title="Ver más días">−</button>
+                        <button type="button" data-hcl="mas" aria-label="Ampliar días" title="Ampliar días">+</button>
+                    </div>
+                </div>
+            </div>
+            <div class="hcl-scroll" tabindex="0" role="region" aria-label="Calendario de cabañas. Desplázate horizontalmente para ver otras fechas."></div>
+            <div class="hcl-detalle" role="tooltip" hidden></div>
+        </section>
 
         <section class="panel calendario-panel sites-calendario-panel" aria-label="Mes de reservas y bloqueos">
 
@@ -4789,6 +4820,7 @@
 
     <!-- JAVASCRIPT -->
     <script src="js/historial.js"></script>
+    <script src="js/haiku-calendario-linea-v1.js"></script>
     <script src="js/calendario.js"></script>
 <script src="js/haiku-redes-core-v1.js"></script>
 <script src="js/haiku-redes-api-v1.js"></script>
