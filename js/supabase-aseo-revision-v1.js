@@ -147,7 +147,7 @@
     }
 
     async function obtenerUsuarioId() {
-        if (usuarioIdCache) {
+        if (usuarioIdCache && usuarioIdCache === window.haikuSesion?.auth?.id) {
             return usuarioIdCache;
         }
 
@@ -262,6 +262,10 @@
     }
 
     async function asegurarRevision(numeroCabana, fecha = fechaOperativa(), opciones = {}) {
+        return (await obtenerOCrearRevision(numeroCabana, fecha, opciones)).revision;
+    }
+
+    async function obtenerOCrearRevision(numeroCabana, fecha, opciones) {
         if (!fecha) {
             throw new Error("No hay fecha operativa seleccionada.");
         }
@@ -271,18 +275,20 @@
             throw new Error(`No se encontró CAB ${numeroCabana} en Supabase.`);
         }
 
-        let revision = await buscarRevision(
+        const revision = await buscarRevision(
             fecha,
             numeroCabana,
             cabana.id
         );
 
         if (revision) {
-            return revision;
+            return { revision, creada: false };
         }
 
         const supabase = cliente();
-        const usuarioId = await obtenerUsuarioId();
+        const inicial = opciones.estadoInicial;
+        const usuarioId = inicial ? inicial.revisado_por : await obtenerUsuarioId();
+        if (inicial && usuarioId !== window.haikuSesion?.auth?.id) throw new Error("La sesión cambió.");
         const ahora = new Date().toISOString();
 
         const { data, error } = await supabase
@@ -294,8 +300,9 @@
                 estado: opciones.pendiente ? "pendiente" : "en_proceso",
                 resultado: null,
                 revisado_por: usuarioId,
-                iniciado_en: opciones.pendiente ? null : ahora,
-                observaciones: null
+                iniciado_en: opciones.pendiente ? null : inicial?.finalizado_en || ahora,
+                observaciones: null,
+                ...inicial
             })
             .select(COLUMNAS_REVISION)
             .single();
@@ -314,18 +321,19 @@
             );
 
             if (recuperada) {
-                return recuperada;
+                return { revision: recuperada, creada: false };
             }
 
             throw error;
         }
 
+        if (!data?.id) throw new Error("No se pudo verificar la creación de la revisión.");
         cacheRevisiones.set(
             claveRevision(fecha, numeroCabana),
             data
         );
 
-        return data;
+        return { revision: data, creada: true };
     }
 
     async function obtenerItemsRevision(revisionId) {
@@ -851,8 +859,12 @@
         if (!/^\d{4}-\d{2}-\d{2}$/.test(String(fechaSolicitada || ""))) {
             throw new Error("No hay una fecha válida para guardar la revisión.");
         }
-        const revision = await asegurarRevision(numeroCabana, String(fechaSolicitada));
-        const usuarioId = await obtenerUsuarioId();
+        const fecha = String(fechaSolicitada);
+        const sesion = window.haikuSesion?.auth?.id;
+        const [usuarioId, referencia] = await Promise.all([obtenerUsuarioId(), obtenerCabana(numeroCabana)]);
+        if (!usuarioId || usuarioId !== sesion || sesion !== window.haikuSesion?.auth?.id) {
+            throw new Error("La sesión cambió.");
+        }
         const ahora = new Date().toISOString();
 
         let estado = valor === "pendiente" ? "pendiente" : "en_proceso";
@@ -878,32 +890,44 @@
         // El selector del listado no pertenece al formulario abierto de otra cabaña.
         if (!directo) payload.observaciones = detalles?.value?.trim() || null;
 
-        const consulta = supabase
-            .from("revisiones_cabana")
-            .update(payload)
-            .eq("id", revision.id);
-        const { data, error } = await (directo ? consulta.select("id").single() : consulta);
-
-        if (error) {
-            throw error;
+        // Una revisión nueva nace con el estado solicitado. Si otra pestaña
+        // ganó la inserción, actualizamos sólo los campos de esta operación.
+        const { revision, creada } = await obtenerOCrearRevision(numeroCabana, fecha, {
+            estadoInicial: payload, pendiente: estado === "pendiente"
+        });
+        if (sesion !== window.haikuSesion?.auth?.id) throw new Error("La sesión cambió.");
+        let confirmada = revision;
+        const key = claveRevision(fecha, numeroCabana);
+        if (!creada) {
+            const consulta = supabase.from("revisiones_cabana").update(payload)
+                .eq("id", revision.id).eq("fecha", fecha).eq("cabana_id", referencia.id)
+                .eq("tipo_revision", TIPO_REVISION).neq("estado", "cancelada");
+            if (directo) consulta.eq("es_repaso", false);
+            const { data, error } = await consulta.select(COLUMNAS_REVISION).single();
+            if (error) { cacheRevisiones.delete(key); throw error; }
+            confirmada = data;
         }
-        if (directo && data?.id !== revision.id) {
+        if (sesion !== window.haikuSesion?.auth?.id || confirmada?.id !== revision.id ||
+            confirmada.fecha !== fecha || confirmada.cabana_id !== referencia.id ||
+            confirmada.estado !== estado || confirmada.resultado !== resultado) {
+            cacheRevisiones.delete(key);
             throw new Error("No fue posible confirmar el guardado de la revisión.");
         }
 
-        Object.assign(revision, payload);
+        Object.assign(revision, confirmada);
+        cacheRevisiones.set(key, revision);
         if (revision.fecha === fechaOperativa() && typeof obtenerDatosDia === "function") {
-            const cabana = obtenerDatosDia(revision.fecha)?.cabanas?.[numeroCabana];
-            if (cabana) {
-                cabana.estadoRevision = valor;
-                cabana.revisionCompletaCiclo = cicloRevision(revision.fecha, revision);
-                actualizarEstadoFinalDerivado(cabana);
-                if (typeof guardarDatos === "function") guardarDatos();
-            }
+            const datos = obtenerDatosDia(fecha);
+            const cabana = datos.cabanas[numeroCabana] ||= {};
+            cabana.estadoRevision = valor;
+            cabana.revisionCompletaCiclo = cicloRevision(fecha, confirmada);
+            actualizarEstadoFinalDerivado(cabana);
+            if (typeof guardarDatos === "function") guardarDatos();
+            // La tabla ya actualiza sus dos indicadores al resolver la promesa.
+            if (!directo || !window.HAIKU_CABANAS_SITES_V1) refrescarVistasLegacy();
         }
-        refrescarVistasLegacy();
         document.dispatchEvent(new CustomEvent("haiku:revision-estado-guardado", {
-            detail: { fecha: revision.fecha, numeroCabana: String(numeroCabana), revisionId: revision.id }
+            detail: { fecha, numeroCabana: String(numeroCabana), revisionId: revision.id }
         }));
     }
 

@@ -290,7 +290,8 @@ const modulos = new Set([
         for (const [width, valor, etiqueta] of [[390, 'lista', 'Lista'], [1440, 'con-detalles', 'Con detalles']]) {
             await page.setViewportSize({ width, height: 900 });
             const control = fila(1).locator('[data-cb-revision-select]');
-            await control.scrollIntoViewIfNeeded();
+            // En móvil el menú fijo puede cubrir el borde superior del viewport.
+            await control.evaluate(el => el.scrollIntoView({ block: 'center', behavior: 'instant' }));
             assert.deepEqual(await control.locator('option').allTextContents(),
                 ['Pendiente', 'En revisión', 'Con detalles', 'Lista']);
             const cubreRecuadro = await control.evaluate(select => {

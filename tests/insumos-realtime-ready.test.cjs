@@ -77,6 +77,29 @@ function arnes() {
     };
 }
 
+test('una lectura coordinada actualiza aseo y revisión, sin perder un cambio que llegue en paralelo', async () => {
+    const h = arnes(); await h.cargar();
+    const origenes = [];
+    h.window.HAIKU_RESUMEN_REFRESH_V1 = { activo: () => true, enCurso: () => true };
+    h.window.HAIKU_REVISION_RESUMEN_SYNC_V2.resincronizar = origen => { origenes.push(origen?.tipo); return true; };
+    await h.rt.refrescar();
+    const cambio = h.canal.eventos.find(e => e.filtro.table === 'revisiones_cabana');
+    cambio.fn({ table: 'revisiones_cabana' });
+    cambio.fn({ table: 'revisiones_cabana' });
+    await h.timer(70);
+    assert.deepEqual(origenes, [undefined, 'externo']);
+    assert.deepEqual(h.otrasLecturas, []);
+    assert.equal(h.control.escrituras.length, 0);
+});
+
+test('si la lectura coordinada falla en Cabañas, recupera Aseo de forma independiente', async () => {
+    const h = arnes(); await h.cargar();
+    h.window.HAIKU_RESUMEN_REFRESH_V1 = { activo: () => true, enCurso: () => false };
+    h.window.HAIKU_REVISION_RESUMEN_SYNC_V2.resincronizar = () => false;
+    await h.rt.refrescar();
+    assert.deepEqual(h.otrasLecturas, ['aseos']);
+});
+
 test('SUBSCRIBED sólo conecta el canal; registra ambos callbacks antes de subscribe', async () => {
     const h = arnes(); await h.cargar();
     assert.equal(h.rt.estado(), 'SUBSCRIBED');

@@ -25,13 +25,23 @@ function arnesRevision(valor, { fallar = false, sinFila = false } = {}) {
             return {
                 update(payload) {
                     escrituras.push(payload);
+                    const filtros = {};
                     const consulta = { eq(campo, id) {
-                        assert.equal(campo, "id");
-                        destinos.push(id);
+                        filtros[campo] = id;
+                        if (campo === "id") destinos.push(id);
+                        return consulta;
+                    },
+                    neq(campo, valor) {
+                        assert.deepEqual([campo, valor], ["estado", "cancelada"]);
                         return consulta;
                     },
                     select() { return consulta; },
-                    single() { return Promise.resolve({ data: fallar || sinFila ? null : { id: destinos.at(-1) },
+                    single() {
+                        assert.equal(filtros.tipo_revision, "completa");
+                        assert.equal(filtros.cabana_id, "cabana-1");
+                        assert.ok(filtros.fecha);
+                        if (!Object.hasOwn(payload, "observaciones")) assert.equal(filtros.es_repaso, false);
+                        return Promise.resolve({ data: fallar || sinFila ? null : { ...filtros, ...payload },
                         error: fallar ? new Error("Sin permiso para guardar") : null }); },
                     then(resolver, rechazar) { return Promise.resolve({ error: fallar ? new Error("Sin permiso para guardar") : null }).then(resolver, rechazar); }
                     };
@@ -44,7 +54,7 @@ function arnesRevision(valor, { fallar = false, sinFila = false } = {}) {
     const document = { readyState: "loading", addEventListener() {},
         getElementById: id => controles[id] || null,
         dispatchEvent: evento => eventos.push(evento) };
-    const window = { haikuSupabase: supabase,
+    const window = { haikuSupabase: supabase, haikuSesion: { auth: { id: "usuario-1" } },
         HAIKU_CABANAS_SITES_V1: { estadoFinal: dato => dato.estadoRevision } };
     const codigo = fuenteRevision.replace("    function iniciar() {",
         "    window.__pruebaRevision = { estadoLegacyDesdeRevision, cicloRevision, guardarEstadoRevision, invalidarCiclosPersistidos, cacheCabanas, cacheRevisiones };\n    function iniciar() {");

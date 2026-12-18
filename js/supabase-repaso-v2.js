@@ -100,7 +100,7 @@
         if (!client() || !user() || !fecha) return;
         accept(fecha, await prepare({fecha}));
     }
-    async function ensure(context) {
+    async function ensure(context, inicial) {
         if (context.user !== user()) throw new Error('La sesión cambió. Abre nuevamente la revisión.');
         const cached = record(context.fecha, context.numero).revision;
         if (cached?.id) return cached;
@@ -110,12 +110,17 @@
             const cabin = cabins.find(c => String(c.numero) === context.numero);
             if (!cabin) throw new Error('No se encontró la cabaña para guardar Repaso.');
             const find = () => client().from('revisiones_cabana').select(columns).eq('fecha', context.fecha).eq('cabana_id', cabin.id).eq('tipo_revision','repaso').neq('estado','cancelada').order('creado_en',{ascending:false}).limit(1).maybeSingle();
+            const reciente = record(context.fecha, context.numero).revision;
+            if (reciente?.id) return reciente;
             let response = await find(); if (response.error) throw response.error;
             if (!response.data) {
-                response = await client().from('revisiones_cabana').insert({fecha:context.fecha,cabana_id:cabin.id,tipo_revision:'repaso',estado:'pendiente',revisado_por:context.user}).select(columns).single();
+                if (context.user !== user() || context.epoch !== epoch) throw new Error('La sesión cambió.');
+                response = await client().from('revisiones_cabana').insert({fecha:context.fecha,cabana_id:cabin.id,tipo_revision:'repaso',estado:'pendiente',revisado_por:context.user,...inicial?.patch}).select(columns).single();
                 if (response.error) { const recovered = await find(); if (!recovered.data) throw response.error; response = recovered; }
+                else if (inicial) inicial.creada = true;
             }
-            if (context.user !== user()) throw new Error('La sesión cambió.');
+            if (context.user !== user() || context.epoch !== epoch) throw new Error('La sesión cambió.');
+            if (!response.data?.id) throw new Error('No se pudo confirmar Repaso.');
             const old = record(context.fecha,context.numero);
             cache.set(context.key, { ...old, revision: response.data }); return response.data;
         })();
@@ -144,12 +149,15 @@
     async function drain(ctx) {
         if (draining.has(ctx.key)) return;
         draining.add(ctx.key);
+        let releer = false;
         try {
             let q;
             while ((q = [...queues.values()].find(x => x.context.key === ctx.key))) {
                 const id = `${ctx.key}:${q.field}`, value = q.desired;
                 try {
-                    const revision = await ensure(ctx);
+                    const inicial = q.field === 'status' ? { patch: statusPatch(value) } : null;
+                    if (!inicial) releer = true;
+                    const revision = await ensure(ctx, inicial);
                     if (ctx.user !== user() || ctx.epoch !== epoch) throw new Error('La sesión cambió.');
                     if (q.field.startsWith('check:')) {
                         if ((revision.plantilla_id ?? null) !== q.templateVersion) {
@@ -162,14 +170,21 @@
                         // El check ya es persistente aunque falle la actualización secundaria.
                         if (ctx.user === user()) { const saved = record(ctx.fecha,ctx.numero); saved.checked = saved.checked.filter(x => x !== q.field.slice(6)); if (value) saved.checked.push(q.field.slice(6)); }
                     }
-                    const patch = q.field === 'status' ? statusPatch(value) : q.field.startsWith('check:') ? statusPatch('en_revision') : {[fields[q.field]]:value};
-                    const result = await client().from('revisiones_cabana').update({...patch,revisado_por:ctx.user}).eq('id',revision.id).eq('fecha',ctx.fecha).eq('tipo_revision','repaso').select('id').single();
-                    if (result.error || result.data?.id !== revision.id) throw result.error || new Error('No se pudo confirmar Repaso.');
+                    const patch = inicial ? inicial.patch : q.field.startsWith('check:') ? statusPatch('en_revision') : {[fields[q.field]]:value};
+                    const result = inicial?.creada ? {data:revision} : await client().from('revisiones_cabana')
+                        .update({...patch,revisado_por:ctx.user}).eq('id',revision.id).eq('fecha',ctx.fecha)
+                        .eq('tipo_revision','repaso').neq('estado','cancelada').select(inicial ? columns : 'id').single();
+                    if (result.error || result.data?.id !== revision.id || (inicial && (
+                        result.data.estado !== patch.estado || result.data.resultado !== patch.resultado
+                    ))) throw result.error || new Error('No se pudo confirmar Repaso.');
                     if (ctx.user !== user() || ctx.epoch !== epoch) throw new Error('La sesión cambió.');
-                    const saved = record(ctx.fecha,ctx.numero); Object.assign(saved.revision,patch);
+                    const saved = record(ctx.fecha,ctx.numero);
+                    if (inicial) saved.revision = result.data;
+                    else Object.assign(saved.revision,patch);
                     if (q.desired !== value) continue;
                     queues.delete(id); q.waiters.forEach(w=>w.resolve());
                 } catch (error) {
+                    releer = true;
                     if (q.desired !== value && ctx.user === user() && ctx.epoch === epoch) continue;
                     if (queues.get(id) === q) queues.delete(id);
                     q.waiters.forEach(w=>w.reject(error));
@@ -180,7 +195,7 @@
             }
         } finally {
             draining.delete(ctx.key);
-            if (ctx.user === user() && ctx.epoch === epoch && ctx.fecha === date()) {
+            if (releer && ctx.user === user() && ctx.epoch === epoch && ctx.fecha === date()) {
                 void hydrate(ctx.fecha).catch(showError);
             }
         }

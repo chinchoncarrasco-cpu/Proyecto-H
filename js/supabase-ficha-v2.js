@@ -102,6 +102,33 @@
         return { fila: fila || null, reservaId: reservaIdDeFila(fila) };
     }
 
+    const cargosFicha = reservaId => cliente.from("vista_estado_cargos")
+        .select("cargo_id,servicio_id,tipo_cargo,monto,monto_ajustado,estado,aplicado_neto,saldo_cargo,estado_pago")
+        .eq("reserva_id", reservaId);
+    const notasFicha = reservaId => cliente.from("notas")
+        .select("id,fecha_operacion,texto,creado_en").eq("reserva_id", reservaId)
+        .order("creado_en", { ascending: true });
+
+    // Sólo para el resumen de la barra. El drawer vuelve a comprobar toda la reserva
+    // antes de editar. Cada lectura usa el mismo ID, incluso en reservas multitramos.
+    async function leerResumenCalendario(reservaId, signal) {
+        if (!reservaId || !window.haikuSesion?.auth?.id || !window.haikuTienePermiso?.("reservas.ver")) return null;
+        const consultas = [
+            cliente.rpc("haiku_ficha_reserva_core", { p_reserva_id: reservaId }),
+            cargosFicha(reservaId),
+            notasFicha(reservaId),
+            cliente.from("pagos").select("monto,tipo_movimiento,etapa_operativa,estado").eq("reserva_id", reservaId)
+        ];
+        const [core, cargos, notas, pagos] = await Promise.all(consultas.map(async consulta => {
+            const { data, error } = await (signal ? consulta.abortSignal(signal) : consulta);
+            if (error) throw error;
+            return data;
+        }));
+        if (!core?.reserva) return null;
+        if (![cargos, notas, pagos].every(Array.isArray)) throw new Error("Datos incompletos de la reserva.");
+        return { ...core, cargos, notas, pagos };
+    }
+
     async function cargarFicha(reservaId, { lecturaCompleta = false } = {}) {
         const { data: core, error: errorCore } = await cliente.rpc(
             "haiku_ficha_reserva_core",
@@ -116,15 +143,8 @@
                 .select("id,estadia_id,fecha_servicio,hora_inicio,hora_fin,cantidad,total,tipo_cobro,estado_servicio,observaciones,reprogramacion_revision_v1,catalogo_servicios(codigo,nombre,categoria)")
                 .eq("reserva_id", reservaId)
                 .order("fecha_servicio", { ascending: true }),
-            cliente
-                .from("vista_estado_cargos")
-                .select("cargo_id,servicio_id,tipo_cargo,monto,monto_ajustado,estado,aplicado_neto,saldo_cargo,estado_pago")
-                .eq("reserva_id", reservaId),
-            cliente
-                .from("notas")
-                .select("id,fecha_operacion,texto,creado_en")
-                .eq("reserva_id", reservaId)
-                .order("creado_en", { ascending: true }),
+            cargosFicha(reservaId),
+            notasFicha(reservaId),
             cliente
                 .from("solicitudes")
                 .select("id,descripcion,estado,vence_en,creado_en")
@@ -562,6 +582,7 @@
     }, true);
 
     window.haikuAbrirFichaSupabaseV2 = abrirFicha;
+    window.haikuLeerResumenCalendarioV2 = leerResumenCalendario;
     // Lectura compartida por el drawer Sites: no abre ni modifica la ficha legacy.
     window.haikuLeerFichaSupabaseV2 = reservaId =>
         cargarFicha(reservaId, { lecturaCompleta: true });

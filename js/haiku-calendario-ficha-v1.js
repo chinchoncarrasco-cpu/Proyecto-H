@@ -72,6 +72,19 @@
         return tramo;
     }
 
+    // La barra ya identifica el tramo y su duración. Importes, estado y acciones
+    // esperan la respuesta actual del servidor y la comprobación de la estadía.
+    function vistaInicial(barra) {
+        const inicio = Date.parse(barra.fechaIngreso);
+        const noches = Number(barra.noches);
+        if (!Number.isFinite(inicio) || (!barra.esFullDay && (!Number.isInteger(noches) || noches < 1))) return null;
+        return resumen(null, {
+            tipo_estadia: barra.esFullDay ? 'fullday' : 'alojamiento',
+            fecha_ingreso: barra.fechaIngreso,
+            fecha_salida: barra.esFullDay ? barra.fechaIngreso : new Date(inicio + noches * 86400000).toISOString()
+        });
+    }
+
     function resumen(ficha, e) {
         const panel = elemento('dl', 'hcf-resumen');
         const dato = (label, valor) => {
@@ -85,6 +98,7 @@
             dato('Ingreso', fechaVisible(e.fecha_ingreso));
             dato('Salida', fechaVisible(e.fecha_salida));
         }
+        if (!ficha) return panel;
         const personas = Number(e.adultos) + Number(e.ninos ?? 0);
         dato('Huéspedes', personas > 0 ? personas : 'Sin registro');
         dato('Llegada prevista', String(e.hora_ingreso_prevista || '').slice(0, 5) || 'Sin definir');
@@ -183,7 +197,9 @@
     async function cargar(s) {
         let ficha;
         try {
-            ficha = await window.haikuLeerFichaSupabaseV2(s.barra.reservaId);
+            ficha = await (window.haikuLeerResumenCalendarioV2
+                ? window.haikuLeerResumenCalendarioV2(s.barra.reservaId, s.eventos.signal)
+                : window.haikuLeerFichaSupabaseV2(s.barra.reservaId));
         } catch { /* Se ofrece reintento sin reutilizar datos de otra ficha. */ }
         if (abierta !== s) return;
         if (!window.haikuSesion || window.haikuSesion.auth?.id !== s.usuario || !permiso('reservas.ver')) return cerrar();
@@ -197,8 +213,8 @@
     }
 
     function abrir(barra, ancla) {
-        if (barra.esBloqueo || !window.haikuSesion || !permiso('reservas.ver') ||
-            typeof window.haikuLeerFichaSupabaseV2 !== 'function') return false;
+        if (barra.esBloqueo || !barra.reservaId || !window.haikuSesion?.auth?.id || !permiso('reservas.ver') ||
+            typeof (window.haikuLeerResumenCalendarioV2 || window.haikuLeerFichaSupabaseV2) !== 'function') return false;
         if (abierta?.ancla === ancla) { cerrar(true); return true; }
         cerrar();
         // El calendario multitramos añade un sufijo visual temporal al ID de la reserva.
@@ -216,7 +232,9 @@
         salir.setAttribute('aria-label', 'Cerrar resumen');
         cabecera.append(identidad, salir);
         const cuerpo = elemento('div', 'hcf-cuerpo');
-        const aviso = elemento('p', 'hcf-aviso', 'Consultando reserva…');
+        const inicial = vistaInicial(barra);
+        if (inicial) cuerpo.append(inicial);
+        const aviso = elemento('p', 'hcf-aviso', 'Verificando estado e importes…');
         aviso.setAttribute('role', 'status');
         cuerpo.append(aviso);
         raiz.append(cabecera, cuerpo);

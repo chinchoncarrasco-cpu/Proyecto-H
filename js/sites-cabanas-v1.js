@@ -13,7 +13,10 @@
     ]);
     const REVISIONES = Object.freeze({ pendiente: "Pendiente", en_revision: "En revisión",
         "con-detalles": "Con detalles", lista: "Lista" });
-    const revisionesGuardando = new Set();
+    // Sólo el selector anticipa el cambio. Los totales y la disponibilidad
+    // usan la revisión confirmada, incluso durante un refresco en segundo plano.
+    const revisionesGuardando = new Map();
+    const claveGuardado = (fecha, numero) => `${usuarioActual()}:${fecha}:${numero}`;
     const tiposRevisionGuardando = new Set();
     const tiposPendientes = new Map();
     const FINALES = Object.freeze({ pendiente: "Pendiente", en_curso: "En curso",
@@ -97,6 +100,8 @@
     }
     const revision = (dato, fecha = fechaActual(), numero = "") => {
         if (estadoAseo(dato) === "no_requiere") return "no_requiere";
+        const guardado = revisionesGuardando.get(claveGuardado(fecha, numero));
+        if (guardado) return guardado.previo;
         if (expressReal(dato, fecha, numero)) {
             const ciclo = cicloExpress(dato, fecha, numero);
             if (ciclo.estadoRevision === "en_proceso") return "en_revision";
@@ -572,15 +577,15 @@
             .map(([clave, texto, cantidad]) => `<button type="button" data-cb-filter="${clave}" aria-pressed="${estado.filtro === clave}">${texto} · ${cantidad}</button>`).join("");
     }
     function selectorRevisionHTML(fecha, numero, dato) {
-        const actual = revision(dato, fecha, numero);
-        const guardando = revisionesGuardando.has(`${fecha}:${numero}`);
+        const guardando = revisionesGuardando.get(claveGuardado(fecha, numero));
+        const actual = guardando?.nuevo ?? revision(dato, fecha, numero);
         const repaso = esRepaso(dato, fecha);
         const bloqueado = guardando || expressReal(dato, fecha, numero);
-        return `<span class="cb-revision-indicator"><label class="cb-badge cb-revision-picker ${tono(actual)}" title="${guardando ? "Guardando revisión…" : "Cambiar estado de revisión"}">
+        return `<span class="cb-revision-indicator" aria-busy="${Boolean(guardando)}"><label class="cb-badge cb-revision-picker ${tono(actual)}" title="${guardando ? "Guardando revisión…" : "Cambiar estado de revisión"}">
           <span data-cb-revision-state>${actual === "no_requiere" ? "No requiere" : REVISIONES[actual]}</span><span class="cb-revision-chevron cb-chevron" aria-hidden="true"></span>
           <select data-cb-revision-select="${numero}" data-cb-revision-fecha="${escapar(fecha)}" aria-label="Estado de revisión de cabaña ${numero}"${guardando || actual === 'no_requiere' ? ' disabled' : ''}>
             ${actual === "no_requiere" ? '<option value="no_requiere" selected>No requiere</option>' : ""}${Object.entries(REVISIONES).map(([valor, texto]) => `<option value="${valor}"${valor === actual ? " selected" : ""}>${texto}</option>`).join("")}
-          </select></label><button type="button" class="cb-text-action cb-no-requiere cb-repaso" data-cb-repaso="${numero}" aria-pressed="${repaso}" aria-label="${repaso ? 'Desactivar Repaso' : 'Activar Repaso'} · Cabaña ${numero}" title="${bloqueado && !guardando ? 'Completa o cancela Solicita Express antes de activar Repaso' : 'Cambiar el tipo de revisión'}"${bloqueado ? ' disabled' : ''}>Repaso</button></span>`;
+          </select></label><button type="button" class="cb-text-action cb-no-requiere cb-repaso" data-cb-repaso="${numero}" aria-pressed="${repaso}" aria-label="${guardando ? 'Guardando revisión' : repaso ? 'Desactivar Repaso' : 'Activar Repaso'} · Cabaña ${numero}" title="${bloqueado && !guardando ? 'Completa o cancela Solicita Express antes de activar Repaso' : 'Cambiar el tipo de revisión'}"${bloqueado ? ' disabled' : ''}>${guardando ? "Guardando…" : "Repaso"}</button></span>`;
     }
     function filaOperacion(fecha, numero) {
         const dato = cabana(fecha, numero);
@@ -646,7 +651,22 @@
     }
     if (typeof setInterval === "function") setInterval(actualizarTiempos, 60000);
     document.addEventListener("visibilitychange", actualizarTiempos);
+    // El resumen publica aseo, revisión y los once repasos en la misma tarea.
+    // Pintar una sola vez al terminar evita reconstruir la tabla por cada fuente.
+    let pinturaEnCola = false;
+    function agruparPintura() {
+        if (!window.HAIKU_RESUMEN_REFRESH_V1?.publicando?.()) return false;
+        if (!pinturaEnCola) {
+            pinturaEnCola = true;
+            queueMicrotask(() => {
+                pinturaEnCola = false;
+                pintar();
+            });
+        }
+        return true;
+    }
     function pintarOperacion(fecha) {
+        if (agruparPintura()) return;
         if (!fecha) return;
         actualizarDuracionesAseo(fecha);
         const enfocado = document.activeElement;
@@ -682,7 +702,7 @@
         return `<article class="cb-review-row" data-cb-review-cabana="${numero}" role="listitem"><div class="cb-review-ident"><strong>Cabaña ${numero}</strong><span>${escapar(titular(dato, fecha, numero))}</span></div><div class="cb-review-clean"><small>Aseo</small><span class="cb-badge ${tono(aseo)}">${etiqueta(aseo)}</span></div><div class="cb-review-mode"><small>Tipo de revisión</small><span>${tipo}</span></div><div class="cb-review-progress"><small>Checklist</small><strong>${esRepaso(dato, fecha) ? dato.repasoRevision?.checked?.length || 0 : revisadosChecklist(dato)}/${esRepaso(dato, fecha) ? dato.repasoRevision?.total ?? 26 : totalChecklist(numero, fecha)}</strong> <span>elementos</span></div><div class="cb-review-status"><small>Revisión</small>${selectorRevisionHTML(fecha, numero, dato)}</div><button type="button" class="cb-open" data-cb-open="${numero}" data-cb-origin="review">Abrir revisión <span aria-hidden="true">›</span></button></article>`;
     }
     function pintarRevision(fecha) {
-        if (!fecha) return;
+        if (!fecha || agruparPintura()) return;
         const numeros = Array.from({ length: 11 }, (_, i) => i + 1).filter(numero => filtro(fecha, numero));
         $(".lista-revision-cabanas").innerHTML = `<div class="cb-review-head" aria-hidden="true"><span>Cabaña / huésped</span><span>Aseo</span><span>Tipo de revisión</span><span>Checklist</span><span>Estado revisión</span><span></span></div>${numeros.map(n => filaRevision(fecha, n)).join("") || '<p class="cb-empty">No hay cabañas con este filtro.</p>'}`;
     }
@@ -837,7 +857,7 @@
         window.HAIKU_REVISION_PLANTILLA_V1?.actualizarAlcance(fechaActual(), estado.numero, estado.modo);
     }
     function pintar(fecha = fechaActual()) {
-        if (!fecha) return;
+        if (!fecha || agruparPintura()) return;
         if (estado.numero && estado.fecha && estado.fecha !== fecha) {
             aperturaExpress = null;
             // Los checkboxes existentes cierran sobre la fecha en que se abrió
@@ -926,8 +946,8 @@
         const dato = cabana(fecha, numero);
         const previo = revision(dato, fecha, numero);
         const nuevo = control.value;
-        const clave = `${fecha}:${numero}`;
-        if (!numeroValido(numero) || fecha !== fechaActual() ||
+        const clave = claveGuardado(fecha, numero);
+        if (control.disabled || !numeroValido(numero) || fecha !== fechaActual() ||
             !Object.hasOwn(REVISIONES, nuevo) || revisionesGuardando.has(clave)) {
             control.value = previo;
             return;
@@ -942,18 +962,29 @@
             window.HAIKU_DIALOGOS.aviso("No fue posible guardar la revisión. Vuelve a intentarlo.");
             return;
         }
-        revisionesGuardando.add(clave);
+        revisionesGuardando.set(clave, { nuevo, previo });
         control.disabled = true;
         try {
+            for (const campo of raiz.querySelectorAll(`[data-cb-revision-select="${numero}"]`)) {
+                const indicador = campo.closest(".cb-revision-indicator");
+                if (indicador) indicador.outerHTML = selectorRevisionHTML(fecha, numero, dato);
+            }
+            const tipo = tiposPendientes.get(clave);
+            if (tipo && !await tipo.promesa) return;
+            if (clave !== claveGuardado(fecha, numero) || fecha !== fechaActual()) return;
             await guardar(numero, nuevo, fecha);
         } catch (error) {
             control.value = previo;
             console.error("HAKU · No fue posible cambiar la revisión:", error);
-            window.HAIKU_DIALOGOS.aviso("No fue posible guardar el estado de revisión. Se conservó el estado anterior.");
+            if (clave === claveGuardado(fecha, numero)) {
+                window.HAIKU_DIALOGOS.aviso(`No se pudo confirmar la revisión de la cabaña ${numero}. Revisa el estado antes de reintentar.`);
+            }
         } finally {
             revisionesGuardando.delete(clave);
             control.disabled = false;
-            pintar();
+            if (fecha === fechaActual() && clave === claveGuardado(fecha, numero)) {
+                actualizarEstadoCabana(numero);
+            }
         }
     }
     async function cambiarEstadoAseo(control) {
@@ -979,9 +1010,11 @@
         } finally { control.disabled = false; }
     }
     function actualizarEstadoCabana(numero) {
+        if (agruparPintura()) return;
         const fecha = fechaActual(), dato = cabana(fecha, numero);
         // Sólo cambian los indicadores: no reemplazar horas, campos ni la fila.
-        for (const row of raiz.querySelectorAll(`[data-cb-cabin="${numero}"], [data-cb-review-cabana="${numero}"]`)) {
+        const filas = raiz.querySelectorAll(`[data-cb-cabin="${numero}"], [data-cb-review-cabana="${numero}"]`);
+        for (const row of filas) {
             const status = row.querySelector('.cb-revision-status, .cb-review-status');
             if (status) {
                 const old = status.querySelector('.cb-revision-indicator');
@@ -996,7 +1029,10 @@
             if (progress && esRepaso(dato, fecha)) progress.textContent = `${dato.repasoRevision?.checked?.length || 0}/26`;
         }
         resumen(fecha); pintarFiltros(fecha);
-        if (estado.categoriaFiltro !== "general" && estado.filtro !== "todas") pintarOperacion(fecha);
+        if (!filas.length || estado.filtro !== "todas") {
+            pintarOperacion(fecha);
+            pintarRevision(fecha);
+        }
         if (estado.numero === String(numero)) { pintarDetalle(fecha); aplicarVista(); }
     }
     function proyectarTipo(numero, tipo, fecha) {
@@ -1010,6 +1046,7 @@
         actualizarEstadoCabana(numero); guardarContexto();
     }
     async function cambiarTipoRevision(numero, tipo) {
+        if (revisionesGuardando.has(claveGuardado(fechaActual(), numero))) return false;
         const fecha = fechaActual(), usuarioId = usuarioActual(), clave = `${usuarioId}:${fecha}:${numero}`;
         if (!numeroValido(numero) || expressReal(cabana(fecha, numero), fecha, numero)) return false;
         const existente = tiposPendientes.get(clave);
@@ -1305,6 +1342,7 @@
         }
     });
     raiz.addEventListener("focusout", evento => {
+        if (evento.target.matches("[data-cb-revision-select]")) return;
         if (evento.target.matches("input, select, textarea") && evento.target.closest("#aseo-resumen")) setTimeout(() => pintar(), 20);
     });
     document.querySelector('.menu-item[data-seccion="cabanas"]')?.addEventListener("click", () => {

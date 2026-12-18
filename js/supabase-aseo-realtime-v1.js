@@ -22,6 +22,7 @@
     let timerReconexion = null;
     let refrescando = false;
     let refrescoPendiente = false;
+    let cambioDuranteLectura = false;
     let reconectando = false;
     let recuperando = false;
     let ultimoIntentoRecuperacion = 0;
@@ -90,12 +91,22 @@
 
             const hidratacionInsumos = window.HAIKU_INSUMOS_ASEO_V1?.hidratar(fecha);
 
-            if (apiAseo?.hidratar) {
-                await apiAseo.hidratar(fecha, { pintar: true });
-            }
-
-            if (apiRevision?.resincronizar) {
-                await apiRevision.resincronizar();
+            // La lectura coordinada ya incluye Aseo, Revisión y Repaso. Antes
+            // se leía Aseo por separado o se pedía dos veces el resumen entero.
+            const coordinador = window.HAIKU_RESUMEN_REFRESH_V1;
+            const externo = cambioDuranteLectura;
+            cambioDuranteLectura = false;
+            if (coordinador?.activo?.() && apiRevision?.resincronizar) {
+                const ok = await apiRevision.resincronizar(externo
+                    ? { evento: "cambio durante lectura de operación", tipo: "externo" }
+                    : undefined);
+                if (ok === false && fecha === fechaActual() && !coordinador.enCurso?.() &&
+                    !document.getElementById("seccion-resumen")?.classList.contains("activa")) {
+                    await apiAseo?.hidratar?.(fecha, { pintar: true });
+                }
+            } else {
+                await apiAseo?.hidratar?.(fecha, { pintar: true });
+                await apiRevision?.resincronizar?.();
             }
 
             await hidratacionInsumos;
@@ -182,6 +193,11 @@
         if (tabla === "revision_items" || tabla === "revisiones_cabana") {
             window.HAIKU_REVISION_SUPABASE_V1?.refrescarChecklistAbierto?.(payload)
                 ?.catch(error => console.error("HAIKU · No fue posible actualizar el checklist Realtime:", error));
+        }
+        // Una lectura iniciada antes del cambio puede traer el estado anterior.
+        // Los cambios de aseos ya tienen su propio origen externo en el resumen.
+        if (tabla !== "aseos" && window.HAIKU_RESUMEN_REFRESH_V1?.enCurso?.()) {
+            cambioDuranteLectura = true;
         }
         programarRefresco(70);
     }
