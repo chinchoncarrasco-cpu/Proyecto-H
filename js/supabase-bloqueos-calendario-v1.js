@@ -25,6 +25,7 @@
         "bloqueoFechaInicio",
         "bloqueoFechaFin",
         "bloqueoMotivo",
+        "bloqueoTipo",
         "bloqueoCreadoEn",
         "bloqueoEstadoAnterior",
         "bloqueoSincronizadoSupabase",
@@ -251,6 +252,7 @@
                 bloqueoFechaInicio: bloqueo.desde,
                 bloqueoFechaFin: bloqueo.hasta,
                 bloqueoMotivo: bloqueo.motivo || "",
+                bloqueoTipo: bloqueo.tipo || "manual",
                 bloqueoEstadoAnterior: estadoAnterior,
                 bloqueoSincronizadoSupabase: true,
                 bloqueoSupabaseId: bloqueo.id
@@ -263,7 +265,7 @@
     async function obtenerBloqueosActivosSupabase() {
         const { data, error } = await cliente
             .from("bloqueos_cabana")
-            .select("id,cabana_id,motivo,desde,hasta,estado,cabanas(numero)")
+            .select("id,cabana_id,motivo,tipo_bloqueo,desde,hasta,estado,cabanas(numero)")
             .eq("estado", "activo")
             .order("desde", { ascending: true });
 
@@ -273,6 +275,7 @@
             id: String(item.id || ""),
             numero: numeroDesdeRelacion(item.cabanas),
             motivo: String(item.motivo || ""),
+            tipo: String(item.tipo_bloqueo || "manual"),
             desde: fechaChileDesdeTimestamp(item.desde),
             hasta: item.hasta ? fechaChileDesdeTimestamp(item.hasta) : ""
         })).filter(item => item.id && item.numero > 0 && item.desde && item.hasta);

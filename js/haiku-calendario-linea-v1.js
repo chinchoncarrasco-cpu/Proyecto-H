@@ -90,7 +90,10 @@
             barra.dataset.haikuFullday = '1';
             barra.classList.add('cal-reserva-fullday');
         }
-        if (r.esBloqueo) barra.classList.add('calendario-bloqueo-barra', 'cal-reserva-bloqueada');
+        if (r.esBloqueo) {
+            barra.classList.add('calendario-bloqueo-barra', 'cal-reserva-bloqueada');
+            barra.dataset.tipoBloqueo = r.tipoBloqueo || 'manual';
+        }
         const izquierda = Math.max(inicio, origen), derecha = Math.min(fin, origen + dias);
         const corte = r.esFullDay ? 0 : 5;
         const a = inicio < origen ? 0 : corte, b = fin > origen + dias ? 0 : corte;
@@ -194,9 +197,12 @@
             for (const { n, iso, clases } of columnas) {
                 const celda = crear('div', 'hcl-celda' + clases);
                 celda.dataset.fecha = iso;
+                celda.setAttribute('role', 'button');
+                celda.tabIndex = n === foco ? 0 : -1;
                 const uso = fila.ocupacion.get(n);
                 celda.title = 'Cabaña ' + numero + ' · ' + breve(iso) + ' · ' + (uso || 'Disponible')
                     + (conTarifas && precio > 0 ? ' · Tarifa base ' + base : '');
+                celda.setAttribute('aria-label', celda.title);
                 if (conTarifas) {
                     const precioDia = crear('span', 'hcl-precio');
                     precioDia.append(crear('b', uso ? 'hcl-no-disponible' : '', uso ? '0' : '1'), base);
@@ -214,6 +220,7 @@
         visor.scrollTop = previo;
         visor.scrollLeft = desplazamiento;
         rangoPintado = '';
+        window.HAIKU_CALENDARIO_ACCIONES_V1?.repintar();
     }
 
     function pintarRango() {
@@ -314,9 +321,11 @@
                 generarCalendario();
             } else if (previo !== foco) {
                 actualizarBalance();
-                const diasCabecera = visor.querySelectorAll('.hcl-dia');
-                if (diasCabecera[previo - origen]) diasCabecera[previo - origen].tabIndex = -1;
-                if (diasCabecera[foco - origen]) diasCabecera[foco - origen].tabIndex = 0;
+                for (const iso of [aISO(previo), aISO(foco)]) {
+                    visor.querySelectorAll('[data-fecha="' + iso + '"]').forEach(el => {
+                        el.tabIndex = iso === fecha.value ? 0 : -1;
+                    });
+                }
             }
         }, 140);
     }, { passive: true });
@@ -369,13 +378,23 @@
         const barra = e.target.closest('.calendario-reserva-barra');
         if (barra) {
             detalle.hidden = true;
-            if (!modoBloqueoCalendario) abrirReservaCalendario(porBarra.get(barra).r, barra);
+            const datos = porBarra.get(barra);
+            if (!modoBloqueoCalendario && datos && !datos.r.esBloqueo) {
+                if (!window.HAIKU_CALENDARIO_FICHA_V1?.abrir(datos.r, barra)) {
+                    abrirReservaCalendario(datos.r, barra);
+                }
+            }
             return;
         }
         const iso = e.target.closest('[data-fecha]')?.dataset.fecha;
         if (!iso) return;
         if (modoBloqueoCalendario) {
             seleccionarFechaBloqueoCalendario(iso);
+            return;
+        }
+        const celda = e.target.closest('.hcl-celda');
+        if (celda && window.HAIKU_CALENDARIO_ACCIONES_V1) {
+            window.HAIKU_CALENDARIO_ACCIONES_V1.seleccionar(celda);
             return;
         }
         const [a, m, d] = iso.split('-').map(Number);
@@ -396,7 +415,8 @@
 
     function mostrarDetalle(e) {
         const barra = e.target.closest('.calendario-reserva-barra');
-        if (!barra || modoBloqueoCalendario || e.pointerType === 'touch') return;
+        if (!barra || modoBloqueoCalendario || e.pointerType === 'touch' ||
+            visor.classList.contains('hcl-arrastrando') || document.getElementById('hcl-ficha')) return;
         const [nombre, periodo] = infoReserva(porBarra.get(barra));
         const estados = { confirmada: 'Confirmada', pendiente: 'Pendiente', hospedada: 'Hospedado', checked_out: 'Check-out' };
         const estado = estados[barra.dataset.haikuEstadoCanonico];
