@@ -60,8 +60,9 @@ async function comprobar(browser, width, tema) {
     await ver();
     await popup.locator('.hcf-resumen').waitFor();
     const estado = popup.locator('.hcf-estado');
-    assert.equal(await estado.evaluate(el => getComputedStyle(el).backgroundColor), 'rgb(151, 214, 209)');
-    assert.notEqual(await popup.locator('.hcf-pendiente').evaluate(el => getComputedStyle(el).color),
+    assert.equal(await estado.evaluate(el => getComputedStyle(el).backgroundColor),
+        tema === 'oscuro' ? 'rgb(32, 79, 91)' : 'rgb(101, 170, 179)');
+    assert.notEqual(await popup.locator('.hcf-pendiente dd').evaluate(el => getComputedStyle(el).color),
         await estado.evaluate(el => getComputedStyle(el).color), 'El saldo conserva su color propio');
     const texto = await popup.innerText();
     for (const dato of ['31/12/2026','02/01/2027','18:30','$150.000','$30.000','2 estadías']) assert.ok(texto.includes(dato),dato);

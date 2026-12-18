@@ -323,8 +323,7 @@ html[data-haiku-tema="oscuro"] #calendario-linea .hcl-navegar input { color-sche
     overflow: hidden;
     text-overflow: ellipsis;
 }
-html:not([data-haiku-tema="oscuro"]) #calendario-linea .calendario-reserva-barra.cal-reserva-checkout { color: var(--cereza-texto); }
-#calendario-linea .calendario-reserva-barra:is(:hover, :focus-visible) { filter: brightness(1.12); }
+#calendario-linea .calendario-reserva-barra:is(:hover, :focus-visible) { filter: brightness(.96); }
 #seccion-calendario.modo-bloqueo #calendario-linea .calendario-reserva-barra { pointer-events: none !important; opacity: .65; }
 #calendario-linea :focus-visible { outline: 2px solid var(--cereza-acento); outline-offset: -3px; }
 #calendario-linea .hcl-detalle {

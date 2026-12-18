@@ -83,13 +83,20 @@
     }
 
     /* La capa generada usa un color fijo para las barras y sus indicadores. */
-    html[data-haiku-tema="oscuro"] :is(#seccion-calendario, .sites-calendario-popover) {
+    html[data-haiku-tema="oscuro"] :is(#seccion-calendario, .sites-calendario-popover,
+        .cal-reserva-confirmada, .sites-calendario-leyenda-marca--confirmada, #hcl-ficha [data-estado="confirmada"]) {
         --calendario-estado-fondo: var(--haiku-reserva-confirmada-fondo);
         --calendario-estado-texto: var(--haiku-reserva-confirmada-texto);
         --calendario-estado-acento: var(--haiku-reserva-confirmada-acento);
     }
-    html[data-haiku-tema="oscuro"] :is(#seccion-calendario, .sites-calendario-popover)
-    :is(.cal-reserva-checkin, .cal-reserva-continua, .sites-calendario-leyenda-marca--hospedado) {
+    html[data-haiku-tema="oscuro"] :is(.cal-reserva-confirmacion-pendiente,
+        .sites-calendario-leyenda-marca--pendiente, #hcl-ficha [data-estado="pendiente"]) {
+        --calendario-estado-fondo: #204f5b;
+        --calendario-estado-texto: #bceaf1;
+        --calendario-estado-acento: #6ebcc9;
+    }
+    html[data-haiku-tema="oscuro"] :is(.cal-reserva-checkin, .cal-reserva-continua,
+        .sites-calendario-leyenda-marca--hospedado, #hcl-ficha [data-estado="hospedada"]) {
         --calendario-estado-fondo: var(--haiku-reserva-hospedada-fondo);
         --calendario-estado-texto: var(--haiku-reserva-hospedada-texto);
         --calendario-estado-acento: var(--haiku-reserva-hospedada-acento);

@@ -1,13 +1,41 @@
 /* Sites V1 · Calendario real: barras desktop y agenda compacta móvil comparten datos. */
 
-/* La confirmación pendiente comparte color entre la grilla, la leyenda y la ficha.
-   Definirlo en el propio estado evita heredar el azul general del tema oscuro. */
+/* Una misma paleta para barras, ficha, leyenda y marcas de la agenda.
+   El tema oscuro ajusta los tres valores de cada estado en haiku-tema-v1. */
+.cal-reserva-confirmada,
+.sites-calendario-leyenda-marca--confirmada,
+#hcl-ficha [data-estado="confirmada"] {
+    --calendario-estado-fondo: #375f9b;
+    --calendario-estado-texto: #ffffff;
+    --calendario-estado-acento: #20437b;
+}
 .cal-reserva-confirmacion-pendiente,
 .sites-calendario-leyenda-marca--pendiente,
-#hcl-ficha .hcf-estado[data-estado="pendiente"] {
-    --calendario-estado-fondo: #97d6d1;
-    --calendario-estado-texto: #123841;
-    --calendario-estado-acento: #398985;
+#hcl-ficha [data-estado="pendiente"] {
+    --calendario-estado-fondo: #65aab3;
+    --calendario-estado-texto: #09242b;
+    --calendario-estado-acento: #24727f;
+}
+.cal-reserva-checkin, .cal-reserva-continua,
+.sites-calendario-leyenda-marca--hospedado,
+#hcl-ficha [data-estado="hospedada"] {
+    --calendario-estado-fondo: #2a7554;
+    --calendario-estado-texto: #ffffff;
+    --calendario-estado-acento: #165337;
+}
+.cal-reserva-fullday, .cal-reserva-ingresa, .cal-reserva-sale,
+.sites-calendario-leyenda-marca--fullday {
+    --calendario-estado-fondo: #cfa046;
+    --calendario-estado-texto: #392407;
+    --calendario-estado-acento: #8d5a0a;
+}
+.cal-reserva-bloqueada, .sites-calendario-leyenda-marca--bloqueo {
+    --calendario-estado-fondo: #d2afa6;
+    --calendario-estado-texto: #452421;
+    --calendario-estado-acento: #914e46;
+}
+html:not([data-haiku-tema="oscuro"]) :is(#seccion-calendario, .sites-calendario-popover, #hcl-ficha) {
+    --haiku-reserva-checkout-texto: var(--cereza-texto);
 }
 
 body:has(> .sites-shell-topbar):has(#seccion-calendario.activa) {
@@ -287,9 +315,9 @@ body:has(> .sites-shell-topbar):has(#seccion-calendario.activa) {
 }
 
 #seccion-calendario .calendario-reserva-barra {
-    --cal-sites-bar-bg: #e5eff3;
-    --cal-sites-bar-ink: #2c5969;
-    --cal-sites-bar-accent: #84b2be;
+    --cal-sites-bar-bg: var(--calendario-estado-fondo, #e5eff3);
+    --cal-sites-bar-ink: var(--calendario-estado-texto, #2c5969);
+    --cal-sites-bar-accent: var(--calendario-estado-acento, #84b2be);
     display: flex;
     align-items: center;
     gap: 4px;
@@ -340,30 +368,6 @@ body:has(> .sites-shell-topbar):has(#seccion-calendario.activa) {
     line-height: 1;
 }
 
-#seccion-calendario .calendario-reserva-barra:is(.cal-reserva-checkin, .cal-reserva-continua) {
-    --cal-sites-bar-bg: #dbece4;
-    --cal-sites-bar-ink: #1d5943;
-    --cal-sites-bar-accent: #387d5e;
-}
-
-#seccion-calendario .calendario-reserva-barra:is(.cal-reserva-fullday, .cal-reserva-ingresa, .cal-reserva-sale) {
-    --cal-sites-bar-bg: #f5ecd9;
-    --cal-sites-bar-ink: #78582a;
-    --cal-sites-bar-accent: #bb9452;
-}
-
-#seccion-calendario .calendario-reserva-barra.cal-reserva-confirmada {
-    --cal-sites-bar-bg: #e5eff3;
-    --cal-sites-bar-ink: #2c5969;
-    --cal-sites-bar-accent: #84b2be;
-}
-
-#seccion-calendario .calendario-reserva-barra.cal-reserva-confirmacion-pendiente {
-    --cal-sites-bar-bg: var(--calendario-estado-fondo);
-    --cal-sites-bar-ink: var(--calendario-estado-texto);
-    --cal-sites-bar-accent: var(--calendario-estado-acento);
-}
-
 #seccion-calendario .calendario-reserva-barra.cal-reserva-checkout {
     --cal-sites-bar-bg: var(--haiku-reserva-checkout-fondo);
     --cal-sites-bar-ink: var(--haiku-reserva-checkout-texto);
@@ -371,13 +375,10 @@ body:has(> .sites-shell-topbar):has(#seccion-calendario.activa) {
 }
 
 #seccion-calendario .calendario-reserva-barra.cal-reserva-bloqueada {
-    --cal-sites-bar-bg: #eee9e5;
-    --cal-sites-bar-ink: #705953;
-    --cal-sites-bar-accent: #a3877e;
     background: var(--cal-sites-bar-bg) !important;
     color: var(--cal-sites-bar-ink) !important;
     border: 0 !important;
-    background-image: repeating-linear-gradient(115deg, transparent 0 8px, #cdbfb728 8px 10px) !important;
+    background-image: repeating-linear-gradient(115deg, transparent 0 8px, #85453824 8px 10px) !important;
 }
 
 /* +N ocupa su propio carril después de las tres barras, sin tapar la tercera. */
@@ -423,16 +424,10 @@ body:has(> .sites-shell-topbar):has(#seccion-calendario.activa) {
 #seccion-calendario .sites-calendario-leyenda-marca {
     width: 17px;
     height: 8px;
-    border-left: 3px solid var(--marca-borde);
+    border-left: 3px solid var(--calendario-estado-acento);
     border-radius: 2px;
-    background: var(--marca-fondo);
+    background: var(--calendario-estado-fondo);
 }
-
-#seccion-calendario .sites-calendario-leyenda-marca--hospedado { --marca-fondo: #dbece4; --marca-borde: #387d5e; }
-#seccion-calendario .sites-calendario-leyenda-marca--confirmada { --marca-fondo: #e5eff3; --marca-borde: #84b2be; }
-#seccion-calendario .sites-calendario-leyenda-marca--pendiente { --marca-fondo: var(--calendario-estado-fondo); --marca-borde: var(--calendario-estado-acento); }
-#seccion-calendario .sites-calendario-leyenda-marca--fullday { --marca-fondo: #f5ecd9; --marca-borde: #bb9452; }
-#seccion-calendario .sites-calendario-leyenda-marca--bloqueo { --marca-fondo: #eee9e5; --marca-borde: #a3877e; }
 
 #seccion-calendario .sites-calendario-agenda-movil { display: none; }
 #seccion-calendario .sites-calendario-leyenda > span[hidden] { display: none; }
@@ -504,7 +499,7 @@ body:has(> .sites-shell-topbar):has(#seccion-calendario.activa) {
 }
 
 .calendario-panel-dia .calendario-panel-reserva {
-    --cal-sites-panel-accent: #84b2be;
+    --cal-sites-panel-accent: var(--calendario-estado-acento, #84b2be);
     display: block;
     min-height: 32px;
     padding: 7px 9px;
@@ -523,10 +518,6 @@ body:has(> .sites-shell-topbar):has(#seccion-calendario.activa) {
     background: var(--cereza-relieve);
 }
 
-.calendario-panel-dia .calendario-panel-reserva:is(.cal-reserva-checkin, .cal-reserva-continua) { --cal-sites-panel-accent: #387d5e; }
-.calendario-panel-dia .calendario-panel-reserva:is(.cal-reserva-fullday, .cal-reserva-ingresa, .cal-reserva-sale) { --cal-sites-panel-accent: #bb9452; }
-.calendario-panel-dia .calendario-panel-reserva.cal-reserva-bloqueada { --cal-sites-panel-accent: #a3877e; }
-.calendario-panel-dia .calendario-panel-reserva.cal-reserva-confirmacion-pendiente { --cal-sites-panel-accent: var(--calendario-estado-acento); }
 .calendario-panel-dia .calendario-panel-reserva.cal-reserva-checkout {
     --cal-sites-panel-accent: #727272;
     background: var(--haiku-reserva-checkout-fondo);
@@ -719,7 +710,7 @@ body:has(> .sites-shell-topbar):has(#seccion-calendario.activa) {
     }
 
     #seccion-calendario .sites-calendario-agenda-item {
-        --cal-agenda-accent: #849c8e;
+        --cal-agenda-accent: var(--calendario-estado-acento, #849c8e);
         display: flex;
         align-items: center;
         gap: 10px;
@@ -734,12 +725,7 @@ body:has(> .sites-shell-topbar):has(#seccion-calendario.activa) {
         text-align: left;
     }
 
-    #seccion-calendario .sites-calendario-agenda-item:is(.cal-reserva-checkin) { --cal-agenda-accent: #387d5e; }
-    #seccion-calendario .sites-calendario-agenda-item.cal-reserva-confirmada { --cal-agenda-accent: #84b2be; }
-    #seccion-calendario .sites-calendario-agenda-item.cal-reserva-confirmacion-pendiente { --cal-agenda-accent: var(--calendario-estado-acento); }
     #seccion-calendario .sites-calendario-agenda-item.cal-reserva-checkout { --cal-agenda-accent: var(--haiku-reserva-checkout-fondo); }
-    #seccion-calendario .sites-calendario-agenda-item.cal-reserva-fullday { --cal-agenda-accent: #bb9452; }
-    #seccion-calendario .sites-calendario-agenda-item.cal-reserva-bloqueada { --cal-agenda-accent: #a3877e; }
     #seccion-calendario .sites-calendario-agenda-item:hover { background: var(--cereza-relieve); }
     #seccion-calendario .sites-calendario-agenda-riel { flex: none; width: 3px; height: 32px; border-radius: 2px; background: var(--cal-agenda-accent); }
     #seccion-calendario .sites-calendario-agenda-texto { display: grid; gap: 3px; min-width: 0; }
