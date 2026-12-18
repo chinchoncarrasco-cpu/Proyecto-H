@@ -41,9 +41,10 @@
     font-weight: 650;
     text-align: center;
 }
-#hcl-ficha [data-estado="pendiente"] { color: var(--cereza-dorado); background: var(--cereza-dorado-fondo); }
+#hcl-ficha [data-estado="pendiente"] { color: var(--calendario-estado-texto); background: var(--calendario-estado-fondo); }
 #hcl-ficha [data-estado="hospedada"] { color: var(--cereza-verde); background: var(--cereza-verde-fondo); }
 #hcl-ficha [data-estado="confirmada"] { color: var(--cereza-azul); background: var(--cereza-azul-fondo); }
+html[data-haiku-tema="oscuro"] #hcl-ficha [data-estado="confirmada"] { color: var(--haiku-reserva-confirmada-texto); background: var(--haiku-reserva-confirmada-fondo); }
 #hcl-ficha .hcf-boton {
     min-height: 34px;
     width: auto;

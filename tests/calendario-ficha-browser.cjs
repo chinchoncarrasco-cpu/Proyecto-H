@@ -6,7 +6,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const leer = archivo => fs.readFileSync(path.resolve(__dirname, '..', archivo), 'utf8');
-const css = ['styles','sites-shell-v1','haiku-paleta-v1','sites-resumen-v1','haiku-calendario-ficha-v1',
+const css = ['styles','sites-shell-v1','haiku-paleta-v1','sites-resumen-v1','sites-calendario-v1','haiku-calendario-ficha-v1',
     'haiku-tema-oscuro-v1','haiku-tema-v1','haiku-tema-legibilidad-v1'].map(n => leer('css/' + n + '.css')).join('\n');
 const { auditarContraste } = require('./haiku-tema-browser-check.cjs');
 
@@ -59,6 +59,10 @@ async function comprobar(browser, width, tema) {
     const drawer = page.locator('#sites-resumen-reserva-drawer');
     await ver();
     await popup.locator('.hcf-resumen').waitFor();
+    const estado = popup.locator('.hcf-estado');
+    assert.equal(await estado.evaluate(el => getComputedStyle(el).backgroundColor), 'rgb(151, 214, 209)');
+    assert.notEqual(await popup.locator('.hcf-pendiente').evaluate(el => getComputedStyle(el).color),
+        await estado.evaluate(el => getComputedStyle(el).color), 'El saldo conserva su color propio');
     const texto = await popup.innerText();
     for (const dato of ['31/12/2026','02/01/2027','18:30','$150.000','$30.000','2 estadías']) assert.ok(texto.includes(dato),dato);
     assert.ok(await popup.evaluate(el => {
