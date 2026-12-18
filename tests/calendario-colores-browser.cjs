@@ -13,6 +13,16 @@ const estilos = ['styles', 'sites-shell-v1', 'haiku-paleta-v1', 'sites-calendari
     'haiku-calendario-ficha-v1', 'haiku-calendario-acciones-v1', 'haiku-tema-oscuro-v1', 'haiku-tema-v1',
     'haiku-tema-legibilidad-v1', 'haiku-cereza-v1', 'haiku-vista-dividida-v1'].map(s => leer('css/' + s + '.css')).join('\n');
 
+function luminancia(rgb) {
+    const [r, g, b] = rgb.match(/\d+/g).map(n => Number(n) / 255)
+        .map(v => v <= .04045 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4);
+    return r * .2126 + g * .7152 + b * .0722;
+}
+
+function contraste(a, b) {
+    return (Math.max(a, b) + .05) / (Math.min(a, b) + .05);
+}
+
 function preparar() {
     document.getElementById('seccion-calendario').classList.add('activa');
     const datos = {};
@@ -63,10 +73,17 @@ async function revisar(browser, tema) {
             }])));
         const inicial = await colores();
         assert.equal(inicial.R1?.estado, 'pendiente', vista);
-        assert.equal(inicial.R1.fondo, 'rgb(151, 214, 209)', vista + ' ' + tema);
-        assert.ok(inicial.R1.texto.match(/\d+/g).slice(0, 3).every(c => Number(c) < 130), 'Texto oscuro sobre celeste');
         assert.equal(inicial.R2.estado, 'confirmada');
-        if (tema === 'oscuro') assert.equal(inicial.R2.fondo, 'rgb(34, 53, 87)');
+        const oscuro = tema === 'oscuro';
+        assert.equal(inicial.R1.fondo, oscuro ? 'rgb(32, 79, 91)' : 'rgb(101, 170, 179)');
+        assert.equal(inicial.R2.fondo, oscuro ? 'rgb(34, 53, 87)' : 'rgb(55, 95, 155)');
+        for (const [id, { fondo, texto }] of Object.entries(inicial)) {
+            const luz = luminancia(fondo);
+            const caso = tema + ' ' + vista + ' ' + id;
+            assert.ok(contraste(luz, luminancia(texto)) >= 4.5, caso + ' nombre legible');
+            if (oscuro) assert.ok(luz < .10, caso + ' barra sin brillo excesivo');
+            else assert.ok(contraste(luz, 1) > 2, caso + ' barra distinguible sobre blanco');
+        }
         assert.equal(new Set(Object.values(inicial).map(v => v.fondo)).size, 5, 'Pendiente, confirmada, hospedada, salida y Full Day');
         await page.evaluate(() => window.cambiarEstado('confirmada'));
         assert.deepEqual(await colores(), { ...inicial, R1: inicial.R2 }, 'Solo la pendiente cambia de color al confirmar');
