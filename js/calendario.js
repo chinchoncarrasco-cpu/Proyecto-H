@@ -641,6 +641,9 @@ const reservasOrdenadas =
         });
 reservasCalendarioMes = reservasOrdenadas;
 
+// Ambas vistas comparten la misma lista de estadías y bloqueos.
+if (window.HAIKU_CALENDARIO_LINEA_V1?.pintar(reservasOrdenadas)) return;
+
 
 const filasReserva = new Map();
 
@@ -1464,8 +1467,11 @@ function cabanaDisponibleParaBloqueo(
                 return false;
             }
 
-            const noches =
-                Number(cabana.noches) || 0;
+            // El Full Day impide ocupar la misma fecha mientras siga activo.
+            // La estadía conserva cero noches en la ficha.
+            const esFullDay = cabana.tipoEstadia === "fullday" || estado === "fullday";
+            if (esFullDay && cabana.fulldayLiberadoEn) return false;
+            const noches = esFullDay ? 1 : Number(cabana.noches) || 0;
 
             if (noches < 1) return false;
 
@@ -1990,6 +1996,8 @@ function actualizarAyudaBloqueoCalendario() {
 
 
 function pintarRangoBloqueoCalendario() {
+
+    window.HAIKU_CALENDARIO_LINEA_V1?.pintarRango();
     document
         .querySelectorAll(
             "#calendario-grid .dia-calendario[data-fecha]"
