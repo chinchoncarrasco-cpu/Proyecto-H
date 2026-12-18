@@ -44,13 +44,23 @@ entrada.addEventListener('focus',()=>desplegar(true));
 entrada.addEventListener('click',()=>desplegar(true));
 entrada.addEventListener('input',()=>desplegar(true));
 resultados.addEventListener('keydown',e=>{
-    if(modo!=='respuestas')return;
+    if(modo!=='respuestas'||e.isComposing)return;
     if(e.key==='Escape'&&!lista.hidden){
         e.preventDefault();entrada.focus();desplegar(false);
-    }else if(e.key==='ArrowDown'&&e.target===entrada){
-        e.preventDefault();desplegar(true);lista.querySelector('button')?.focus();
+    }else if((e.key==='ArrowDown'||e.key==='ArrowUp')&&e.target===entrada){
+        e.preventDefault();
+        if(lista.hidden){desplegar(true);return;}
+        const items=coincidencias();
+        const actual=items.findIndex(item=>item.id===seleccionado);
+        const siguiente=actual<0?0:Math.max(0,Math.min(items.length-1,actual+(e.key==='ArrowDown'?1:-1)));
+        if(items[siguiente]&&siguiente!==actual){
+            seleccionado=items[siguiente].id;
+            render(items);
+            lista.querySelector('button[aria-current="true"]')?.scrollIntoView({block:'nearest'});
+        }
     }else if(e.key==='Enter'&&e.target===entrada&&!lista.hidden){
-        e.preventDefault();lista.querySelector('button')?.click();
+        e.preventDefault();
+        if(!e.repeat)lista.querySelector('button[aria-current="true"]')?.click();
     }
 });
 function cerrarResultados(e){
@@ -146,6 +156,11 @@ function elementos() {
 
 function coincidencias() {
     const consulta = buscarTexto(entrada.value.trim());
+    if (modo === "respuestas") {
+        // Los atajos pueden escribirse con o sin la barra inicial.
+        const prefijo = consulta.replace(/^\//, "");
+        return elementos().filter(item => buscarTexto(String(item.titulo ?? "").trim()).replace(/^\//, "").startsWith(prefijo));
+    }
     return elementos().filter(item => buscarTexto([item.titulo,item.texto,item.formato].join(" ")).includes(consulta));
 }
 
@@ -190,9 +205,17 @@ function mostrarLista(items) {
             desplegar(false);
             if (item.archivo && matchMedia("(max-width: 700px)").matches) visor.scrollIntoView({block:"nearest"});
         });
-        if (item.id === seleccionado) abrir.setAttribute("aria-current", "true");
         fila.append(abrir);
-        if (item.texto) fila.append(botonCopiar(item));
+        const copia = item.texto ? botonCopiar(item) : null;
+        if (copia) fila.append(copia);
+        if (item.id === seleccionado) {
+            if (modo === "respuestas" && copia) {
+                copia.setAttribute("aria-current", "true");
+                copia.setAttribute("aria-keyshortcuts", "Enter");
+                copia.title = "Copiar texto (Enter)";
+                copia.classList.add("fuente-primario");
+            } else abrir.setAttribute("aria-current", "true");
+        }
         lista.append(fila);
     }
     if (!items.length) {
@@ -338,9 +361,9 @@ function mostrarVisor(item) {
     acciones.append(boton("Editar", () => editar(item)), boton("Quitar", () => borrar(item)));
 }
 
-function render(items = coincidencias(), forzar = true) {
+function render(items = coincidencias(), forzar = true, primero = false) {
     const previo = seleccionado;
-    if (!items.some(item => item.id === seleccionado)) seleccionado = items[0]?.id;
+    if (primero || !items.some(item => item.id === seleccionado)) seleccionado = items[0]?.id;
     mostrarLista(items);
     if (forzar || previo !== seleccionado) mostrarVisor(items.find(item => item.id === seleccionado));
 }
@@ -471,7 +494,7 @@ buscar("[data-fuente-cancelar]").addEventListener("click", () => dialogo.close()
 entrada.addEventListener("input", () => {
     const items = coincidencias();
     if (modo === "documentos") mostrarLista(items);
-    else render(items, false);
+    else render(items, false, true);
 });
 modos.forEach(btn => btn.addEventListener("click", () => seleccionar(btn.dataset.fuenteModo)));
 canales.forEach(btn => btn.addEventListener("click", () => seleccionar("respuestas", btn.dataset.fuenteCanal)));
