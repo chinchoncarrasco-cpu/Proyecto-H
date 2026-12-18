@@ -535,6 +535,7 @@ if (capaReservas) {
                                     esBloqueo: true,
                                     bloqueoId:
                                         cabana.bloqueoId || "",
+                                    tipoBloqueo: cabana.bloqueoTipo || "manual",
                                     motivoBloqueo:
                                         cabana.bloqueoMotivo || ""
                                 }

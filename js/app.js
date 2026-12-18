@@ -2865,67 +2865,67 @@ const catalogoCabanasReserva = {
     "1": {
         nombre: "Loft Clásico 1",
         capacidad: 3,
-        precio: 160000
+        precio: 165000
     },
 
     "2": {
         nombre: "Loft Clásico 2",
         capacidad: 3,
-        precio: 160000
+        precio: 165000
     },
 
     "3": {
         nombre: "Loft Clásico 3",
         capacidad: 3,
-        precio: 160000
+        precio: 165000
     },
 
     "4": {
         nombre: "Loft Clásico 4",
         capacidad: 3,
-        precio: 160000
+        precio: 165000
     },
 
     "5": {
         nombre: "Deluxe",
         capacidad: 3,
-        precio: 170000
+        precio: 175000
     },
 
     "6": {
         nombre: "Loft Clásico 6",
         capacidad: 3,
-        precio: 160000
+        precio: 165000
     },
 
     "7": {
         nombre: "Dos Ambientes 7",
         capacidad: 5,
-        precio: 180000
+        precio: 185000
     },
 
     "8": {
         nombre: "Dos Ambientes 8",
         capacidad: 5,
-        precio: 180000
+        precio: 185000
     },
 
     "9": {
         nombre: "Dos Ambientes 9",
         capacidad: 5,
-        precio: 180000
+        precio: 185000
     },
 
     "10": {
         nombre: "Mini Loft",
         capacidad: 2,
-        precio: 150000
+        precio: 155000
     },
 
     "11": {
         nombre: "Maxi Loft",
         capacidad: 4,
-        precio: 180000
+        precio: 185000
     }
 
 };

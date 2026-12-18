@@ -17,7 +17,7 @@ export const respuestasIniciales = [
         id: "rango-precio", titulo: "/RangoPrecio",
         texto: `Le comento,
 
-Nuestros valores van desde los CLP$150.000 a los CLP$180.000 la noche, según tipo de alojamiento. Todos nuestros alojamientos se encuentran full equipados, terraza privada con fogón parrillero, y hermosa vista Panorámica al Río Maipo 🏔️
+Nuestros valores van desde los CLP$155.000 a los CLP$185.000 la noche, según tipo de alojamiento. Todos nuestros alojamientos se encuentran full equipados, terraza privada con fogón parrillero, y hermosa vista Panorámica al Río Maipo 🏔️
 
 📋*La Tarifa Incluye Por Cabaña:*
 
@@ -36,7 +36,7 @@ Gracias por escribirnos!
 
 Contamos con alojamientos Full Equipados, con terraza privada con vistas al rio y fogón parrillero. El recinto cuenta con áreas verdes, 200 metros de orilla de rio, y servicios adicionales de Tinaja caliente y Masajes!
 
-El rango de precio va desde los CLP$150.000 a los CLP$180.000 la noche, según el tipo de alojamiento. Si usted me indica fecha y cantidad de personas, con gusto le indico disponibilidad 😌
+El rango de precio va desde los CLP$155.000 a los CLP$185.000 la noche, según el tipo de alojamiento. Si usted me indica fecha y cantidad de personas, con gusto le indico disponibilidad 😌
 
 📋La Tarifa Incluye Por Cabaña:
 

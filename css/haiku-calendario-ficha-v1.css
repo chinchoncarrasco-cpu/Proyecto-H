@@ -1,0 +1,106 @@
+/* Superficie fuera de la cuadrícula, para no quedar bajo sus columnas fijas. */
+#hcl-ficha {
+    position: fixed;
+    z-index: 1020;
+    width: min(490px, 100vw - 16px);
+    max-height: calc(100dvh - 16px);
+    overflow: auto;
+    overscroll-behavior: contain;
+    border: 1px solid var(--cereza-linea-fuerte);
+    border-radius: 12px;
+    background: var(--cereza-superficie);
+    box-shadow: 0 10px 32px #12081530, 0 2px 8px #12081518;
+    color: var(--cereza-texto);
+    font: 500 13px/1.4 var(--sites-shell-font, system-ui);
+    overflow-wrap: anywhere;
+    box-sizing: border-box;
+    font-variant-numeric: tabular-nums;
+}
+#hcl-ficha *, #hcl-ficha *::before { box-sizing: border-box; }
+#hcl-ficha [hidden] { display: none !important; }
+#hcl-ficha :is(h3, p, dd, dl, dt) { margin: 0; padding: 0; }
+#hcl-ficha .hcf-cabecera {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 10px 10px 10px 15px;
+    background: var(--cereza-relieve);
+    border-bottom: 1px solid var(--cereza-linea);
+}
+#hcl-ficha .hcf-identidad { flex: 1; min-width: 0; }
+#hcl-ficha h3 { font: 700 17px/1.35 var(--sites-shell-font, system-ui); color: var(--cereza-texto); }
+#hcl-ficha :is(small, dt) { font: 500 12px/1.35 var(--sites-shell-font, system-ui); color: var(--cereza-secundario); }
+#hcl-ficha .hcf-identidad small:first-child { color: var(--cereza-acento); font-weight: 700; }
+#hcl-ficha .hcf-estado {
+    padding: 4px 9px;
+    max-width: 130px;
+    border-radius: 6px;
+    background: var(--cereza-neutro-fondo);
+    color: var(--cereza-neutro);
+    font-size: 12px;
+    font-weight: 650;
+    text-align: center;
+}
+#hcl-ficha [data-estado="pendiente"] { color: var(--cereza-dorado); background: var(--cereza-dorado-fondo); }
+#hcl-ficha [data-estado="hospedada"] { color: var(--cereza-verde); background: var(--cereza-verde-fondo); }
+#hcl-ficha [data-estado="confirmada"] { color: var(--cereza-azul); background: var(--cereza-azul-fondo); }
+#hcl-ficha .hcf-boton {
+    min-height: 34px;
+    width: auto;
+    margin: 0;
+    padding: 5px 10px;
+    border: 0;
+    border-radius: 6px;
+    cursor: pointer;
+    font: inherit;
+    font-weight: 600;
+    text-align: left;
+    background: transparent;
+    color: var(--cereza-texto);
+}
+#hcl-ficha .hcf-boton:hover { background: var(--cereza-seleccion); color: var(--cereza-acento); }
+#hcl-ficha .hcf-boton:focus-visible { outline: 2px solid var(--cereza-acento); outline-offset: -2px; }
+#hcl-ficha [data-hcf="cerrar"] { width: 34px; font: 400 21px/1 system-ui; padding: 0; text-align: center; }
+#hcl-ficha .hcf-cuerpo { display: flex; align-items: stretch; }
+#hcl-ficha .hcf-aviso { flex: 1; padding: 18px 15px; color: var(--cereza-secundario); }
+#hcl-ficha .hcf-resumen {
+    flex: 0 0 49%;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-content: start;
+    gap: 15px 7px;
+    padding: 16px 10px 16px 15px;
+    border-right: 1px solid var(--cereza-linea);
+}
+#hcl-ficha dd { font-size: 13px; font-weight: 650; margin-top: 2px; }
+#hcl-ficha .hcf-pendiente dd { color: var(--cereza-dorado); }
+#hcl-ficha .hcf-opciones { flex: 1; min-width: 0; padding: 6px 9px 10px; }
+#hcl-ficha .hcf-tabs { display: flex; margin-bottom: 5px; border-bottom: 1px solid var(--cereza-linea); }
+#hcl-ficha .hcf-tabs button { padding: 6px 10px; border-radius: 5px 5px 0 0; color: var(--cereza-secundario); }
+#hcl-ficha .hcf-tabs button[aria-pressed="true"] { color: var(--cereza-acento); box-shadow: inset 0 -2px var(--cereza-acento); }
+#hcl-ficha .hcf-acciones button { display: flex; align-items: center; width: 100%; gap: 9px; }
+#hcl-ficha .hcf-acciones button::before {
+    content: "";
+    width: 6px;
+    height: 6px;
+    border: solid var(--cereza-acento);
+    border-width: 1.5px 1.5px 0 0;
+    transform: rotate(45deg);
+    flex: none;
+}
+#hcl-ficha .hcf-notas { padding: 7px; max-height: 210px; overflow-y: auto; overscroll-behavior: contain; }
+#hcl-ficha .hcf-notas p { white-space: pre-wrap; }
+#hcl-ficha .hcf-notas p:not(:last-child) { padding-bottom: 8px; margin-bottom: 8px; border-bottom: 1px solid var(--cereza-linea); }
+@media (max-width: 500px) {
+    #hcl-ficha .hcf-cabecera { padding: 9px; gap: 6px; }
+    #hcl-ficha .hcf-estado { max-width: 105px; }
+    #hcl-ficha .hcf-cuerpo { display: block; }
+    #hcl-ficha .hcf-resumen {
+        border-right: 0;
+        border-bottom: 1px solid var(--cereza-linea);
+        padding: 10px;
+        gap: 10px 6px;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
+    #hcl-ficha .hcf-boton { min-height: 39px; }
+}

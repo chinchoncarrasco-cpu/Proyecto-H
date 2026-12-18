@@ -1,0 +1,163 @@
+@media (pointer:fine) {
+    #seccion-calendario #calendario-linea :is(.hcl-scroll,.hcl-celda) { user-select:none; cursor:grab; }
+}
+#seccion-calendario #calendario-linea .hcl-scroll.hcl-arrastrando,
+#seccion-calendario #calendario-linea .hcl-scroll.hcl-arrastrando * {
+    cursor:grabbing !important; user-select:none;
+}
+#calendario-linea .hcl-scroll.hcl-arrastrando ~ .hcl-detalle { display:none; }
+#seccion-calendario.modo-bloqueo #calendario-linea .hcl-celda { cursor:crosshair; }
+#seccion-calendario #calendario-linea .calendario-reserva-barra[data-tipo-bloqueo="tentativa"] {
+    background:var(--cereza-dorado-fondo) !important; color:var(--cereza-dorado) !important;
+    border-block:1px dashed currentColor !important;
+}
+#seccion-calendario #calendario-linea .calendario-reserva-barra[data-tipo-bloqueo="fuera_servicio"] {
+    color:var(--cereza-rojo) !important;
+    background:repeating-linear-gradient(115deg,transparent 0 6px,#b65f621c 6px 9px),var(--cereza-rojo-fondo) !important;
+}
+#hca-marca {
+    position:absolute;
+    top:calc(50% + var(--franja)/2);
+    transform:translateY(-50%);
+    height:var(--alto-barra);
+    line-height:var(--alto-barra);
+    background:var(--cereza-seleccion);
+    box-shadow:inset 0 0 0 1px var(--cereza-acento);
+    border-radius:4px;
+    text-align:center;
+    white-space:nowrap;
+    overflow:hidden;
+    color:var(--cereza-acento);
+    font-size:12px;
+    font-weight:700;
+    pointer-events:none;
+    z-index:4;
+}
+#hca-marca.hca-invalido { background:var(--cereza-rojo-fondo); color:var(--cereza-rojo); }
+.hca[hidden],dialog.hca:not([open]),.hca p:empty {display:none !important;}
+body .hca,body .hca * {box-sizing:border-box;}
+body .hca {
+    position:fixed;
+    z-index:1050;
+    max-height:calc(100dvh - 16px);
+    max-width:calc(100vw - 14px);
+    margin:0;
+    padding:0;
+    border:1px solid var(--cereza-linea-fuerte);
+    border-radius:12px;
+    background:var(--cereza-superficie);
+    color:var(--cereza-texto);
+    box-shadow:0 9px 30px #15081738,0 2px 8px #15081720;
+    font:500 14px/1.4 var(--sites-shell-font, sans-serif);
+    overflow:auto;
+    overscroll-behavior:contain;
+}
+html[data-haiku-tema="oscuro"] .hca {color-scheme:dark;}
+body .hca :is(button,input,select,textarea) {
+    font:inherit;
+    color:inherit;
+    background:var(--cereza-relieve);
+    margin:0;
+    outline-offset:1px;
+    min-height:37px;
+    padding:7px 11px;
+    min-width:0;
+    width:auto;
+    border:1px solid var(--cereza-linea-fuerte);
+    border-radius:7px;
+}
+body .hca :focus-visible {outline:2px solid var(--cereza-acento);}
+body .hca button {font-weight:650; cursor:pointer;}
+body .hca button:disabled {opacity:.55;cursor:default;}
+body .hca button:enabled:hover {background:var(--cereza-seleccion);color:var(--cereza-acento);}
+body .hca header,body .hca footer,body .hca .hca-total {
+    display:flex;
+    align-items:center;
+    justify-content:space-between;
+    gap:8px;
+    padding:12px 16px;
+    color:var(--cereza-texto);
+    background:var(--cereza-relieve);
+    border-bottom:1px solid var(--cereza-linea);
+}
+body .hca header strong {display:block;font-size:16px;}
+body .hca header small {display:block;margin-top:2px;font-size:13px;color:var(--cereza-secundario);}
+body .hca header button,body #hca-aviso button {
+    min-height:30px;
+    flex:none;
+    width:30px;
+    padding:0;
+    font-size:20px;
+    background:transparent;
+    border:0;
+}
+#hca-menu {width:310px;}
+#hca-menu .hca-total {background:transparent;font-size:13px;padding-block:9px;}
+#hca-menu .hca-total b {font-size:16px;color:var(--cereza-acento);}
+#hca-menu .hca-opciones {display:grid;padding:6px;gap:3px;}
+#hca-menu .hca-opciones button {
+    display:flex;
+    align-items:center;
+    justify-content:space-between;
+    border:0;
+    background:transparent;
+    text-align:left;
+}
+#hca-menu .hca-opciones button::after {content:'›';font-size:19px;line-height:1;}
+#hca-menu .hca-opciones button:enabled:hover {background:var(--cereza-seleccion);}
+#hca-menu .hca-opciones [data-hca="nueva"],#hca-dialogo :is([type="submit"],.hca-principal) {
+    color:var(--cereza-sobre-primario);
+    background:var(--cereza-primario);
+}
+#hca-menu .hca-opciones [data-hca="nueva"]:hover,#hca-dialogo :is([type="submit"],.hca-principal):hover {
+    color:var(--cereza-sobre-primario);background:var(--cereza-primario);filter:brightness(1.1);
+}
+#hca-aviso {
+    display:flex;
+    gap:8px;
+    align-items:center;
+    bottom:calc(8px + env(safe-area-inset-bottom));
+    left:50%;
+    transform:translateX(-50%);
+    width:max-content;
+    padding:6px 7px 6px 14px;
+    border-color:var(--cereza-acento);
+    font-size:13px;
+}
+#hca-dialogo {inset:0; margin:auto; width:540px;}
+#hca-dialogo::backdrop {background:#130e14a6;}
+#hca-dialogo .hca-grid {
+    display:grid;
+    grid-template-columns:repeat(2,minmax(0,1fr));
+    gap:13px;
+    padding:17px;
+}
+#hca-dialogo .hca-doble {grid-column:1/-1;}
+#hca-dialogo label {
+    display:grid;
+    gap:5px;
+    margin:0;
+    grid-template-columns:minmax(0,1fr);
+    color:var(--cereza-texto);
+    font-size:13px;
+    font-weight:650;
+}
+#hca-dialogo label :is(input,select,textarea) {
+    font-size:14px;
+    font-weight:500;
+    width:100%;
+    max-width:100%;
+}
+#hca-dialogo small {font-size:12px;color:var(--cereza-secundario);}
+#hca-dialogo footer {flex-wrap:wrap;justify-content:flex-end;border:0;border-top:1px solid var(--cereza-linea);}
+body .hca p[role="alert"] {font-size:13px;color:var(--cereza-rojo);padding:0 15px 12px;margin:0;overflow-wrap:anywhere;}
+#hca-dialogo .hca-datos {padding:16px;display:grid;gap:7px;overflow-wrap:anywhere;}
+#hca-dialogo .hca-datos p {padding:0;}
+@media(max-width:520px){
+    #hca-dialogo .hca-grid {gap:9px;padding:12px;}
+    #hca-dialogo label :is(input,select,textarea) {padding:6px;font-size:16px;}
+    #hca-dialogo label input[type="date"] {font-size:13px;min-width:0;}
+    #hca-dialogo label:has([name="correo"],[name="telefono"]) {grid-column:1/-1;}
+    #hca-dialogo :is(header,footer) {padding:8px 12px;}
+    #hca-menu .hca-opciones button {min-height:41px;}
+}

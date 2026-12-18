@@ -37,6 +37,7 @@
         "bloqueoFechaInicio",
         "bloqueoFechaFin",
         "bloqueoMotivo",
+        "bloqueoTipo",
         "bloqueoCreadoEn",
         "bloqueoEstadoAnterior",
         "bloqueoSincronizadoSupabase",
