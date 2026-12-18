@@ -20,7 +20,7 @@ function cargarZip() {
     if (window.JSZip) return Promise.resolve(window.JSZip);
     if (!zipListo) zipListo = new Promise((resolve, reject) => {
         const script = document.createElement("script");
-        script.src = "https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js";
+        script.src = new URL("./turnos-jszip.min.js",import.meta.url);
         script.onload = () => window.JSZip ? resolve(window.JSZip) : reject(new Error("Lector Word no disponible."));
         script.onerror = () => reject(new Error("No se pudo cargar el lector Word."));
         document.head.append(script);
@@ -73,6 +73,7 @@ function esquemaWord(estilosXml) {
                 const encabezado = clave.match(/^(?:heading|titulo|encabezado)\s*([1-9])$/);
                 if (encabezado) return Number(encabezado[1]);
                 if (clave === "title" || clave === "titulo") return 1;
+                if (clave === "subtitle" || clave === "subtitulo") return 2;
             }
             id = atributoWord(hijoWord(estilo, "basedOn"));
         }
@@ -113,8 +114,34 @@ export function desplegableLector(etiqueta) {
 }
 
 function agregarIndiceWord(host, titulos, acciones) {
-    const {menu:indice, panel} = desplegableLector("Índice de títulos");
-    indice.classList.add("fuente-indice-word");
+    const lector=host.parentElement;
+    const panel=nodo("aside",null,"fuente-indice-word");
+    panel.id="fuente-esquema-docx";
+    panel.setAttribute("aria-label","Índice del documento");
+    const toggle=boton("Índice",()=>mostrar(panel.hidden));
+    toggle.setAttribute("aria-controls",panel.id);
+    const cerrar=boton("×",()=>{mostrar(false);toggle.focus({preventScroll:true});});
+    cerrar.setAttribute("aria-label","Cerrar índice");
+    const cabecera=nodo("div",null,"fuente-indice-cabecera");
+    cabecera.append(nodo("strong","Índice"),cerrar);
+    const nombre=nodo("strong",lector.closest(".fuente-visor").querySelector("h3")?.textContent||"Documento","fuente-nombre-word");
+    nombre.title=nombre.textContent;
+    panel.append(cabecera,nombre);
+    lector.prepend(panel);
+    acciones.insertBefore(toggle,acciones.children[1]);
+    const flotante=()=>getComputedStyle(panel).position==="absolute";
+    function mostrar(on){
+        const borde=host.getBoundingClientRect().top;
+        const visible=host.scrollTop>0 && [...host.querySelectorAll("p")].find(p=>p.getBoundingClientRect().bottom>borde);
+        const y=visible && visible.getBoundingClientRect().top;
+        panel.hidden=!on;
+        toggle.setAttribute("aria-expanded",String(on));
+        if(visible)host.scrollTop+=visible.getBoundingClientRect().top-y;
+        if(on)seguir();
+    }
+    panel.onkeydown=e=>{
+        if(e.key==="Escape"){e.preventDefault();e.stopPropagation();cerrar.click();}
+    };
     const buscar = nodo("input", null, "fuente-buscar");
     buscar.type = "search";
     buscar.placeholder = "Buscar título…";
@@ -123,20 +150,43 @@ function agregarIndiceWord(host, titulos, acciones) {
     lista.setAttribute("aria-label", "Títulos del documento");
     panel.append(buscar, lista);
     const repeticiones = new Map();
-    let actual;
+    let actual, destino;
+    function marcar(control){
+        if(actual===control)return;
+        actual?.removeAttribute("aria-current");
+        actual=control;
+        actual.setAttribute("aria-current","location");
+        if(panel.hidden||!lista.contains(actual))return;
+        const r=actual.getBoundingClientRect(),zona=lista.getBoundingClientRect();
+        if(r.top<zona.top)lista.scrollTop+=r.top-zona.top;
+        else if(r.bottom>zona.bottom)lista.scrollTop+=r.bottom-zona.bottom;
+    }
+    function seguir(){
+        if(panel.hidden||!filas.length)return;
+        if(destino!=null && Math.abs(host.scrollTop-destino)<2)return;
+        destino=null;
+        const borde=host.getBoundingClientRect().top+36;
+        let i=0,j=titulos.length;
+        while(i<j){
+            const m=(i+j)>>1;
+            if(titulos[m].elemento.getBoundingClientRect().top<=borde)i=m+1;
+            else j=m;
+        }
+        marcar(filas[Math.max(0,i-1)].control);
+    }
 
     const filas = titulos.map(({elemento, texto, nivel}) => {
         const clave = normalizarTitulo(texto);
         const n = (repeticiones.get(clave) ?? 0) + 1;
         repeticiones.set(clave, n);
         const control = boton(n > 1 ? `${texto} (${n})` : texto, () => {
-            actual?.removeAttribute("aria-current");
-            actual = control;
-            actual.setAttribute("aria-current", "location");
-            indice.open = false;
-            host.scrollTop += elemento.getBoundingClientRect().top - host.getBoundingClientRect().top - 8;
+            marcar(control);
+            if(flotante())mostrar(false);
+            host.scrollTop+=elemento.getBoundingClientRect().top-host.getBoundingClientRect().top-14;
+            destino=host.scrollTop;
             elemento.focus({preventScroll:true});
         });
+        control.title=control.textContent;
         control.style.setProperty("--fuente-nivel", Math.min(nivel - 1, 3));
         return {clave, control};
     });
@@ -152,7 +202,8 @@ function agregarIndiceWord(host, titulos, acciones) {
         if (evento.key === "Enter") lista.querySelector("button")?.click();
     });
     filtrar();
-    acciones.insertBefore(indice, acciones.children[1]);
+    host.addEventListener("scroll",seguir,{passive:true});
+    mostrar(!flotante());
 }
 
 async function verWord(archivo, host, recursos, acciones) {
@@ -233,9 +284,10 @@ async function verWord(archivo, host, recursos, acciones) {
     for (const {elemento, nivel} of titulos) {
         elemento.classList.add("fuente-titulo-word");
         elemento.setAttribute("role", "heading");
-        elemento.setAttribute("aria-level", String(nivel + 3));
+        elemento.setAttribute("aria-level", String(nivel));
         elemento.tabIndex = -1;
     }
+    host.parentElement.classList.add("fuente-lector-word");
     host.append(hoja);
     if (titulos.length) agregarIndiceWord(host, titulos, acciones);
 }
