@@ -45,7 +45,7 @@ html[data-haiku-tema="oscuro"] #haiku-area-trabajo[data-haiku-vista] {
 }
 
 body > #haiku-area-trabajo[data-haiku-vista="doble"] {
-    grid-template-columns: minmax(0, var(--haiku-vista-izquierda, 1fr)) 12px minmax(0, var(--haiku-vista-derecha, 1fr));
+    grid-template-columns: minmax(0, 1fr) 12px minmax(0, 1fr);
 }
 
 #haiku-area-trabajo[data-haiku-vista] > .seccion-app[data-haiku-vista-lado] {
@@ -99,7 +99,7 @@ body > #haiku-area-trabajo[data-haiku-vista="doble"] {
     display: grid;
     grid-column: 1 / -1;
     grid-row: 1;
-    grid-template-columns: minmax(0, var(--haiku-vista-izquierda, 1fr)) 32px minmax(0, var(--haiku-vista-derecha, 1fr));
+    grid-template-columns: minmax(0, 1fr) 32px minmax(0, 1fr);
     align-items: center;
     gap: 6px;
     padding: 5px 10px;
@@ -141,6 +141,23 @@ body > #haiku-area-trabajo[data-haiku-vista="doble"] {
     padding: 0;
 }
 
+/* El centro del botón coincide con la barra incluso en repartos asimétricos. */
+@supports (grid-template-columns: subgrid) {
+    [data-haiku-vista="doble"] .haiku-vista-controles {
+        grid-template-columns: subgrid;
+        column-gap: 0;
+    }
+
+    [data-haiku-vista="doble"] #haiku-vista-intercambiar {
+        width: 32px;
+        justify-self: center;
+    }
+
+    [data-haiku-vista="doble"] #haiku-vista-derecha {
+        margin-inline-start: 16px;
+    }
+}
+
 #haiku-vista-separador {
     display: grid;
     grid-column: 2;
@@ -150,6 +167,7 @@ body > #haiku-area-trabajo[data-haiku-vista="doble"] {
     background: var(--cereza-relieve);
     cursor: col-resize;
     touch-action: none;
+    user-select: none;
 }
 
 #haiku-vista-separador::after {
@@ -165,14 +183,16 @@ body > #haiku-area-trabajo[data-haiku-vista="doble"] {
     background: var(--cereza-acento);
 }
 
-[data-haiku-vista-arrastre] {
-    cursor: col-resize;
-    user-select: none;
-}
-
 [data-haiku-vista-arrastre] #haiku-vista-separador {
     z-index: 7;
-    will-change: transform;
+}
+
+/* Mantener el cursor del divisor al cruzar los paneles sin cambiar toda la hoja. */
+[data-haiku-vista-arrastre] #haiku-vista-separador::before {
+    content: "";
+    position: fixed;
+    inset: 0;
+    cursor: col-resize;
 }
 
 [data-haiku-vista="alternada"] .haiku-vista-controles {
@@ -228,6 +248,15 @@ body > #haiku-area-trabajo[data-haiku-vista="doble"] {
 
 [data-haiku-vista="doble"] #seccion-libro-reserva .libro-reserva-control-hoja {
     flex-wrap: wrap;
+}
+
+/* El visor tiene alto propio. Limitar el repintado de la planilla al redimensionar. */
+[data-haiku-vista="doble"] #libro-reserva-visor {
+    contain: strict;
+}
+
+[data-haiku-vista="doble"] #libro-reserva-visor .libro-reserva-tabla--fiel td:not(.libro-reserva-primaria-fija) {
+    contain: paint;
 }
 
 [data-haiku-vista="doble"] #seccion-libro-reserva .sites-libro-hoja-info {

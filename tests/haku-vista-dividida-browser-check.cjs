@@ -95,6 +95,54 @@ async function recargar(page, sinCache = false) {
 
 const seccion = (page, id) => page.locator("#seccion-" + id);
 
+async function esperarDivisor(page, x) {
+    await page.waitForFunction(objetivo => {
+        const barra = document.getElementById("haiku-vista-separador").getBoundingClientRect();
+        return Math.abs(barra.x + barra.width / 2 - objetivo) <= 1;
+    }, x, { timeout: 3000 });
+}
+
+async function comprobarInterrupciones(page, separador) {
+    const area = page.locator("#haiku-area-trabajo");
+    for (const motivo of ["blur", "lostpointercapture", "sin-boton", "pointercancel"]) {
+        const caja = await separador.boundingBox();
+        const x = caja.x + caja.width / 2;
+        const y = caja.y + caja.height / 2;
+        await separador.evaluate(el => {
+            el.addEventListener("pointerdown", e => { window.__puntero = e.pointerId; }, { once: true });
+        });
+        await page.mouse.move(x, y);
+        await page.mouse.down();
+        await page.mouse.move(x - 60, y);
+        await esperarDivisor(page, x - 60);
+        await separador.evaluate((el, tipo) => {
+            if (tipo === "blur") return window.dispatchEvent(new Event("blur"));
+            if (tipo === "lostpointercapture") return el.releasePointerCapture(window.__puntero);
+            el.dispatchEvent(new PointerEvent(tipo === "sin-boton" ? "pointermove" : tipo, {
+                bubbles: true, pointerId: window.__puntero, buttons: 0, clientX: 123
+            }));
+        }, motivo);
+        await page.mouse.move(950, y);
+        await page.mouse.up();
+        await page.mouse.move(630, y);
+        assert.equal(await area.getAttribute("data-haiku-vista-arrastre"), null, motivo);
+        await esperarDivisor(page, motivo === "pointercancel" ? x : x - 60);
+    }
+    // Una suelta antes del siguiente cuadro debe usar la posición final.
+    await separador.evaluate(el => {
+        const { x, width } = el.getBoundingClientRect();
+        const datos = { pointerId: 801, isPrimary: true, bubbles: true };
+        el.dispatchEvent(new PointerEvent("pointerdown", { ...datos, buttons: 1, clientX: x + width / 2 }));
+        document.body.dispatchEvent(new PointerEvent("pointermove", { ...datos, buttons: 1, clientX: 560 }));
+        document.body.dispatchEvent(new PointerEvent("pointerup", { ...datos, clientX: 830 }));
+        el.dispatchEvent(new MouseEvent("dblclick", { bubbles: true }));
+    });
+    await page.mouse.move(1010, 445);
+    await esperarDivisor(page, 830);
+    assert.equal(await area.getAttribute("data-haiku-vista-arrastre"), null);
+    console.log("OK divisor · interrupciones, liberación rápida y reanudación");
+}
+
 async function comprobarRueda(page, resumen, libro, visor) {
     const encabezadoResumen = resumen.locator(".resumen-estado-cabecera h2");
     const encabezadoLibro = libro.locator(".libro-reserva-cabecera h2");
@@ -177,11 +225,13 @@ async function escritorio(browser) {
     await libro.evaluate(el => {
         const visor = el.querySelector("#libro-reserva-visor");
         const tabla = document.createElement("table");
+        tabla.className = "libro-reserva-tabla libro-reserva-tabla--fiel";
+        tabla.style.zoom = "0.8";
         const fila = tabla.insertRow();
         const celda = fila.insertCell();
         celda.textContent = "Ejemplo sintético";
-        tabla.style.minWidth = "1600px";
-        tabla.style.height = "900px";
+        tabla.style.minWidth = "2000px";
+        tabla.style.height = "1125px";
         visor.replaceChildren(tabla);
         visor.scrollLeft = 220;
         visor.scrollTop = 130;
@@ -192,11 +242,15 @@ async function escritorio(browser) {
     await page.mouse.move(divisor.x + divisor.width / 2, divisor.y + divisor.height / 2);
     await page.mouse.down();
     await page.mouse.move(930, divisor.y + divisor.height / 2, { steps: 8 });
-    await page.waitForFunction(() => document.getElementById("haiku-vista-separador").style.transform !== "");
+    await esperarDivisor(page, 930);
     const guia = await separador.boundingBox();
-    assert.ok(Math.abs(guia.x + guia.width / 2 - 930) <= 1, "la guía sigue al puntero");
-    assert.equal((await resumen.boundingBox()).width, ri.width, "no se recalcula Resumen durante el arrastre");
-    assert.equal((await libro.boundingBox()).width, ld.width, "no se recalcula el Libro durante el arrastre");
+    const antesDeSoltar = await resumen.boundingBox();
+    const derechaEnVivo = await libro.boundingBox();
+    const botonEnVivo = await intercambio.boundingBox();
+    assert.ok(Math.abs(botonEnVivo.x + botonEnVivo.width / 2 - 930) <= 1);
+    assert.ok(antesDeSoltar.width > ri.width && derechaEnVivo.width < ld.width);
+    assert.ok(Math.abs(antesDeSoltar.x + antesDeSoltar.width - guia.x) < 1);
+    assert.ok(Math.abs(derechaEnVivo.x - guia.x - guia.width) < 1);
     await page.mouse.up();
     assert.ok(Math.abs((await separador.boundingBox()).x - guia.x) <= 1, "los paneles conservan el ancho elegido");
     assert.ok(Number(await separador.getAttribute("aria-valuenow")) > 60);
@@ -205,11 +259,13 @@ async function escritorio(browser) {
     await page.mouse.move(guia.x + guia.width / 2, guia.y + guia.height / 2);
     await page.mouse.down();
     await page.mouse.move(700, guia.y + guia.height / 2, { steps: 4 });
-    await page.waitForFunction(() => document.getElementById("haiku-vista-separador").style.transform !== "");
+    await esperarDivisor(page, 700);
     await page.keyboard.press("Escape");
     await page.mouse.up();
     assert.equal((await resumen.boundingBox()).width, anchoConfirmado.width, "cancelar conserva el último ancho");
-    assert.equal(await separador.evaluate(el => el.style.transform), "");
+    await page.mouse.move(400, 400);
+    assert.equal((await resumen.boundingBox()).width, anchoConfirmado.width);
+    await comprobarInterrupciones(page, separador);
 
     await separador.press("End");
     assert.equal(await separador.getAttribute("aria-valuenow"), await separador.getAttribute("aria-valuemax"));
@@ -261,12 +317,12 @@ async function escritorio(browser) {
     await page.mouse.move(xOscuro, yOscuro);
     await page.mouse.down();
     await page.mouse.move(xOscuro + 80, yOscuro);
-    await page.waitForFunction(() => document.getElementById("haiku-vista-separador").style.transform !== "");
+    await esperarDivisor(page, xOscuro + 80);
     await page.setViewportSize({ width: 850, height: 800 });
     await page.getByRole("button", { name: "Ver Cabañas", exact: true }).waitFor();
     await page.mouse.up();
     assert.equal(await page.locator("#haiku-area-trabajo").getAttribute("data-haiku-vista-arrastre"), null);
-    assert.equal(await page.locator("#haiku-vista-separador").evaluate(el => el.style.transform), "");
+    assert.equal(await page.locator("#haiku-area-trabajo").evaluate(el => el.style.gridTemplateColumns), "");
     assert.equal(await libro.isVisible(), true);
     assert.equal(await seccion(page, "cabanas").isVisible(), false);
     await page.setViewportSize({ width: 1440, height: 900 });

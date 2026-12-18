@@ -31,6 +31,7 @@
     let visibles = [];
     let panelSinRueda;
     let arrastre;
+    let clicsSinArrastre = 0;
     const posiciones = new Map();
 
     function disponible(id) {
@@ -105,17 +106,28 @@
         for (const id of [paneles[1 - ladoEnFoco], paneles[ladoEnFoco]]) rutas.get(id).boton.click();
     }
 
-    function actualizarAncho() {
-        if (area.dataset.haikuVista !== "doble") return;
-        const minimo = minimoPanel(area.clientWidth - ANCHO_SEPARADOR);
-        const valor = limitarProporcion(proporcion, minimo);
+    function mostrarAncho(valor) {
+        // Cambiar solo la grilla. Las variables CSS heredadas invalidaban
+        // los estilos de miles de celdas del Libro en cada movimiento.
+        const izquierda = `minmax(0, ${valor}fr)`;
+        const derecha = `minmax(0, ${100 - valor}fr)`;
+        area.style.gridTemplateColumns = `${izquierda} ${ANCHO_SEPARADOR}px ${derecha}`;
         const porcentaje = Math.round(valor);
-        area.style.setProperty("--haiku-vista-izquierda", valor + "fr");
-        area.style.setProperty("--haiku-vista-derecha", (100 - valor) + "fr");
-        separador.setAttribute("aria-valuemin", minimo);
-        separador.setAttribute("aria-valuemax", 100 - minimo);
+        if (separador.getAttribute("aria-valuenow") === String(porcentaje)) return;
         separador.setAttribute("aria-valuenow", porcentaje);
         separador.setAttribute("aria-valuetext", porcentaje + " % para el panel izquierdo");
+    }
+
+    function actualizarAncho() {
+        if (area.dataset.haikuVista !== "doble") {
+            area.style.removeProperty("grid-template-columns");
+            return;
+        }
+        if (arrastre) return;
+        const minimo = minimoPanel(area.clientWidth - ANCHO_SEPARADOR);
+        separador.setAttribute("aria-valuemin", minimo);
+        separador.setAttribute("aria-valuemax", 100 - minimo);
+        mostrarAncho(limitarProporcion(proporcion, minimo));
     }
 
     function cambiarProporcion(valor) {
@@ -179,9 +191,10 @@
         guardarVista();
         visibles = [];
         posiciones.clear();
-        limpiarArrastre();
+        terminarArrastre(false);
         sincronizarRueda();
         delete area.dataset.haikuVista;
+        actualizarAncho();
         controles.hidden = separador.hidden = true;
         dividir.setAttribute("aria-pressed", "false");
         dividir.title = "Dividir pantalla";
@@ -266,65 +279,94 @@
     area.addEventListener("pointerdown", elegirPanel);
     area.addEventListener("focusin", elegirPanel);
 
-    function proporcionArrastrada(clientX) {
-        const delta = (clientX - arrastre.inicioX) * 100 / arrastre.espacio;
-        return limitarProporcion(arrastre.inicial + delta, arrastre.minimo);
+    function seguirPuntero(clientX) {
+        const delta = clientX - arrastre.inicioX;
+        if (Math.abs(delta) > 2) arrastre.movido = true;
+        arrastre.valor = limitarProporcion(arrastre.inicial + delta * 100 / arrastre.espacio, arrastre.minimo);
     }
 
-    function limpiarArrastre() {
+    function terminarArrastre(guardar, clic = false) {
         if (!arrastre) return;
-        const { puntero, cuadro } = arrastre;
+        const { puntero, cuadro, eventos, valor, inicial, movido } = arrastre;
         arrastre = undefined;
+        eventos.abort();
         if (cuadro) cancelAnimationFrame(cuadro);
-        separador.style.removeProperty("transform");
-        delete area.dataset.haikuVistaArrastre;
         if (separador.hasPointerCapture(puntero)) separador.releasePointerCapture(puntero);
+        delete area.dataset.haikuVistaArrastre;
+        clicsSinArrastre = clic && !movido ? clicsSinArrastre + 1 : 0;
+        if (guardar && valor !== inicial) {
+            proporcion = valor;
+            guardarVista();
+        }
+        mostrarAncho(guardar ? valor : inicial);
+    }
+
+    function soltar() {
+        terminarArrastre(true);
+    }
+
+    function mover(evento) {
+        if (evento.pointerId !== arrastre?.puntero) return;
+        // Un mouse que vuelve a la ventana sin el botón pulsado ya soltó la barra.
+        if (!(evento.buttons & 1)) return soltar();
+        seguirPuntero(evento.clientX);
+        if (arrastre.cuadro) return;
+        arrastre.cuadro = requestAnimationFrame(() => {
+            arrastre.cuadro = 0;
+            mostrarAncho(arrastre.valor);
+        });
+    }
+
+    function finalizarPuntero(evento) {
+        if (evento.pointerId !== arrastre?.puntero) return;
+        if (evento.type === "pointerup") {
+            // El último movimiento puede no haber llegado a pintarse todavía.
+            seguirPuntero(evento.clientX);
+            terminarArrastre(true, true);
+        } else {
+            terminarArrastre(evento.type === "lostpointercapture");
+        }
     }
 
     separador.addEventListener("pointerdown", evento => {
-        if (evento.button !== 0 || arrastre || area.dataset.haikuVista !== "doble") return;
+        if (evento.button !== 0 || !evento.isPrimary || area.dataset.haikuVista !== "doble") return;
+        if (arrastre) {
+            if (arrastre.puntero !== evento.pointerId) return;
+            soltar();
+        }
         evento.preventDefault();
         separador.focus({ preventScroll: true });
-        separador.setPointerCapture(evento.pointerId);
         const ancho = area.clientWidth;
-        const espacio = ancho - ANCHO_SEPARADOR;
-        const minimo = minimoPanel(espacio);
+        const espacio = area.getBoundingClientRect().width - separador.getBoundingClientRect().width;
+        const minimo = minimoPanel(ancho - ANCHO_SEPARADOR);
         const inicial = limitarProporcion(proporcion, minimo);
+        const eventos = new AbortController();
         arrastre = {
             puntero: evento.pointerId, inicioX: evento.clientX, ancho, espacio, minimo,
-            inicial, vistaPrevia: inicial, cuadro: 0
+            inicial, valor: inicial, movido: false, cuadro: 0, eventos
         };
+        const opciones = { capture: true, signal: eventos.signal };
+        window.addEventListener("pointermove", mover, opciones);
+        window.addEventListener("pointerup", finalizarPuntero, opciones);
+        window.addEventListener("pointercancel", finalizarPuntero, opciones);
+        separador.addEventListener("lostpointercapture", finalizarPuntero, opciones);
+        window.addEventListener("blur", soltar, { signal: eventos.signal });
+        window.addEventListener("pagehide", soltar, opciones);
+        document.addEventListener("visibilitychange", () => {
+            if (document.hidden) soltar();
+        }, opciones);
+        try { separador.setPointerCapture(evento.pointerId); }
+        catch { /* La ventana sigue escuchando hasta soltar el puntero. */ }
         area.dataset.haikuVistaArrastre = "";
     });
-    separador.addEventListener("pointermove", evento => {
-        if (arrastre?.puntero !== evento.pointerId) return;
-        arrastre.vistaPrevia = proporcionArrastrada(evento.clientX);
-        if (arrastre.cuadro) return;
-        // Mover solo el separador durante el gesto evita recalcular la planilla.
-        arrastre.cuadro = requestAnimationFrame(() => {
-            const { vistaPrevia, inicial, espacio } = arrastre;
-            separador.style.transform = `translateX(${(vistaPrevia - inicial) * espacio / 100}px)`;
-            arrastre.cuadro = 0;
-        });
+    separador.addEventListener("dblclick", () => {
+        if (clicsSinArrastre >= 2 && !arrastre) cambiarProporcion(50);
+        clicsSinArrastre = 0;
     });
-    separador.addEventListener("pointerup", evento => {
-        if (arrastre?.puntero !== evento.pointerId) return;
-        const valor = proporcionArrastrada(evento.clientX);
-        const cambio = valor !== arrastre.inicial;
-        limpiarArrastre();
-        if (!cambio) return;
-        cambiarProporcion(valor);
-    });
-    for (const evento of ["pointercancel", "lostpointercapture"]) {
-        separador.addEventListener(evento, e => {
-            if (arrastre?.puntero === e.pointerId) limpiarArrastre();
-        });
-    }
-    separador.addEventListener("dblclick", () => cambiarProporcion(50));
     separador.addEventListener("keydown", evento => {
         if (evento.key === "Escape" && arrastre) {
             evento.preventDefault();
-            limpiarArrastre();
+            terminarArrastre(false);
             return;
         }
         const actual = Number(separador.getAttribute("aria-valuenow"));
@@ -337,13 +379,13 @@
         };
         if (!Object.hasOwn(valores, evento.key)) return;
         evento.preventDefault();
-        limpiarArrastre();
+        terminarArrastre(false);
         cambiarProporcion(valores[evento.key]);
     });
 
     const ajustarAlEspacio = new ResizeObserver(() => {
         if (!paneles.length) return;
-        if (arrastre && area.clientWidth !== arrastre.ancho) limpiarArrastre();
+        if (arrastre && area.clientWidth !== arrastre.ancho) terminarArrastre(false);
         if (modo() !== area.dataset.haikuVista) pintar();
         else {
             area.style.setProperty("--haiku-vista-cabecera", cabecera.offsetHeight + "px");
