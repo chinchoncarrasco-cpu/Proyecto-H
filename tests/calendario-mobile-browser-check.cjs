@@ -269,6 +269,7 @@ async function comprobarCalendario(browser, temas = process.env.CALENDARIO_TEMAS
         });
         assert.equal(await page.locator('[data-calendario-leyenda="hospedado"]').isVisible(), true);
         assert.equal(await page.locator('[data-calendario-leyenda="confirmada"]').isVisible(), true);
+        assert.equal(await page.locator('[data-calendario-leyenda="pendiente"]').isVisible(), true);
         assert.equal(await page.locator('[data-calendario-leyenda="fullday"]').isVisible(), true);
         assert.equal(await page.locator('[data-calendario-leyenda="bloqueo"]').isVisible(), true);
 
@@ -302,13 +303,15 @@ async function comprobarCalendario(browser, temas = process.env.CALENDARIO_TEMAS
         await page.evaluate(() => { document.documentElement.dataset.haikuTema = 'oscuro'; });
         const oscuro = await coloresBarras(page);
         assert.deepEqual(Object.keys(oscuro), Object.keys(claro));
-        assert.equal(new Set(Object.values(oscuro).map(x => x.fondo)).size, 5, 'cada grupo conserva su fondo en oscuro');
-        assert.equal(new Set(Object.values(oscuro).map(x => x.acento)).size, 5, 'cada grupo conserva su acento en oscuro');
-        assert.deepEqual(oscuro['R-pendiente'], oscuro['R-ingresa']);
+        assert.equal(new Set(Object.values(oscuro).map(x => x.fondo)).size, 6, 'cada grupo conserva su fondo en oscuro');
+        assert.equal(new Set(Object.values(oscuro).map(x => x.acento)).size, 6, 'cada grupo conserva su acento en oscuro');
+        assert.equal(oscuro['R-pendiente'].fondo, 'rgb(151, 214, 209)');
+        assert.equal(oscuro['R-ingresa'].fondo, 'rgb(34, 53, 87)');
+        assert.deepEqual(oscuro['R-pendiente'], claro['R-pendiente']);
         assert.equal(oscuro['R-out'].fondo, 'rgb(56, 59, 66)');
         assert.deepEqual(await page.evaluate(auditarContraste, '.calendario-reservas-capa'), []);
         assert.match(await page.locator('.cal-reserva-bloqueada.calendario-reserva-barra').evaluate(el => getComputedStyle(el).backgroundImage), /repeating-linear-gradient/);
-        for (const [leyenda, id] of [['hospedado', 'R-sale'], ['confirmada', 'R-ingresa'], ['fullday', 'R-full'], ['bloqueo', 'B-prueba-CAB-6']]) {
+        for (const [leyenda, id] of [['hospedado', 'R-sale'], ['confirmada', 'R-ingresa'], ['pendiente', 'R-pendiente'], ['fullday', 'R-full'], ['bloqueo', 'B-prueba-CAB-6']]) {
             const marca = page.locator(`[data-calendario-leyenda="${leyenda}"] .sites-calendario-leyenda-marca`);
             assert.deepEqual(await marca.evaluate(el => ({ fondo: getComputedStyle(el).backgroundColor, acento: getComputedStyle(el).borderLeftColor })), oscuro[id]);
         }
@@ -330,7 +333,7 @@ async function comprobarCalendario(browser, temas = process.env.CALENDARIO_TEMAS
         await page.evaluate(() => { document.documentElement.dataset.haikuTema = 'oscuro'; });
         for (const width of [320, 390]) {
             await page.setViewportSize({ width, height: 844 });
-            for (const [dia, id] of [[23, 'R-sale'], [23, 'R-ingresa'], [24, 'R-out'], [25, 'R-full'], [26, 'B-prueba-CAB-6']]) {
+            for (const [dia, id] of [[23, 'R-sale'], [23, 'R-ingresa'], [24, 'R-out'], [25, 'R-full'], [26, 'B-prueba-CAB-6'], [27, 'R-pendiente']]) {
                 await page.locator(`.dia-calendario[data-fecha="2026-09-${dia}"]`).click();
                 const riel = page.locator(`.sites-calendario-agenda-item[data-reserva-id="${id}"] .sites-calendario-agenda-riel`);
                 assert.equal(await riel.evaluate(el => getComputedStyle(el).backgroundColor), oscuro[id].acento);

@@ -46,10 +46,14 @@ test('agenda móvil usa indicador gris para Check-out', () => {
     assert.match(agenda, /--cal-agenda-accent:\s*var\(--haiku-reserva-checkout-fondo\)/);
 });
 
-test('otros estados no pierden sus tonos previos', () => {
-    const grupo = regla(sites, '#seccion-calendario .calendario-reserva-barra:is(.cal-reserva-confirmada, .cal-reserva-confirmacion-pendiente)');
+test('confirmadas conservan su color y pendientes usan el celeste propio del calendario', () => {
+    const grupo = regla(sites, '#seccion-calendario .calendario-reserva-barra.cal-reserva-confirmada');
     assert.match(grupo, /--cal-sites-bar-bg:\s*#e5eff3/);
     assert.doesNotMatch(grupo, /cal-reserva-checkout/);
-    const agenda = regla(sites, '#seccion-calendario .sites-calendario-agenda-item:is(.cal-reserva-confirmada, .cal-reserva-confirmacion-pendiente)');
+    const agenda = regla(sites, '#seccion-calendario .sites-calendario-agenda-item.cal-reserva-confirmada');
     assert.match(agenda, /--cal-agenda-accent:\s*#84b2be/);
+    const pendiente = regla(sites, '#seccion-calendario .calendario-reserva-barra.cal-reserva-confirmacion-pendiente');
+    assert.match(pendiente, /--cal-sites-bar-bg: var\(--calendario-estado-fondo\)/);
+    const movil = regla(sites, '#seccion-calendario .sites-calendario-agenda-item.cal-reserva-confirmacion-pendiente');
+    assert.match(movil, /--cal-agenda-accent: var\(--calendario-estado-acento\)/);
 });

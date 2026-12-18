@@ -140,6 +140,7 @@ function pintarLeyendaCalendarioMovil() {
         if (estado === "hospedada") categorias.add("hospedado");
         else if (reserva.esFullDay && estado !== "checked_out") categorias.add("fullday");
         else if (estado === "confirmada") categorias.add("confirmada");
+        else if (estado === "pendiente") categorias.add("pendiente");
     });
     seccionCalendario.querySelectorAll("[data-calendario-leyenda]").forEach(item => {
         item.hidden = !categorias.has(item.dataset.calendarioLeyenda);

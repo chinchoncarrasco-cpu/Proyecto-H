@@ -1,5 +1,15 @@
 /* Sites V1 · Calendario real: barras desktop y agenda compacta móvil comparten datos. */
 
+/* La confirmación pendiente comparte color entre la grilla, la leyenda y la ficha.
+   Definirlo en el propio estado evita heredar el azul general del tema oscuro. */
+.cal-reserva-confirmacion-pendiente,
+.sites-calendario-leyenda-marca--pendiente,
+#hcl-ficha .hcf-estado[data-estado="pendiente"] {
+    --calendario-estado-fondo: #97d6d1;
+    --calendario-estado-texto: #123841;
+    --calendario-estado-acento: #398985;
+}
+
 body:has(> .sites-shell-topbar):has(#seccion-calendario.activa) {
     background-color: var(--sites-shell-canvas);
     background-image: none;
@@ -342,10 +352,16 @@ body:has(> .sites-shell-topbar):has(#seccion-calendario.activa) {
     --cal-sites-bar-accent: #bb9452;
 }
 
-#seccion-calendario .calendario-reserva-barra:is(.cal-reserva-confirmada, .cal-reserva-confirmacion-pendiente) {
+#seccion-calendario .calendario-reserva-barra.cal-reserva-confirmada {
     --cal-sites-bar-bg: #e5eff3;
     --cal-sites-bar-ink: #2c5969;
     --cal-sites-bar-accent: #84b2be;
+}
+
+#seccion-calendario .calendario-reserva-barra.cal-reserva-confirmacion-pendiente {
+    --cal-sites-bar-bg: var(--calendario-estado-fondo);
+    --cal-sites-bar-ink: var(--calendario-estado-texto);
+    --cal-sites-bar-accent: var(--calendario-estado-acento);
 }
 
 #seccion-calendario .calendario-reserva-barra.cal-reserva-checkout {
@@ -414,6 +430,7 @@ body:has(> .sites-shell-topbar):has(#seccion-calendario.activa) {
 
 #seccion-calendario .sites-calendario-leyenda-marca--hospedado { --marca-fondo: #dbece4; --marca-borde: #387d5e; }
 #seccion-calendario .sites-calendario-leyenda-marca--confirmada { --marca-fondo: #e5eff3; --marca-borde: #84b2be; }
+#seccion-calendario .sites-calendario-leyenda-marca--pendiente { --marca-fondo: var(--calendario-estado-fondo); --marca-borde: var(--calendario-estado-acento); }
 #seccion-calendario .sites-calendario-leyenda-marca--fullday { --marca-fondo: #f5ecd9; --marca-borde: #bb9452; }
 #seccion-calendario .sites-calendario-leyenda-marca--bloqueo { --marca-fondo: #eee9e5; --marca-borde: #a3877e; }
 
@@ -509,6 +526,7 @@ body:has(> .sites-shell-topbar):has(#seccion-calendario.activa) {
 .calendario-panel-dia .calendario-panel-reserva:is(.cal-reserva-checkin, .cal-reserva-continua) { --cal-sites-panel-accent: #387d5e; }
 .calendario-panel-dia .calendario-panel-reserva:is(.cal-reserva-fullday, .cal-reserva-ingresa, .cal-reserva-sale) { --cal-sites-panel-accent: #bb9452; }
 .calendario-panel-dia .calendario-panel-reserva.cal-reserva-bloqueada { --cal-sites-panel-accent: #a3877e; }
+.calendario-panel-dia .calendario-panel-reserva.cal-reserva-confirmacion-pendiente { --cal-sites-panel-accent: var(--calendario-estado-acento); }
 .calendario-panel-dia .calendario-panel-reserva.cal-reserva-checkout {
     --cal-sites-panel-accent: #727272;
     background: var(--haiku-reserva-checkout-fondo);
@@ -717,7 +735,8 @@ body:has(> .sites-shell-topbar):has(#seccion-calendario.activa) {
     }
 
     #seccion-calendario .sites-calendario-agenda-item:is(.cal-reserva-checkin) { --cal-agenda-accent: #387d5e; }
-    #seccion-calendario .sites-calendario-agenda-item:is(.cal-reserva-confirmada, .cal-reserva-confirmacion-pendiente) { --cal-agenda-accent: #84b2be; }
+    #seccion-calendario .sites-calendario-agenda-item.cal-reserva-confirmada { --cal-agenda-accent: #84b2be; }
+    #seccion-calendario .sites-calendario-agenda-item.cal-reserva-confirmacion-pendiente { --cal-agenda-accent: var(--calendario-estado-acento); }
     #seccion-calendario .sites-calendario-agenda-item.cal-reserva-checkout { --cal-agenda-accent: var(--haiku-reserva-checkout-fondo); }
     #seccion-calendario .sites-calendario-agenda-item.cal-reserva-fullday { --cal-agenda-accent: #bb9452; }
     #seccion-calendario .sites-calendario-agenda-item.cal-reserva-bloqueada { --cal-agenda-accent: #a3877e; }
