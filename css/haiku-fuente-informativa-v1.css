@@ -147,3 +147,64 @@
 }
 .fuente-lectura .fuente-lector { flex: 1; grid-template-rows: minmax(0, 1fr); }
 .fuente-lectura .fuente-documento { max-height: none; min-height: 0; }
+
+/* Encabezado común y superficie de trabajo de las cuatro vistas. */
+#haiku-area-trabajo:has(> #seccion-fuente-informativa.activa){padding:0}
+.fuente-vista{
+    --fuente-alto:max(320px,calc(100dvh - 130px));
+    display:flex;flex-wrap:wrap;align-items:center;gap:7px 16px;
+    padding:8px clamp(6px,1cqw,16px) 0;
+}
+.fuente-vista :is(.fuente-encabezado,.fuente-modos){margin:0}
+.fuente-vista .fuente-encabezado h2{font-size:19px}
+.fuente-encabezado{display:contents}
+.fuente-dispositivo{order:1;margin-left:auto}
+.fuente-estado:empty{display:none}
+.fuente-estado:not(:empty){order:2;flex-basis:100%}
+.fuente-vista > :is(.fuente-paneles,.fuente-turnos,.hword){
+    order:3;flex:1 0 100%;min-width:0;max-width:100%;
+}
+.fuente-paneles{
+    grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(0,1fr);
+    align-items:stretch;gap:7px;height:var(--fuente-alto)
+}
+.fuente-paneles-documentos{grid-template-rows:minmax(0,1fr)}
+.fuente-paneles>.fuente-indice{
+    display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:6px 9px;
+    position:relative;z-index:5
+}
+.fuente-paneles>.fuente-indice .fuente-resultados{flex:1 1 210px;min-width:0;position:relative}
+.fuente-paneles>.fuente-indice .fuente-lista{
+    position:absolute;top:calc(100% + 4px);inset-inline:0;
+    padding:7px;background:var(--cereza-superficie);border:1px solid var(--cereza-linea-fuerte);
+    box-shadow:0 8px 24px #0003;border-radius:9px;max-height:min(45dvh,400px);overscroll-behavior:contain
+}
+.fuente-resultados .fuente-fila{min-width:0}
+.fuente-menu-contenido .fuente-resultados{display:grid;gap:8px;min-width:0}
+.fuente-paneles>.fuente-visor{min-height:0;padding:8px 10px;display:flex;flex-direction:column}
+.fuente-paneles .fuente-cabecera-visor{flex:none}
+.fuente-paneles .fuente-texto,.fuente-paneles .fuente-lector{flex:1;min-height:0;max-height:none}
+.fuente-paneles .fuente-visor .fuente-texto,.fuente-paneles .fuente-documento{overflow:auto;max-height:none;min-height:0;scrollbar-width:thin}
+.fuente-paneles .fuente-lector{grid-template-rows:minmax(0,1fr)}
+.fuente-paneles .fuente-imagen{flex:none;max-height:min(32dvh,240px);align-self:flex-start}
+@container(max-width:1350px){
+    .fuente-dispositivo{display:none}
+    #seccion-fuente-informativa .fuente-modos button{padding-inline:7px}
+}
+@container(max-width:850px){
+    .fuente-paneles>.fuente-indice{padding:5px;gap:5px}
+    .fuente-paneles>.fuente-indice .fuente-canales{flex-basis:100%;flex-wrap:nowrap;overflow:auto;scrollbar-width:thin}
+    .fuente-canales button{white-space:nowrap;flex:none}
+    .fuente-paneles>.fuente-indice .fuente-resultados{flex:1 1 120px;position:static}
+    .fuente-paneles>.fuente-indice .fuente-lista{inset-inline:0}
+    .fuente-paneles>.fuente-visor{padding:7px}
+    .fuente-paneles .fuente-acciones{gap:4px}
+    #seccion-fuente-informativa .fuente-paneles :is(button,.fuente-descarga,summary){padding-inline:7px;font-size:12px}
+}
+.fuente-cabecera-visor>.fuente-acciones:only-child .fuente-menu-contenido{inset-inline:0 auto}
+.fuente-paneles>.fuente-indice .fuente-buscar{padding-right:28px;background-image:linear-gradient(45deg,transparent 50%,currentColor 50%),linear-gradient(135deg,currentColor 50%,transparent 50%);background-size:5px 5px;background-repeat:no-repeat;background-position:calc(100% - 16px) 52%,calc(100% - 11px) 52%}
+@container(max-width:540px){
+    #seccion-fuente-informativa .fuente-modos button{font-size:12px;padding-inline:6px}
+    .fuente-modos{gap:4px}
+    .fuente-vista{gap:5px}
+}

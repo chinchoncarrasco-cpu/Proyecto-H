@@ -1,7 +1,7 @@
 :host{display:block;--bg:#fffcf7;--ink:#30252b;--line:#decfd0;--accent:#8b183c;--muted:#705c64;--head:#f4e9e9;font:14px/1.35 system-ui;color:var(--ink);min-width:0}
 :host-context([data-haiku-tema=oscuro]){--bg:#201d21;--ink:#fff8f0;--line:#51434b;--accent:#ffabc0;--muted:#e3cdd6;--head:#372a31;color-scheme:dark}
 *{box-sizing:border-box}
-section{background:var(--bg);border:1px solid var(--line);border-radius:12px;overflow:hidden;display:flex;flex-direction:column;max-height:83dvh}
+section{background:var(--bg);border:1px solid var(--line);border-radius:12px;overflow:hidden;display:flex;flex-direction:column;height:var(--fuente-alto,83dvh);max-height:none}
 :host(:fullscreen) section{height:100dvh;max-height:none;border-radius:0}
 header,.tools,.editing{display:flex;gap:6px;flex-wrap:wrap;align-items:center;padding:8px 10px;border-bottom:1px solid var(--line)}
 strong{font-size:17px}

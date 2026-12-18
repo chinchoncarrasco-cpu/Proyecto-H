@@ -16,12 +16,18 @@ const server=http.createServer((req,res)=>{
         const url='http://127.0.0.1:'+server.address().port;
         await p.route(url+'/',r=>r.fulfill({contentType:'text/html',body:'<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="/css/haiku-paleta-v1.css"><link rel="stylesheet" href="/css/haiku-fuente-informativa-v1.css"><style>*{box-sizing:border-box}body{margin:0;font:14px system-ui;background:var(--cereza-lienzo)}</style>'}));
         await p.goto(url);
-        await p.evaluate(async html=>{
+        const sheet={last:8,hidden:[],widths:[],merges:[],cells:{A2:{v:'Prueba',s:0}}};
+        const gzip=require('node:zlib').gzipSync(JSON.stringify({sheets:{2:sheet,3:sheet},xf:[{}]})).toString('base64');
+        await p.evaluate(async ({html,gzip})=>{
             document.body.append(new DOMParser().parseFromString(html,'text/html').getElementById('seccion-fuente-informativa'));
             window.haikuSesion={auth:{id:'prueba'}};
             window.rows=[];
-            window.haikuSupabase={auth:{onAuthStateChange(fn){(window.listeners??=[]).push(fn)}},from(name){
-                let data=rows.slice(),action,values;
+            window.haikuSupabase={storage:{from:()=>({})},auth:{onAuthStateChange(fn){(window.listeners??=[]).push(fn)}},from(name){
+                if(name==='haiku_turnos_excel'){
+                    const result=()=>({data:{revision:1,cambios:{},vista_gzip:gzip}});
+                    return {select(){return this},eq(){return this},single:result,maybeSingle:result};
+                }
+                let data=name==='haiku_apuntes_word'?rows.slice():[],action,values;
                 const q={select:()=>q,order:()=>q,eq(k,v){data=data.filter(d=>d[k]===v);return q},
                     range:()=>({data}),single:()=>({data:data[0]}),
                     insert(v){action='alta';values=v;return q},update(v){values=v;return q},
@@ -34,9 +40,36 @@ const server=http.createServer((req,res)=>{
                 return q;
             }};
             await import('/js/haiku-fuente-informativa-v1.js');
-        },fs.readFileSync(path.join(root,'index.html'),'utf8'));
+        },{html:fs.readFileSync(path.join(root,'index.html'),'utf8'),gzip});
         const word=p.getByRole('button',{name:'Mis Word',exact:true}),paper=p.locator('.hw-paper');
-        await word.click();
+        const respuestas=p.locator('[data-fuente-modo=respuestas]'),docs=p.locator('[data-fuente-modo=documentos]');
+        const turnos=p.getByRole('button',{name:'Turnos y masajes',exact:true});
+        const barra=p.locator('.fuente-buscar').first();
+        for(const width of [1440,390,320]){
+            await p.setViewportSize({width,height:760});
+            await p.evaluate(w=>document.documentElement.dataset.haikuTema=w===390?'claro':'oscuro',width);
+            let origen;
+            for(const [boton,selector] of [[respuestas,'.fuente-texto'],[docs,'.fuente-menu-lector summary'],[turnos,'.fuente-turnos td'],[word,'.hw-paper']]){
+                await boton.click();
+                await p.locator(selector).first().waitFor();
+                await p.evaluate(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r))));
+                const box=await respuestas.boundingBox();
+                origen??=box;
+                assert.equal(box.x,origen.x);assert.equal(box.y,origen.y);
+                assert.ok(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),selector+width);
+                if(process.env.SHOTS)await p.screenshot({path:process.env.SHOTS+'/view'+width+selector.replace(/[^a-z]/g,'')+'.png'});
+                if(boton===respuestas){
+                    await barra.fill('RangoPrecio');
+                    await p.locator('.fuente-fila button').first().click();
+                    assert.equal(await p.locator('.fuente-lista').first().isVisible(),false);
+                    assert.ok((await p.locator('.fuente-texto').boundingBox()).width>width*.85);
+                }else if(boton===docs){
+                    await p.locator('.fuente-menu-lector summary').first().click();
+                    await p.locator('[data-fuente-agregar]').waitFor();
+                }
+            }
+        }
+        await p.setViewportSize({width:1280,height:760});
         const side=p.locator('[data-side]'),list=p.locator('aside[aria-label="Mis documentos"]');
         await side.waitFor();
         assert.ok(await p.locator('.fuente-modos [data-side]').isVisible());

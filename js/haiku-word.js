@@ -1,6 +1,6 @@
 const css = document.createElement('link');
 css.rel = 'stylesheet';
-css.href = new URL('../css/haiku-word.css?v=6',import.meta.url);
+css.href = new URL('../css/haiku-word.css?v=7',import.meta.url);
 document.head.append(css);
 
 // Los dos bloques adicionales conservan su estilo al deshacer y guardar.
@@ -359,7 +359,7 @@ export function montar(host,cuenta,db,identidad,wordBtn) {
         const grande=document.fullscreenElement===editor;
         ocultarMenu();
         if(grande)el('.hw-tools').prepend(side);
-        else wordBtn.after(side);
+        else wordBtn.parentElement.append(side);
         full.title=grande?'Salir de pantalla completa (Esc)':'Pantalla completa';
         full.setAttribute('aria-label',full.title);
         full.innerHTML=icon(grande?'shrink':'full');
@@ -378,7 +378,7 @@ export function montar(host,cuenta,db,identidad,wordBtn) {
     side.setAttribute('aria-controls',menu.id);
     side.setAttribute('aria-expanded','false');
     side.innerHTML=icon('folder')+' Mis documentos '+icon('chevron');
-    wordBtn.after(side);
+    wordBtn.parentElement.append(side);
     const selector=el('[data-styles]'), opciones=el('#hw-styles');
     function estiloActual(tag){
         selector.querySelector('span').textContent=estilos[tag]||estilos.p;
