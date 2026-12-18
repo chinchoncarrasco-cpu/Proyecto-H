@@ -1,8 +1,7 @@
 // ========================================
 // HAIKU · BLOQUEO VISUAL DE PRIVACIDAD V1
-// - Oscurece inmediatamente al perder foco.
-// - Si vuelve antes de 1 minuto, restaura sin pedir PIN.
-// - Después de 1 minuto exige PIN de 4 dígitos.
+// - Cubre el panel cuando se oculta la pestaña, no al usar otra ventana.
+// - Si la cuenta usa bloqueo por tiempo, tras 1 minuto oculto exige PIN.
 // - 3 errores activan rescate obligatorio de 6 dígitos.
 // - Es independiente del inicio de sesión de Supabase.
 // ========================================
@@ -365,8 +364,10 @@
     }
 
     function salidaDeHaiku() {
+        // El navegador y los mapas también pierden foco al abrir la calculadora
+        // o los favoritos. Solo una pestaña oculta inicia la protección.
+        if (document.visibilityState !== "hidden" || modoActual !== "oculto") return;
         if (!armado || !configurado) return;
-        if (["setup", "verificando", "pin", "rescate"].includes(modoActual)) return;
 
         if (!bloqueoPorTiempo) {
             mostrarOverlay("cortina");
@@ -410,6 +411,7 @@
             return;
         }
 
+        if (modoActual !== "cortina") return;
         const persistido = Number(leerSesion("fueraDesde") || 0);
         const inicio = fueraDesde || persistido;
 
@@ -676,17 +678,6 @@
         }
     });
 
-    const selectorMapa = "#seccion-mapa iframe:is([data-haiku-mapa-interno], [data-haiku-mapa-cajon])";
-    window.addEventListener("blur", () => {
-        // El navegador puede enviar blur al transferir el foco a un mapa montado.
-        if (!document.querySelector(selectorMapa)) {
-            salidaDeHaiku();
-            return;
-        }
-        setTimeout(() => {
-            if (!tieneFocoHaiku()) salidaDeHaiku();
-        }, 0);
-    });
     window.addEventListener("focus", regresoAHaiku);
 
     overlay.addEventListener("click", () => {
@@ -712,9 +703,7 @@
     }
 
     window.HAIKU_PRIVACIDAD = {
-        verificarFocoMapa() {
-            if (!tieneFocoHaiku()) salidaDeHaiku();
-        },
+        verificarFocoMapa: salidaDeHaiku,
         bloquearAhora() {
             if (!armado || !configurado) return false;
             marcarBloqueado();
