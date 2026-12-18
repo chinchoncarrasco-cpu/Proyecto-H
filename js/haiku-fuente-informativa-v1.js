@@ -25,6 +25,39 @@ const requiereCuentaMovil = Boolean(acceso && new URLSearchParams(location.searc
 const menu = document.querySelector('[data-seccion="fuente-informativa"]');
 const modos = [...seccion.querySelectorAll("[data-fuente-modo]")];
 const canales = [...seccion.querySelectorAll("[data-fuente-canal]")];
+// La misma búsqueda se usa en el menú de archivos y en la barra de respuestas.
+const resultados=nodo('div',null,'fuente-resultados');
+entrada.before(resultados);
+resultados.append(entrada,lista);
+lista.id='fuente-resultados-lista';
+entrada.setAttribute('aria-controls',lista.id);
+function desplegar(abierto){
+    if(paneles.classList.contains('fuente-paneles-documentos')){
+        lista.hidden=false;
+        entrada.removeAttribute('aria-expanded');
+        return;
+    }
+    lista.hidden=!abierto;
+    entrada.setAttribute('aria-expanded',String(abierto));
+}
+entrada.addEventListener('focus',()=>desplegar(true));
+entrada.addEventListener('click',()=>desplegar(true));
+entrada.addEventListener('input',()=>desplegar(true));
+resultados.addEventListener('keydown',e=>{
+    if(modo!=='respuestas')return;
+    if(e.key==='Escape'&&!lista.hidden){
+        e.preventDefault();entrada.focus();desplegar(false);
+    }else if(e.key==='ArrowDown'&&e.target===entrada){
+        e.preventDefault();desplegar(true);lista.querySelector('button')?.focus();
+    }else if(e.key==='Enter'&&e.target===entrada&&!lista.hidden){
+        e.preventDefault();lista.querySelector('button')?.click();
+    }
+});
+function cerrarResultados(e){
+    if(!lista.hidden&&!resultados.contains(e.target))desplegar(false);
+}
+document.addEventListener('pointerdown',cerrarResultados,true);
+document.addEventListener('focusin',cerrarResultados,true);
 const etiquetas = {whatsapp:"WhatsApp",meta:"Meta",comentarios:"Comentarios de anuncios",publicaciones:"Publicaciones"};
 const formatos = {pdf:"PDF",docx:"Word",xlsx:"Excel"};
 const formatosMime = {
@@ -152,9 +185,10 @@ function mostrarLista(items) {
             seleccionado = item.id;
             render(items, true);
             const foco = item.archivo ? selectorArchivos.menu.querySelector("summary")
-                : lista.querySelector('[aria-current="true"]');
+                : entrada;
             foco?.focus({preventScroll:true});
-            if (matchMedia("(max-width: 700px)").matches) visor.scrollIntoView({block:"nearest"});
+            desplegar(false);
+            if (item.archivo && matchMedia("(max-width: 700px)").matches) visor.scrollIntoView({block:"nearest"});
         });
         if (item.id === seleccionado) abrir.setAttribute("aria-current", "true");
         fila.append(abrir);
@@ -318,6 +352,7 @@ function seleccionar(modoNuevo, canalNuevo = canal) {
     entrada.value = "";
     const docs = modo === "documentos";
     paneles.classList.toggle("fuente-paneles-documentos", docs);
+    desplegar(false);
     if (docs) selectorArchivos.panel.append(indice);
     else paneles.prepend(indice);
     const etiqueta = docs ? "Buscar documento" : "Buscar respuesta o atajo";
@@ -484,7 +519,18 @@ turnosButton.setAttribute('aria-pressed','false');
 buscar('.fuente-modos').append(turnosButton);
 const turnosPanel = document.createElement('div');
 turnosPanel.hidden = true;
+turnosPanel.className='fuente-turnos';
 paneles.after(turnosPanel);
+function medirFuente(){
+    if(!vista.getClientRects().length)return;
+    const zona=paneles.hidden?turnosPanel:paneles;
+    if(zona.hidden)return;
+    const y=zona.getBoundingClientRect().top+window.scrollY;
+    vista.style.setProperty('--fuente-alto',Math.max(320,Math.floor(innerHeight-y-8))+'px');
+}
+const medidasFuente=new ResizeObserver(medirFuente);
+for(const zona of [vista,paneles,turnosPanel,buscar('.fuente-modos'),buscar('.fuente-encabezado')])medidasFuente.observe(zona);
+window.addEventListener('resize',medirFuente);
 const dispositivo = buscar('.fuente-dispositivo');
 const avisoOriginal = dispositivo.textContent;
 function verTurnos(on){
@@ -517,7 +563,7 @@ turnosButton.onclick=async()=>{
     turnosPanel.replaceChildren(host);
     host.textContent='Abriendo Turnos totales…';
     try {
-        const editor=await import('./turnos-editor.js?v=6');
+        const editor=await import('./turnos-editor.js?v=7');
         if(host.isConnected)await editor.mount(host,turnoUsuario,window.haikuSupabase);
     }catch{
         if(host.isConnected){
@@ -581,7 +627,7 @@ wordBtn.onclick = async () => {
     if (editorWord) return editorWord.refrescar();
     wordPanel.textContent = 'Abriendo documentos…';
     try {
-        const {montar} = await import('./haiku-word.js?v=7');
+        const {montar} = await import('./haiku-word.js?v=8');
         if (usuario !== cuenta || editorWord) return;
         editorWord = montar(wordPanel,cuenta,window.haikuSupabase,identidad,wordBtn);
     } catch {

@@ -2,7 +2,7 @@ import {contrast,quickBook,entry,col,coords} from './turnos-libro.js?v=3';
 const table='haiku_turnos_excel';
 export async function mount(host,uid,db){
     const root=host.attachShadow({mode:'open'});
-    root.innerHTML=`<link rel="stylesheet" href="./js/turnos-editor.css?v=5">
+    root.innerHTML=`<link rel="stylesheet" href="./js/turnos-editor.css?v=6">
     <section>
     <header><strong>Turnos totales</strong><span role="status">Abriendo copia privada…</span>
     <button id="save">Guardar</button><button id="down">↓ Descargar Excel</button><button id="full" title="Pantalla completa" aria-label="Pantalla completa">⛶</button></header>
