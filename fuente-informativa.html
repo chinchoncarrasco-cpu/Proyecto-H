@@ -9,7 +9,7 @@
     <script src="js/haiku-tema-v1.js"></script>
     <link rel="stylesheet" href="css/haiku-paleta-v1.css">
     <link rel="stylesheet" href="css/supabase-bloqueo-privacidad-v1.css">
-    <link rel="stylesheet" href="css/haiku-fuente-informativa-v1.css?v=4">
+    <link rel="stylesheet" href="css/haiku-fuente-informativa-v1.css?v=5">
     <style>
         * { box-sizing: border-box; }
         [hidden] { display: none !important; }
@@ -40,7 +40,7 @@
             const fuente = html.getElementById("seccion-fuente-informativa");
             if (!fuente || !window.haikuSupabase) throw Error();
             contenedor.append(fuente);
-            await import("./js/haiku-fuente-informativa-v1.js?v=16");
+            await import("./js/haiku-fuente-informativa-v1.js?v=17");
         } catch {
             estado.textContent = "No se pudo abrir Fuente Informativa. Comprueba tu conexión y recarga.";
         }
