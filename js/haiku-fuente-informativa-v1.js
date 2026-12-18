@@ -1,6 +1,6 @@
 import { reconciliar } from './haiku-fuente-sync-v1.js';
 import { respuestasIniciales } from "./haiku-fuente-textos-v1.js";
-import { nodo, boton, desplegableLector, presentarArchivo } from "./haiku-fuente-visores-v1.js?v=4";
+import { nodo, boton, desplegableLector, presentarArchivo } from "./haiku-fuente-visores-v1.js?v=3";
 
 const seccion = document.getElementById("seccion-fuente-informativa");
 const buscar = selector => seccion.querySelector(selector);

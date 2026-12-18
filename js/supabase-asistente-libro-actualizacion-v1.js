@@ -926,13 +926,13 @@
             if (!cambios.length) return [];
             // Las modificaciones mixtas se revisan en el informe completo para
             // evitar que Incorporar aplique campos que la burbuja no muestra.
-            return cambios.length === originales.length ? [item] : [{...item, cambios, accionable:false}];
+            return cambios.length === originales.length ? [item] : [{...item, cambios, accionable:false, requiereInformeCompleto:true}];
         });
     }
     function proyectarBurbuja(resultado, registros, opciones) {
         const visibles = registrosBurbuja(registros);
         if (!visibles.length) return null;
-        const aviso = proyectarPendientesAviso(resultado, visibles, opciones);
+        const aviso = proyectarPendientesAviso(resultado, visibles.map(item=>({...item})), opciones);
         aviso.soloNovedades = true;
         aviso.abonos = [];
         aviso.advertencias = [];
@@ -964,6 +964,19 @@
             const alcance = burbuja ? {...pendientes, items:registrosBurbuja(pendientes.items)} : pendientes;
             const {incorporacion,seleccion,porRevisar}=clasificarIncorporacionAviso(alcance);
             incorporacion.pendientes=burbuja ? [] : listarPendientesIngreso(resultado,porRevisar);
+            if(burbuja){
+                // La burbuja no debe sugerir que el botón aplica también a casos bloqueados.
+                for(const item of [...aviso.nuevas,...aviso.modificadas]){
+                    if(seleccion.has(claveReservaAviso(item.actual||item.anterior)))continue;
+                    if(!esAdministrador())item.motivoBurbuja='Se requiere una sesión de administrador.';
+                    else if(item.requiereInformeCompleto)item.motivoBurbuja='Hay otros cambios en esta reserva. Revísalos en el informe completo.';
+                    else if(item.fuente_vigente && item.fuente_vigente.estado!=='verificada')item.motivoBurbuja='Falta verificar la reserva en el Libro vigente.';
+                    else if(item.requiereConfirmarEstadia)item.motivoBurbuja='Confirma la estadía en el informe antes de actualizarla.';
+                    else if(item.accionable && root.haikuTienePermiso?.(item.tipo==='nueva'?'reservas.crear':'reservas.editar')===false)item.motivoBurbuja='Tu cuenta no tiene permiso para guardar este cambio.';
+                    else if(item.tipo==='modificacion'&&!item.sistema)item.motivoBurbuja='No se pudo vincular la estadía con seguridad. Revisa el informe.';
+                    else item.motivoBurbuja='El cambio necesita revisión en el informe antes de incorporarlo.';
+                }
+            }
             aviso.incorporacion=incorporacion;
             if(seleccion.size){
                 // El guardado comprueba las estadías elegidas. La lista conserva

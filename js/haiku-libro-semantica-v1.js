@@ -286,6 +286,8 @@
     // permite descartar a nadie. No interpreta estados, servicios ni pagos.
     function notaAdministrativaTitular(texto) {
         const t = normalizar(texto);
+        // Algunas anotaciones del Libro llegan sin espacios desde Excel.
+        if (/^revisar\s*(?:el\s*)?valor\s*(?:sin|con)\s*iva[.!]?$/u.test(t)) return true;
         const registro = /^(?:(?:check[\s-]*in|check[\s-]*out)(?:\s+(?:en\s+)?acordeon\b|\s+(?:cb|realizad[oa]|pendiente)\b)|reserva\s+(?:(?:en\s+)?acordeon|reagendada|realizada|modificada)\b)/;
         const tarifa = /^(?:(?:tarifa|descuento|precio)\s+(?:de\s+descuento|especial|autorizad[oa]|acordad[oa])\b|autorizado\s*por\b|se\s+le\s+respeta\s+(?:el\s+)?(?:precio|tarifa)\b)/;
         const gestion = /^(?:(?:se\s+(?:(?:les?|ne)\s+)?)?(?:presto|prestaron|entregaron|repuso|repone|guardo|puso)\s+|s\.?\s+entrego\b|(?:debe\s+)?present(?:a|o|ar)\s+(?:pdi|pasaporte|documento)\b|(?:dar\s+prioridad\s+en|extender\s+(?:una|\d+)\s+noche|modificada\s+la\s+estadia)\b)/;
@@ -321,7 +323,10 @@
                 limpio.match(/^([\p{L}][\p{L}\p{M}\s.'’()-]+?)\s*:?\s*(\d{1,2}\.?\d{3}\.?\d{3}(?:-[\dkK]|[kK]))$/u);
             return junto&&clasificar(junto[1].trim())==='posible_titular'?[junto[1].trim(),junto[2]]:[limpio];
         });
-        return campos.map(texto=>{
+        return campos.map((texto,posicion)=>{
+            // «Nombre:» sólo identifica al titular al comienzo del bloque.
+            // Una etiqueta de contacto, factura o acompañante posterior no cuenta.
+            if(mejorado && posicion===0)texto=texto.replace(/^nombre\s*[:：]\s*(?=\p{L})/iu,'Titular: ');
             let tipo=clasificar(texto);
             const rolExplicito=rolNoTitular(texto,mejorado);
             // El bloque de facturación puede abarcar varias líneas. Sus nombres,
