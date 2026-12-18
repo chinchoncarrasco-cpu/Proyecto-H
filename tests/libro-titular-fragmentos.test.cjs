@@ -263,3 +263,14 @@ test('dos bloques distintos de estadía en el mismo día siguen necesitando revi
  assert.equal(h.anotaciones.filter(a=>a.tipo==='reserva_por_identificar').length,2);
  assert.ok(h.anotaciones.every(a=>a.motivo_identificacion.includes('más de un bloque')));
 });
+
+test('el campo Nombre al comienzo identifica al huésped y la instrucción sobre IVA no compite como titular',()=>{
+ for(const nota of ['REVISARVALORSIN IVA','Revisar valor sin IVA','REVISAR EL VALOR CON IVA']){
+  const texto='Nombre: Ana Prueba//Rut: Pasaporte ficticio//Correo: reserva@example.test//Cantidad de personas: 3//DEJARBATAS//'+nota;
+  const reserva=normalizar(texto).reservas[0];
+  assert.equal(reserva.titular,'Ana Prueba');
+  assert.ok(reserva.texto_original.includes(nota));
+  assert.equal(normalizar(nota).reservas.length,0);
+ }
+ assert.equal(normalizar('Ana Prueba//2 ADL//Nombre: Otra Persona').reservas[0].titular,'Ana Prueba');
+});

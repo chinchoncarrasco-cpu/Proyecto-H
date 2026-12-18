@@ -135,7 +135,7 @@
         const pendienteAnterior=x=>x.detectado_generacion!=null&&x.detectado_generacion!==r.libro_actual?.generacion;
         const agregar=(origen,titulo,reserva,detalles)=>{
             const caso={titulo,reserva:`${breve(reserva?.titular||'Nombre no indicado',60)} · CAB ${reserva?.cabana??'—'}`,
-                detalles,fechaIngreso:reserva?.fecha_checkin,detectadoEn:origen.detectado_en||r.generado_en};
+                detalles,motivoBurbuja:origen.motivoBurbuja,fechaIngreso:reserva?.fecha_checkin,detectadoEn:origen.detectado_en||r.generado_en};
             casos.push(caso);porOrigen.set(origen,caso);
         };
         for(const x of lista(r.nuevas)) {
@@ -691,6 +691,7 @@
                 if(caso.reserva)nodo(bloque,'p','haku-libro-auto__reserva',caso.reserva);
                 const detalles=nodo(bloque,'dl','haku-libro-auto__detalles');
                 for(const d of caso.detalles){nodo(detalles,'dt','',d.etiqueta);nodo(detalles,'dd','',d.texto);}
+                if(caso.motivoBurbuja)nodo(bloque,'p','haku-libro-auto__aviso',caso.motivoBurbuja);
             };
             function mostrarDetalleListo(panel,grupo) {
                 const linea=(padre,etiqueta,propuesto,anterior)=>{
@@ -1122,11 +1123,11 @@
                     for(const b of botonesIncorporar){b.textContent='Incorporando…';b.setAttribute('aria-busy','true');}
                     try{
                         const fin=await api.incorporarDesdeAviso(resultado,mostrarProgreso),resumen=resumenGuardado(fin);
-                        const pendientes=resultado?.soloNovedades?[]:lista(fin?.pendientes);finalizado=true;
+                        const pendientes=lista(fin?.pendientes);finalizado=true;
                         vistaCambios.hidden=true;
                         if(vistaFechas)vistaFechas.hidden=true;
                         if(resumen)mostrarRecibo(fin,resumen);
-                        else estadoGuardado.textContent=resultado?.soloNovedades?'Cambios guardados.':pendientes.length?'':'Ingresos de este aviso revisados.';
+                        else estadoGuardado.textContent=pendientes.length?'Quedan cambios por revisar.':resultado?.soloNovedades?'Revisión terminada sin nuevos cambios guardados.':'Ingresos de este aviso revisados.';
                         bloquePendientes.hidden=!pendientes.length;
                         presentarPendientes(bloquePendientes,pendientes);
                         posicionarAviso();cuerpoAviso.scrollTop=0;

@@ -720,3 +720,24 @@ test('la burbuja arranca en cero incluso si hay historial, con o sin conexión',
         assert.equal((await api.obtenerResultadoAviso()).nuevas.length,2);
     }
 });
+
+test('la burbuja ofrece incorporar un estado verificado y explica cuando requiere revisión',async()=>{
+ for(const caso of ['listo','sin vínculo','mixto','sin permiso']){
+  const actual={...row,id:'prueba',estado_confirmacion:'confirmada_por_color'};
+  const cambios=[{campo:'estado_confirmacion',antes:'pendiente_por_color',ahora:actual.estado_confirmacion}];
+  if(caso==='mixto')cambios.push({campo:'correo',antes:'a',ahora:'b'});
+  const informe=res({libro_actual:{generacion:2},modificadas:[{actual,cambios}]});
+  const h=interfaz(async()=>informe,{proyectar:true});
+  h.window.haikuSesion={usuario:{activo:true},roles:['administrador']};
+  h.window.haikuTienePermiso=()=>caso!=='sin permiso';
+  h.window.HAIKU_LIBRO_CONSULTAS={revalidarCambiosDetectados:async items=>({
+   items:items.map(x=>({...x,accionable:caso!=='sin vínculo',sistema:caso==='sin vínculo'?null:{id:'estadia'}})),resueltos:[]})};
+  const api=h.window.HAIKU_ASISTENTE_LIBRO_ACTUALIZACION_V1;
+  const aviso=await api.obtenerResultadoAviso({soloBurbuja:true});
+  assert.equal(api.puedeIncorporar(aviso),caso==='listo',caso);
+  const motivo=aviso.modificadas[0].motivoBurbuja;
+  if(caso==='listo')assert.equal(motivo,undefined);
+  else assert.match(motivo,caso==='mixto'?/otros cambios/:caso==='sin permiso'?/permiso/:/vincular/);
+  assert.equal(informe.modificadas[0].motivoBurbuja,undefined);
+ }
+});

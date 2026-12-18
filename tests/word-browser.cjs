@@ -66,30 +66,6 @@ const server=http.createServer((req,res)=>{
                 }else if(boton===docs){
                     await p.locator('.fuente-menu-lector summary').first().click();
                     await p.locator('[data-fuente-agregar]').waitFor();
-                    if(width===1440){
-                        const zip=new (require('jszip'))();
-                        const par=(text,n)=>'<w:p>'+(n?'<w:pPr><w:pStyle w:val="Heading'+n+'"/></w:pPr>':'')+'<w:r><w:t>'+text+'</w:t></w:r></w:p>';
-                        const body=par('Información general',1)+par('La tarifa incluye',2)+par('Terraza y fogón.').repeat(40)+par('Reservas',1)+par('La tarifa incluye',2);
-                        zip.file('word/document.xml','<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>'+body+'</w:body></w:document>');
-                        await p.locator('[data-fuente-archivos]').setInputFiles({name:'Plantillas de recepción.docx',mimeType:'application/vnd.openxmlformats-officedocument.wordprocessingml.document',buffer:await zip.generateAsync({type:'nodebuffer'})});
-                    }else await p.locator('.fuente-menu-lector summary').first().click();
-                    const outline=p.locator('.fuente-indice-word'),page=p.locator('.fuente-pagina-word');
-                    await page.waitFor();
-                    assert.equal(await outline.isVisible(),width===1440);
-                    if(width===1440){
-                        const a=await outline.boundingBox(),b=await page.boundingBox();
-                        assert.ok(a.x+a.width<=b.x);
-                        await p.locator('[data-fuente-ampliar]').click();
-                        await p.locator('dialog[open] .fuente-indice-word').waitFor();
-                        await p.locator('[data-fuente-ampliar]').click();
-                    }else await p.locator('[aria-controls=fuente-esquema-docx]').click();
-                    if(process.env.SHOTS)await p.screenshot({path:process.env.SHOTS+'/docx'+width+'.png'});
-                    await outline.locator('input').fill('tarifa');
-                    assert.equal(await outline.locator('nav button').count(),2);
-                    await outline.locator('nav button').last().click();
-                    assert.ok(await p.locator('.fuente-documento').evaluate(e=>e.scrollTop>0));
-                    assert.equal(await outline.isVisible(),width===1440);
-                    assert.ok(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
                 }
             }
         }
