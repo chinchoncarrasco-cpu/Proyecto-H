@@ -328,6 +328,22 @@ textarea {min-height:59px; resize:vertical}
   #detail-body #seccion-huespedes .hu-contexto .hu-boton,
   #detail-body #seccion-huespedes .hu-subtitulo .hu-boton {min-height:33px}
 }
+
+:root {
+  --continuing:#2a7554; --arrival:#375f9b; --pending:#65aab3;
+  --checkout:#a6a6a6; --full:#cfa046; --blocked:#a93f45;
+}
+:root[data-theme="dark"] {
+  --continuing:#16482f; --arrival:#223557; --pending:#204f5b;
+  --checkout:#383b42; --full:#4d3822; --blocked:#772e38;
+}
+.region[data-booked] .cab-label {fill:white;stroke:#18212d;stroke-width:3;stroke-linejoin:round}
+.region .clean-dot {stroke:var(--paper);stroke-width:1.6}
+#stay-key {position:relative;margin-left:auto;z-index:6}
+#stay-key summary {cursor:pointer;font-weight:700;color:var(--ink);padding:4px}
+#stay-key section {position:absolute;right:0;bottom:calc(100% + 8px);width:min(230px,85vw);padding:12px;display:grid;gap:8px;background:var(--paper);color:var(--ink);border:1px solid var(--line);border-radius:10px;box-shadow:0 4px 20px #0003;font-size:12px}
+#stay-key i {width:18px;height:12px;border:1px solid var(--outline);border-radius:3px}
+@media(max-width:680px){.workspace > footer{flex-wrap:wrap;gap:6px 10px}.workspace > footer .web-help{display:none}}
 </style>
 </head>
 <body>
@@ -442,8 +458,19 @@ textarea {min-height:59px; resize:vertical}
       <div id="detail-body"></div>
     </aside>
   </div>
-  <footer aria-label="Estados de aseo">
+  <footer aria-label="Limpieza y reservas">
     <span><i class="aura ready"></i>Lista</span><span><i class="aura working"></i>En proceso</span><span><i class="aura waiting"></i>Pendiente</span>
+    <details id="stay-key"><summary>Reservas</summary><section>
+      <span><i style="background:var(--continuing)"></i>Hospedada · Check-in</span>
+      <span><i style="background:var(--arrival)"></i>Confirmada</span>
+      <span><i style="background:var(--pending)"></i>Por confirmar</span>
+      <span><i style="background:var(--checkout)"></i>Check-out</span>
+      <span><i style="background:var(--full)"></i>Full Day</span>
+      <span><i style="border-style:dashed;background:var(--free)"></i>Disponible</span>
+      <span><i style="background:var(--blocked)"></i>Bloqueada / fuera de servicio</span>
+      <span><i style="background:linear-gradient(120deg,var(--checkout) 50%,var(--arrival) 50%)"></i>Salida / ingreso</span>
+      <small>Los puntos indican el estado del aseo.</small>
+    </section></details>
     <span class="web-help">Arrastra para mover · Ctrl + rueda para acercar</span>
   </footer>
 </main>
@@ -1465,20 +1492,45 @@ function stay(row) {
 function isCheckedOut(stayId, checkoutTime) {
   return Boolean(checkoutTime || data().ocupacion_estadias?.[stayId]?.checked_out);
 }
+function bookingParts(row) {
+  if (!row) return [{label:'Sin datos',tone:'unknown'}];
+  const kinds = {
+    'sale-ingresa':['salida','ingreso'], 'libre-ingresa':['ingreso'],
+    'sale-libre':['salida'], continua:['continua'], fullday:['fullday']
+  }[row.estado_operativo];
+  if (!kinds) {
+    const [label,tone] = states[row.estado_operativo] || ['Sin datos','unknown'];
+    return [{label,tone}];
+  }
+  return kinds.map(kind => {
+    const info = data().ocupacion_estadias?.[row[kind+'_estadia_id']] || {};
+    const outgoing = kind === 'salida';
+    const done = info.checked_out || (outgoing && row.salida_checkout_en);
+    const inside = info.hospedada || (kind === 'ingreso' && row.ingreso_checkin_en);
+    const [label,tone] = done ? ['Check-out','checkout']
+      : kind === 'fullday' ? ['Full Day','full']
+      : inside ? ['Hospedada','continuing']
+      : info.estado === 'pendiente' ? ['Por confirmar','pending']
+      : info.estado === 'confirmada' ? ['Confirmada','arrival']
+      : states[outgoing ? 'sale-libre' : kind === 'ingreso' ? 'libre-ingresa' : row.estado_operativo];
+    const dates = [info.ingreso,info.salida].map(d => d?.split('-').reverse().join('/'));
+    const range = dates.every(Boolean) ? dates.join(' → ') : '';
+    return {label,tone,kind,range,name:row[kind+'_titular']};
+  });
+}
 function cabinState(row) {
-  if (!row) return ['Sin datos', 'unknown'];
-  if (hasHostedDeparture(row)) return ['Hospedado', 'continuing'];
-  const departureOnly = row.estado_operativo === 'sale-libre';
-  const checkoutTime = departureOnly ? row.salida_checkout_en : null;
-  if (isCheckedOut(stay(row)?.stay, checkoutTime)) {
-    if (departureOnly && cleaning(row)[1] === 'ready') return states['libre-libre'];
-    return ['Check-out', 'checkout'];
+  const parts = bookingParts(row);
+  return [parts.map(p=>p.label).join(' / '),parts[0].tone,parts[1]?.tone];
+}
+function bookingFill(defs,number,left,right) {
+  if (!right) return 'var(--'+left+')';
+  const id='turnover-'+number;
+  const gradient=createSvg('linearGradient',{id,x1:0,y1:.31,x2:1,y2:.69});
+  for (const [offset,color] of [['49%',left],['49%','outline'],['51%','outline'],['51%',right]]) {
+    gradient.append(createSvg('stop',{offset,'stop-color':'var(--'+color+')'}));
   }
-  if (['libre-ingresa','sale-ingresa'].includes(row.estado_operativo)) {
-    if (row.ingreso_checkin_en) return ['Check-in', 'continuing'];
-    if (data().ocupacion_estadias?.[row.ingreso_estadia_id]?.hospedada === true) return ['Hospedado', 'continuing'];
-  }
-  return states[row.estado_operativo] || ['Sin datos', 'unknown'];
+  defs.append(gradient);
+  return 'url(#'+id+')';
 }
 function cleaning(row) {
   if (row?.aseo_estado === 'completado' || row?.aseo_estado === 'verificado' || row?.aseo_ultimo_listo) return ['Lista', 'ready'];
@@ -1498,15 +1550,12 @@ function draw() {
   clearParking.hidden = state.filter !== 'parking' || data().permisos.vehiculo !== true;
   clearParking.disabled = !parkingVehicles().length;
   const definitions = createSvg('defs');
-  const light = createSvg('radialGradient', { id:'cabin-light', cx:'.55', cy:'.43', r:'.64' });
-  light.append(createSvg('stop', { offset:'0%', 'stop-color':'#ffe3a3', 'stop-opacity':.20 }),
-    createSvg('stop', { offset:'100%', 'stop-color':'#ffe3a3', 'stop-opacity':0 }));
-  definitions.append(light);
+
   const nodes = [definitions, createSvg('text', { x:144, y:942, class:'river' }, 'Río Maipo')];
   const filter = state.filter;
   for (const [ref, c] of Object.entries(geometry.cabins)) {
     const row = cabinRow(c.number);
-    const [title, fill] = cabinState(row);
+    const [title, fill, nextTone] = cabinState(row);
     const enabled = filter === 'all' || filter === 'cabins';
     const noteCount = summaryNotes(c.number).length;
     const serviceCount = cabinAgenda(c.number).length;
@@ -1514,19 +1563,20 @@ function draw() {
     const servicesLabel = serviceCount ? ' · ' + serviceCount + (serviceCount === 1 ? ' servicio agendado' : ' servicios agendados') : '';
     const g = enabled ? region(ref, c.title + ' · ' + title + notesLabel + servicesLabel)
       : createSvg('g', { class:'region', 'aria-hidden':'true', 'pointer-events':'none' });
-    const shape = createSvg('polygon', { points:poly(c.corners), class:'footprint', fill:'var(--' + fill + ')' });
+    const shape = createSvg('polygon', { points:poly(c.corners), class:'footprint', fill:bookingFill(definitions,c.number,fill,nextTone) });
     if (!enabled) shape.style.pointerEvents = 'none';
     g.append(shape);
-    if (fill !== 'checkout' && (fill === 'continuing' || row?.ingreso_checkin_en)) {
-      g.append(createSvg('polygon', { points:poly(c.corners), fill:'url(#cabin-light)', 'pointer-events':'none' }));
-    }
+    if (fill === 'free') shape.setAttribute('stroke-dasharray','5 4');
+    if (!['free','unknown'].includes(fill)) g.setAttribute('data-booked','');
     if (enabled) {
       const [, tone] = cleaning(row);
       if (tone) {
         const dot = { cx:c.dot[0], cy:c.dot[1], class:tone, fill:'var(--tone)', 'pointer-events':'none' };
-        g.append(createSvg('circle', { ...dot, r:9, opacity:.24 }), createSvg('circle', { ...dot, r:4.5 }));
+        g.append(createSvg('circle', { ...dot, r:9, opacity:.24 }), createSvg('circle', { ...dot, class:tone+' clean-dot', r:5 }));
       }
-      g.append(textAt(c.title, c.center, 16));
+      const label = textAt(c.title,c.center,16);
+      label.classList.add('cab-label');
+      g.append(label);
       if (noteCount) g.append(summaryNoteBadge(c));
       if (serviceCount) g.append(scheduledServiceBadge(c));
     }
@@ -3214,7 +3264,12 @@ function tooltipFor(id) {
   if (id?.startsWith('c') && Object.hasOwn(geometry.cabins,id)) {
     const cabin = geometry.cabins[id];
     const ref = stay(cabinRow(cabin.number));
-    const title = ref ? [ref.title || cabinGuest(ref)?.nombre,cabinStayCounts(ref)].filter(Boolean).join(' · ') : '';
+    const parts = bookingParts(cabinRow(cabin.number));
+    const title = parts.map(p => [
+      parts.length === 2 ? (p.kind === 'salida' ? 'Sale' : 'Ingresa') : '',
+      p.name || (parts.length === 1 && ref ? cabinGuest(ref)?.nombre : ''),
+      p.label, p.range, parts.length === 1 && ref ? cabinStayCounts(ref) : ''
+    ].filter(Boolean).join(' · ')).join('\n');
     const notes = summaryNotes(cabin.number);
     const agenda = cabinAgenda(cabin.number);
     if (!notes.length && !agenda.length) return title;
@@ -3395,6 +3450,9 @@ function resizeCamera() {
   boundsCamera();
 }
 new ResizeObserver(resizeCamera).observe(viewport);
+const stayKey = byId('stay-key');
+document.addEventListener('pointerdown',e=>{ if (!stayKey.contains(e.target)) stayKey.open=false; });
+document.addEventListener('keydown',e=>{ if (e.key==='Escape') stayKey.open=false; });
 byId('reload').onclick = refresh;
 byId('add').onclick = showAdd;
 byId('vehicle-favorites').onclick = () => { if (!state.saving) void showVehicleFavorites(); };
