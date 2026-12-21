@@ -231,7 +231,7 @@
         frame.setAttribute("data-haiku-mapa-interno", "");
         frame.setAttribute("sandbox", "allow-scripts allow-forms");
         frame.referrerPolicy = "no-referrer";
-        frame.src = "assets/mapa/recinto.html?v=25";
+        frame.src = "assets/mapa/recinto.html?v=26";
         user = identity();
         // Read today's map while the sandboxed document loads.
         initialSnapshot = query("snapshot", {});
@@ -357,7 +357,7 @@
     }).observe(root,{attributes:true,attributeFilter:["data-haiku-tema"]});
     document.addEventListener("visibilitychange", () => { sync(); refresh(); });
     document.addEventListener("haiku:resumen-datos-actualizados", refresh);
-    window.setInterval(refresh, 45000);
+    window.setInterval(() => { if (!document.hidden) refresh(); }, 30000);
     showMap(activeMap);
     sync();
 })();
