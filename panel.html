@@ -3,6 +3,8 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <link rel="preload" as="script" href="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2">
+    <link rel="preconnect" href="https://zqfegylkylxsuoejomow.supabase.co" crossorigin>
     <title>Acceso interno</title>
     <link rel="icon" type="image/svg+xml" href="assets/pestana-anonima.svg">
     <style>
@@ -30,15 +32,16 @@
                 });
             }
             try {
-                const [respuesta] = await Promise.all([
-                    fetch("./index.html", { cache: "no-cache" }),
+                const [{respuesta, plantilla}] = await Promise.all([
+                    fetch("./index.html", { cache: "no-cache" }).then(async respuesta => ({ respuesta, plantilla: await respuesta.text() })),
                     cargarScript("https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2")
                 ]);
                 if (!window.supabase || typeof window.supabase.createClient !== "function") throw new Error("supabase-js no quedó disponible en window.supabase");
                 if (!respuesta.ok) throw new Error(`No fue posible cargar index.html (${respuesta.status})`);
                 // Conservar la caché de recursos entre recargas de una misma publicación.
-                const version = Date.parse(respuesta.headers?.get("last-modified")) || Date.now();
-                let html = await respuesta.text();
+                const version = Date.parse(respuesta.headers?.get("last-modified"))
+                    || encodeURIComponent(respuesta.headers?.get("etag") || "") || Date.now();
+                let html = plantilla;
                 html = html.replace(/<title>\s*Haiku\s*<\/title>/i, '<title>Panel interno</title>');
                 html = html.replace(/<link rel="icon" type="image\/svg\+xml" href="([^"]+)" data-haku-favicon>/,
                     '<link rel="icon" type="image/svg+xml" href="assets/pestana-anonima.svg" data-haku-favicon="$1">');
@@ -152,6 +155,18 @@
                     html = html.replace('<html ', '<html data-haku-mobile-assistant="1" ');
                     html = html.replace('</head>', `<style>html[data-haku-mobile-assistant="1"] body>.sites-shell-topbar,html[data-haku-mobile-assistant="1"] body>.sites-shell-sidebar{display:none!important}html[data-haku-mobile-assistant="1"] body>.sites-shell-main{visibility:hidden;pointer-events:none}html[data-haku-mobile-assistant="1"]:not(.haku-mobile-assistant-ready) .haiku-asistente-root{visibility:hidden!important;pointer-events:none!important}</style>\n<link rel="stylesheet" href="css/haku-mobile-assistant-v1.css?v=${version}">\n<script src="js/haku-mobile-assistant-v1.js?v=${version}"><` + '/script>\n</head>');
                 }
+                // document.write puede serializar las descargas. Adelantar los recursos
+                // locales de la plantilla final sin cambiar el orden de ejecución.
+                const anticipos = new Set();
+                for (const [,ruta] of html.matchAll(/<link\s+rel="stylesheet"\s+href="(css\/[\w./-]+\.css(?:\?[^"<>\s]*)?)"/g)) {
+                    if (anticipos.size >= 6) break;
+                    anticipos.add('<link rel="preload" as="style" href="' + ruta + '">');
+                }
+                for (const [,ruta] of html.matchAll(/<script\s+src="(js\/[\w./-]+\.js(?:\?[^"<>\s]*)?)"/g)) {
+                    if (anticipos.size >= 18) break;
+                    anticipos.add('<link rel="preload" as="script" href="' + ruta + '">');
+                }
+                html = html.replace("<head>", () => "<head>\n" + [...anticipos].join("\n"));
                 document.open(); document.write(html); document.close();
             } catch (error) {
                 console.error("PANEL · No fue posible iniciar versión Supabase:", error);
