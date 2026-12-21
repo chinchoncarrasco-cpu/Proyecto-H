@@ -468,7 +468,6 @@ textarea {min-height:59px; resize:vertical}
       <span><i style="background:var(--full)"></i>Full Day</span>
       <span><i style="border-style:dashed;background:var(--free)"></i>Disponible</span>
       <span><i style="background:var(--blocked)"></i>Bloqueada / fuera de servicio</span>
-      <span><i style="background:linear-gradient(120deg,var(--checkout) 50%,var(--arrival) 50%)"></i>Salida / ingreso</span>
       <small>Los puntos indican el estado del aseo.</small>
     </section></details>
     <span class="web-help">Arrastra para mover · Ctrl + rueda para acercar</span>
@@ -1520,17 +1519,10 @@ function bookingParts(row) {
 }
 function cabinState(row) {
   const parts = bookingParts(row);
-  return [parts.map(p=>p.label).join(' / '),parts[0].tone,parts[1]?.tone];
-}
-function bookingFill(defs,number,left,right) {
-  if (!right) return 'var(--'+left+')';
-  const id='turnover-'+number;
-  const gradient=createSvg('linearGradient',{id,x1:0,y1:.31,x2:1,y2:.69});
-  for (const [offset,color] of [['49%',left],['49%','outline'],['51%','outline'],['51%',right]]) {
-    gradient.append(createSvg('stop',{offset,'stop-color':'var(--'+color+')'}));
-  }
-  defs.append(gradient);
-  return 'url(#'+id+')';
+  // El huésped alojado tiene prioridad. Tras la salida se muestra el nuevo ingreso.
+  const current = parts.find(p => p.tone === 'continuing' && p.kind === 'ingreso')
+    || parts.find(p => p.tone === 'continuing') || parts[parts.length - 1];
+  return [current.label,current.tone];
 }
 function cleaning(row) {
   if (row?.aseo_estado === 'completado' || row?.aseo_estado === 'verificado' || row?.aseo_ultimo_listo) return ['Lista', 'ready'];
@@ -1555,7 +1547,7 @@ function draw() {
   const filter = state.filter;
   for (const [ref, c] of Object.entries(geometry.cabins)) {
     const row = cabinRow(c.number);
-    const [title, fill, nextTone] = cabinState(row);
+    const [title, fill] = cabinState(row);
     const enabled = filter === 'all' || filter === 'cabins';
     const noteCount = summaryNotes(c.number).length;
     const serviceCount = cabinAgenda(c.number).length;
@@ -1563,7 +1555,7 @@ function draw() {
     const servicesLabel = serviceCount ? ' · ' + serviceCount + (serviceCount === 1 ? ' servicio agendado' : ' servicios agendados') : '';
     const g = enabled ? region(ref, c.title + ' · ' + title + notesLabel + servicesLabel)
       : createSvg('g', { class:'region', 'aria-hidden':'true', 'pointer-events':'none' });
-    const shape = createSvg('polygon', { points:poly(c.corners), class:'footprint', fill:bookingFill(definitions,c.number,fill,nextTone) });
+    const shape = createSvg('polygon', { points:poly(c.corners), class:'footprint', fill:'var(--' + fill + ')' });
     if (!enabled) shape.style.pointerEvents = 'none';
     g.append(shape);
     if (fill === 'free') shape.setAttribute('stroke-dasharray','5 4');
