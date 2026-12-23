@@ -214,6 +214,15 @@
                 porCampo.set(cambio.campo,previo?{...cambio,antes:previo.antes}:structuredClone(cambio));
             }
             const fusion={...anterior,...deteccion,actual:nuevo.actual,cambios:[...porCampo.values()]};
+            if(fusion.tipo==='nueva'&&porCampo.has('fecha_checkout')&&porCampo.has('notas_importantes')){
+                // Se pierde la versión previa al fusionar un alta. Comprobar
+                // antes si la ampliación suprimió alguna indicación de recepción.
+                const node=typeof module!=='undefined'&&module.exports&&typeof require==='function';
+                const memoria=root.HAIKU_LIBRO_MEMORIA_CUENTA_V1||(node&&require('./haiku-libro-memoria-cuenta-v1.js'));
+                const semantica=root.HAIKU_LIBRO_SEMANTICA||(node&&require('./haiku-libro-semantica-v1.js'));
+                fusion.ampliacionComprobada=!lista(anterior.cambios).length&&!anterior.ids_detectados?.length&&
+                    memoria?.comprobarAmpliacion?.(nuevo,semantica)===true;
+            }
             fusion.id=idCambio(fusion);cambios[indice]=fusion;
         }
         return {version:1,actualizado_en:new Date().toISOString(),cambios,
