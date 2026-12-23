@@ -29,19 +29,25 @@ async function ejemplo(){
     window.HAIKU_LIBRO_MEMORIA_CUENTA_V1={sincronizar:async()=>({estado:'cuenta',sinCoincidencia:prueba.modo==='parcial'?1:0})};
     window.HAIKU_LIBRO_CONSULTAS={revalidarCambiosDetectados:async xs=>{
         const items=xs.map(x=>({...x,accionable:true}));
+        const serviciosContexto=[];
         if(prueba.ingresoPDF){
             // La estadía tiene un ingreso verificado y un servicio por resolver.
             const actual={...alta(4).actual,titular:'Ejemplo Ingreso',fecha_checkin:'2026-12-23',
                 fecha_checkout:'2026-12-23',noches:0,tipo_estadia:'full_day'};
             const sistema={id:'estadia-4',reserva_id:'reserva-4',estado_operativo:'sin_checkin'};
             items.push({id:'servicio-4',tipo:'modificacion',actual,sistema,fuente_vigente:{estado:'verificada'},
-                accionable:false,cambios:[{campo:'servicios'}],
-                alertaServicio:'Tonel de madera · Confirma el día y la cantidad de personas.'});
+                accionable:false,cambios:[{campo:'servicios'}]});
+            // La alerta se calcula al clasificar. El resultado de la revalidación
+            // todavía no tiene alertaServicio en la ficha del Full Day.
+            serviciosContexto.push({item_id:'tonel-4',canonico:true,reserva:actual,estado:'revisar',ingresoPendiente:true,
+                servicio:{concepto:'tonel'},lectura:{razones:['Falta una fecha inequívoca del servicio.',
+                    'Falta indicar cuántas personas usarán el servicio.']}});
             items.push({id:'cancelacion-10',tipo:'cancelacion',estado:'pendiente',accionable:false,
                 anterior:{...alta(10).actual,titular:'Ejemplo Cancelación'},
                 sistema:{id:'estadia-10',reserva_id:'reserva-10',estado_operativo:'sin_checkin'}});
         }
-        return {items,resueltos:[],reservas:items.filter(x=>x.accionable).map(x=>x.actual),comparacion:[]};
+        return {items,resueltos:[],reservas:items.filter(x=>x.accionable).map(x=>x.actual),comparacion:[],
+            serviciosContexto,revisionServicios:{reservas:serviciosContexto.map(x=>x.reserva)}};
     }};
     const cliente={auth:{getSession:async()=>({data:{session:{user:{id:'demo'}}}})},
         from:()=>({select(){return this;},gte(){return this;},lte(){return this;},in(){return this;},order(){return this;},
@@ -188,7 +194,19 @@ async function comprobarNovedadesPDF(p,aviso,comprobar,conPendientes){
                 ]
             })};
     },conPendientes);
+    if(conPendientes){
+        // El aviso al recibir el PDF y el acceso manual exponen el mismo lote.
+        const lote=aviso.getByRole('button',{name:'Incorporar (5)',exact:true});
+        await p.evaluate(()=>HAIKU_LIBRO_MEMORIA_V1.actualizar({informeCloudbeds:true}));
+        await lote.waitFor();
+        const automatico=await aviso.innerText();
+        await aviso.getByRole('button',{name:'Cerrar',exact:true}).click();
+        await p.locator('#haku-bubble-abrir').click();
+        await lote.waitFor();
+        assert.equal(await aviso.innerText(),automatico);
+    }
     await comprobar.click();
+    await comprobar.click({trial:true});
     const bloque=aviso.locator('details.haku-libro-auto__novedades-pdf');
     await bloque.waitFor();
     assert.match(await bloque.locator('summary').innerText(),/Novedades del PDF \(3\)/);
@@ -213,7 +231,7 @@ async function comprobarNovedadesPDF(p,aviso,comprobar,conPendientes){
         assert.equal(await revision.locator('summary').innerText(),'Requieren revisión (2)');
         assert.match(await revision.innerText(),/Amalia Robles/);
         const servicio=revision.locator('li').filter({hasText:'Ejemplo Ingreso · CAB 4'});
-        assert.match(await servicio.innerText(),/Tonel de madera/);
+        assert.match(await servicio.innerText(),/Tonel de madera · Confirma el día y la cantidad de personas/);
         assert.ok(await aviso.evaluate(el=>[el,...el.querySelectorAll('.haku-libro-auto__cuerpo,button')]
             .every(e=>e.scrollWidth<=e.clientWidth+1)),'Las novedades y el lote deben caber sin desplazamiento horizontal');
         if(process.env.HAKU_BUBBLE_CAPTURAS){

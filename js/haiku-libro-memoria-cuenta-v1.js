@@ -185,8 +185,20 @@
         if(r.notas_importantes?.length)return 'Full Day · Compara las notas de la ficha vigente con las de Proyecto H. Falta el texto anterior.';
         return 'Full Day · La memoria no permite identificar el cambio anterior. Compara la ficha con el Libro.';
     }
-    function motivoCuenta(refs,cotejo,r,S){
-        const alertas=refs.filter(x=>esAlerta(x)&&!confirmado(x,cotejo));
+    function motivoCuenta(refs,cotejo,r,S,base){
+        // Un PDF local posterior puede aclarar solo la confirmación de la
+        // misma ficha. La cifra de personas no viaja en la memoria de cuenta.
+        const aclaraConfirmacion=x=>{
+            const d=detalleSeguro(x.detalle);
+            return d?.fuente==='pdf'&&d.confirmacion&&!d.personas&&!d.fechas&&!d.grupo&&
+                x.huella===base.huella&&instante(x)>0&&cotejo?.pdf&&cotejo.idReserva&&
+                cotejo.estado==='revisar'&&Number.isSafeInteger(cotejo.totalSugerido)&&cotejo.totalSugerido>0&&
+                cotejo.leido>instante(x)&&(!x.pdf||x.pdf.emitido<=cotejo.leido)&&
+                vigentePDF(cotejo.leido,diaChile.format(Date.now()))&&
+                r.estado_confirmacion===d.confirmacion[0]+'_por_color'&&!r.reparto_grupo&&!r.huespedes_grupo&&
+                r.adultos==null&&r.ninos==null&&r.huespedes_total==null;
+        };
+        const alertas=refs.filter(x=>esAlerta(x)&&!confirmado(x,cotejo)&&!aclaraConfirmacion(x));
         if(cotejo?.estado==='conflicto'&&cotejo.identidadEnConflicto&&cotejo.motivo)return cotejo.motivo;
         if(alertas.length&&cotejo?.pdf){
             if(alertas.some(x=>instante(x)>cotejo.leido))
@@ -220,7 +232,7 @@
             refs.every(x=>x.huella===base.huella&&x.desde===base.desde&&x.hasta===base.hasta&&
                 (x.tipo==='revision'&&x.campos===0||x.tipo==='cambio'&&x.campos>0&&!(x.campos&~camposSalida)));
     }
-    function reconstruir(refs,r,S,cotejo){
+    function reconstruir(refs,r,S,cotejo,base){
         const informe=refs.some(x=>x.tipo==='revision'&&x.campos===CONFLICTO_INFORME);
         const alta=informe||refs.some(x=>x.tipo==='alta');
         const regulares=refs.filter(x=>x.tipo!=='revision'&&x.campos<FRAGMENTO);
@@ -242,7 +254,7 @@
         }
         // Una referencia antigua de revisión puede venir sola o junto a
         // cambios verificables. Nunca inventar el dato retirado o autorizarlo.
-        const alertaMemoria=motivoCuenta(refs,cotejo,r,S);
+        const alertaMemoria=motivoCuenta(refs,cotejo,r,S,base);
         if(!alta&&!cambios.length&&!alertaMemoria)return null;
         // No inventar un texto anterior vacío: convertiría titular y PAX en notas.
         return {id:'cuenta:'+refs[0].huella,tipo:alta?'nueva':'modificacion',actual:r,
@@ -523,7 +535,7 @@
             }
             const refs=vigentes(todas.filter(x=>x.tipo==='revision'),base,cotejo);
             if(!refs.length)continue;
-            const motivo=motivoCuenta(refs,cotejo,r,w.HAIKU_LIBRO_SEMANTICA);
+            const motivo=motivoCuenta(refs,cotejo,r,w.HAIKU_LIBRO_SEMANTICA,base);
             if(motivo)alertas.set(r.id,motivo);
             if(motivo&&rotulos&&!cotejo&&await rotuloFullDayCorregido(todas,r,w.HAIKU_LIBRO_SEMANTICA,hash,base))
                 rotulos.add(i);
@@ -617,7 +629,7 @@
                 unicos.some(y=>y.clave===k&&x.huella===y.huella&&x.tipo===y.tipo&&x.campos===y.campos)))continue;
             // El alta puede existir únicamente en otro equipo. También es
             // posible que el informe aclare una revisión antigua sin detalle.
-            const recuperada=coinciden.length&&reconstruir(coinciden,r,S,cotejo);
+            const recuperada=coinciden.length&&reconstruir(coinciden,r,S,cotejo,base);
             if(recuperada&&recuperada.alertaMemoria&&!respuesta.parcial&&permiteContrastarSalida(refs,r,base))
                 recuperada.salidaPorContrastar=true;
             if(recuperada?.tipo==='nueva'&&recuperada.alertaMemoria&&!falloPDF&&altaDesdeFicha(r,refs,base,recibos,S))

@@ -618,6 +618,27 @@ test("Un solape activo en el Libro impide acreditar la ficha por PDF",async()=>{
     assert.notEqual(p.cotejo.consultar(p.r)?.estado,"coincide");
 });
 
+test("Cambio de confirmación en el Libro con mascotas y sin desglose conserva la cifra del PDF solo como referencia",async()=>{
+    const p=panelCotejo({fecha_ingreso_libro:registro,estado_operativo:"sin_checkin",
+        estado_confirmacion:"confirmada_por_color",adultos:null,ninos:null,huespedes_total:null,
+        mascotas:2,notas_importantes:["2MASCOTAS"],analisis_titular:{estado:"identificado"}},relojPDF());
+    const filas=informeCanal({modificar:(a,b)=>{a[0][11]="2";b[0][1]="Confirmation Pending";}});
+    const res=await p.leer(filas);
+    const aviso=p.cotejo.consultar(p.r);
+    assert.equal(aviso.estado,"conflicto");
+    assert.match(aviso.motivo,/Libro confirmada · Cloudbeds pendiente/);
+    assert.match(aviso.motivo,/2 huéspedes según PDF · 2 mascotas en el Libro/);
+    assert.equal(aviso.totalSugerido,undefined);
+    assert.deepEqual(structuredClone(aviso.detalle),{fuente:"pdf",confirmacion:["confirmada","pendiente"]});
+    assert.equal(p.r.huespedes_total,null);
+    assert.equal(res.filas[0].propuestaReserva,null);
+    assert.equal(p.cotejo.estadosParaLote().length,0);
+    const nuevo=informeCanal({sello:"2026-12-23 16:55:00 UTC",modificar:a=>{a[0][11]="2";}});
+    await p.leer(nuevo);
+    assert.equal(p.cotejo.consultar(p.r)?.totalSugerido,2);
+    assert.equal(p.r.mascotas,2);
+});
+
 test("Solo un PDF inequívoco del día sugiere un total sin edades y sin documento de escritura",async()=>{
     const sinPax={fecha_ingreso_libro:registro,estado_operativo:"sin_checkin",
         adultos:null,ninos:null,huespedes_total:null,analisis_titular:{estado:"identificado"}};

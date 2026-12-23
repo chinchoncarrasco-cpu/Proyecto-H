@@ -876,10 +876,14 @@
         return item.sistema?.reserva_id===d.reserva_id||item.sistema?.id===d.id||
             Number(r?.cabana)===Number(d.cabanas.numero)&&r.fecha_checkin===d.fecha_ingreso;
     }
-    function soloNotaOServicio(item,d){
+    function soloNotaOServicio(item,d,revisar){
+        // El clasificador añade la duda de servicio a una copia. Recuperar
+        // solo esa señal, sin descartar campos del registro original.
+        const servicio=item.alertaServicio||revisar.some(({item:x})=>x.alertaServicio&&
+            x.actual===item.actual&&x.id===item.id&&x.sistema===item.sistema&&x.tipo===item.tipo);
         return item.tipo==='modificacion'&&!item.alertaSalida&&!item.alertaCloudbeds&&!item.alertaOcupacion&&
             !item.requiereConfirmarEstadia&&item.sistema?.reserva_id===d.reserva_id&&item.sistema?.id===d.id&&
-            (item.alertaServicio||item.actual?.tipo_estadia==='full_day'&&item.alertaMemoria&&item.actual.notas_importantes?.length)&&
+            (servicio||item.actual?.tipo_estadia==='full_day'&&item.alertaMemoria&&item.actual.notas_importantes?.length)&&
             lista(item.cambios).every(c=>['servicios','notas_importantes','observaciones_libro'].includes(c.campo));
     }
     async function agregarEstados(resumen,pendientes,generacion){
@@ -891,7 +895,7 @@
                 propuestas.some(q=>q!==p&&q.destino?.reserva_id===p.destino.reserva_id))continue;
             // Una actualización de estado que ya entra por el Libro tiene
             // prioridad. Una duda exclusiva de servicio conserva su propia fila.
-            if(lista(pendientes.items).some(i=>coincideDestino(i,p.destino)&&!soloNotaOServicio(i,p.destino)))continue;
+            if(lista(pendientes.items).some(i=>coincideDestino(i,p.destino)&&!soloNotaOServicio(i,p.destino,resumen.revisar)))continue;
             verificados.push(filaEstado(p));
         }
         if(api?.cancelacionParaLote&&cotejo?.permiteCancelacion){
@@ -1522,6 +1526,7 @@
         }
         return {listos:filas,revisar,anteriores,incompleto:incompleto||parcial,sincronizacion,
             fuentePDF:root.HAIKU_CLOUDBEDS_COTEJO_V1?.fuentePDF?.(),
+            incluyeEstadoPDF:propuesta=>actual()&&listos.some(f=>accionesEstado.get(f.item)?.propuesta===propuesta),
             // Las categorías por fecha y los avisos de servicios incluyen
             // también los casos en revisión. Esta proyección es solo visual.
             vistaBurbuja(){
