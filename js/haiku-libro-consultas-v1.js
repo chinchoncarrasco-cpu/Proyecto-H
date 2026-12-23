@@ -2392,10 +2392,10 @@
         return sesion.data.session;
     }
 
-    async function leerEstadiasSistema(cliente, {desde, hasta, focal, reservaIds} = {}) {
+    async function leerEstadiasSistema(cliente, {desde, hasta, focal, reservaIds, vinculosPDF} = {}) {
         const consultaEstadias = () => {
             let consulta=cliente.from("reserva_estadias")
-                .select("id,reserva_id,fecha_ingreso,fecha_salida,estado_estadia,tipo_estadia,fullday_liberado_en,adultos,ninos,huespedes_total,mascotas,cabanas(numero),reservas(id,grupo_reserva_id,titular_nombre,titular_tipo_documento,titular_numero_documento,correo_contacto,telefono_contacto,estado_reserva,observaciones)");
+                .select("id,reserva_id,fecha_ingreso,fecha_salida,estado_estadia,tipo_estadia,fullday_liberado_en,adultos,ninos,huespedes_total,mascotas,cabanas(numero),reservas(id,grupo_reserva_id,titular_nombre,titular_tipo_documento,titular_numero_documento,correo_contacto,telefono_contacto,estado_reserva,observaciones"+(vinculosPDF?",cloudbeds_id":"")+")");
             // El informe histórico sólo necesita el pequeño intervalo de sus cambios.
             // Los clientes de prueba/legacy sin estos filtros conservan el recorrido normal.
             if(reservaIds?.length)consulta=consulta.in('reserva_id',reservaIds);
@@ -2405,6 +2405,12 @@
             return consulta;
         };
         const raw = await paginas(consultaEstadias);
+        // El identificador se coteja sólo durante esta consulta. No se
+        // incorpora al historial, al resultado ni a las referencias de cuenta.
+        if(vinculosPDF)for(const e of raw){
+            const id=String(e.reservas?.cloudbeds_id??'').trim();
+            if(id)vinculosPDF.add(id);
+        }
 
         return raw.map(e => ({
             id: e.id,
@@ -2475,7 +2481,7 @@
         return resultados;
     }
 
-    async function compararSistema(reservas, cliente, q = {}) {
+    async function compararSistema(reservas, cliente, q = {}, vinculosPDF) {
         const detectadasLibro = Array.isArray(reservas) ? reservas.length : 0;
         let validas = (reservas || []).map(normalizarReservaComparacion).filter(esReservaValida);
         const desde = q.desde || validas.map(r => r.fecha_checkin).filter(Boolean).sort()[0];
@@ -2491,7 +2497,7 @@
         // La verificación global de duplicados y las estadías son lecturas
         // independientes. Los informes focalizados también conocen sus cargos.
         const [systemAll, pagos, finanzasInforme, cargosAlojamiento] = await Promise.all([
-            leerEstadiasSistema(cliente, {desde:desdeLectura, hasta:hastaLectura, focal:q.focal}),
+            leerEstadiasSistema(cliente, {desde:desdeLectura, hasta:hastaLectura, focal:q.focal, vinculosPDF}),
             q.incluirFinanzas !== false && (validas.length || q.por_fecha_pago || reservaInforme) ? leerPagosSistema(cliente) : [],
             leerCargosInforme ? leerFinanzasServicios(cliente, [reservaInforme]) : null,
             reservaInforme && q.pagoAlojamientoCloudbeds ? leerCargosAlojamiento(cliente, reservaInforme) : null
@@ -3536,6 +3542,24 @@
             salidaLibro:cotejo?.salidaVerificada?'libro_pdf':'libro',
             cambios:[{campo:'estado_operativo',antes:'hospedada',ahora:'checked_out'}]};
     }
+    function preparacionAltaVigente(registro,estadias){
+        const cambios=registro.cambios||[],r=registro.actual;
+        const nota=cambios.find(c=>c.campo==='notas_importantes');
+        if(!Array.isArray(nota?.antes)||nota.antes.length||
+            JSON.stringify(nota.ahora)!==JSON.stringify(r.notas_importantes))return false;
+        if(!registro.salidaAnteriorAlta)return cambios.length===1;
+        const salida=cambios.find(c=>c.campo==='fecha_checkout'),noches=cambios.find(c=>c.campo==='noches');
+        if(salida?.antes!==registro.salidaAnteriorAlta||salida.ahora!==r.fecha_checkout||
+            noches?.ahora!==r.noches||noches.antes!==(Date.parse(salida.antes)-Date.parse(r.fecha_checkin))/86400000)return false;
+        // El análisis de glosa puede sumar el texto «2 noches → 3 noches».
+        // No absorber ningún otro detalle encontrado después de sincronizar.
+        const extra=cambios.filter(c=>c!==nota&&c!==salida&&c!==noches);
+        const esDuracion=(xs,n)=>Array.isArray(xs)&&xs.length===1&&new RegExp('^'+n+'\\s*noches?$','i').test(xs[0]);
+        if(extra.length&&(extra.length!==1||extra[0].campo!=='observaciones_libro'||
+            !esDuracion(extra[0].antes,noches.antes)||!esDuracion(extra[0].ahora,noches.ahora)))return false;
+        return !estadias.some(s=>s.fecha_checkin===r.fecha_checkin&&s.fecha_checkout===salida.antes&&
+            Number(s.cabana)===Number(r.cabana)&&identidad(r,s).compatible);
+    }
     async function revalidarCambiosDetectados(registros,cliente,{generacion,desdeBurbuja=false}={}){
         let lista=(Array.isArray(registros)?registros:[]).map(r=>r.tipo==='modificacion'||r.tipo==='nueva'&&r.cambios?.length?
             {...r,cambios:cambiosGlosaHistorica(r)}:r);
@@ -3594,7 +3618,14 @@
         const q={desde:fechas[0],hasta:fechas.at(-1),focal:true,incluirFinanzas:false,
             incluirServicios:incluyeServicios||lista.some(r=>r.rotuloFullDayVerificado),
             serviciosOperativos:incluyeServicios||lista.some(operacionesAltaVerificada)};
-        const comparacion=await compararSistema(reservas,cliente,q);
+        const altasPDF=new Map();
+        if(desdeBurbuja)for(const registro of lista){
+            if(!registro.altaDesdeFicha||!registro.actual)continue;
+            const cotejo=root.HAIKU_CLOUDBEDS_COTEJO_V1?.consultar(registro.actual);
+            if(cotejo?.pdf&&cotejo.idReserva)altasPDF.set(registro,String(cotejo.idReserva).trim());
+        }
+        const vinculosPDF=altasPDF.size?new Set():undefined;
+        const comparacion=await compararSistema(reservas,cliente,q,vinculosPDF);
         const conRetirosNotas=new Set(entradas.filter(g=>g.registros.some(r=>(r.cambios||[]).some(c=>
             ['notas_importantes','pagos_pendientes','observaciones_libro'].includes(c.campo)&&c.antes?.length))).map(g=>firmaReservaHistorial(g.reserva)));
         const reservaIds=[...new Set(Array.from(comparacion).filter(x=>x.estado==='asociada'&&conRetirosNotas.has(firmaReservaHistorial(x.libro)))
@@ -3620,14 +3651,19 @@
                 // Un alta pendiente puede recibir cambios después de que otro
                 // operador ya guardó la reserva. Esos campos aún se comprueban.
                 let registro=detectado;
-                // La nota ya forma parte del alta desde la ficha íntegra. No
-                // convertirla en un segundo cambio ni modificar el historial.
+                if(resultado?.estado==='sin_coincidencia'&&vinculosPDF?.has(altasPDF.get(detectado))){
+                    const motivo='El ID de Cloudbeds ya figura en otra reserva de Proyecto H. Revisa el vínculo antes de incorporar.';
+                    items.push({...detectado,accionable:false,estado:'revision',alertaCloudbeds:motivo,
+                        revision:{motivos:[motivo]},proyecto:motivo});
+                    continue;
+                }
+                // La nota ya forma parte del alta desde la ficha íntegra. Si
+                // además hubo una extensión acreditada por el Libro y el PDF,
+                // descartar también una estadía en H con la salida anterior.
                 if(desdeBurbuja&&detectado.altaDesdeFicha&&detectado.alertaMemoria&&
                     grupo.registros.length===1&&resultado?.estado==='sin_coincidencia'&&
                     !resultado.sistema&&!resultado.candidatos?.length&&!resultado.candidatosDetalle?.length&&
-                    detectado.cambios?.length===1&&detectado.cambios[0].campo==='notas_importantes'&&
-                    detectado.cambios[0].antes?.length===0&&
-                    JSON.stringify(detectado.cambios[0].ahora)===JSON.stringify(detectado.actual.notas_importantes)){
+                    preparacionAltaVigente(detectado,comparacion.snapshot.estadias_todas)){
                     registro={...detectado,tipo:'nueva',anterior:null,cambios:[]};
                 }
                 if(detectado.tipo==='nueva'&&resultado?.estado==='asociada'){

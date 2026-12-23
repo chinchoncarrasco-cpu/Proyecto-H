@@ -1112,6 +1112,74 @@
             }))]};
     }
 
+    // Una novedad puede abrir el flujo manual de una estadía identificada.
+    // El adaptador comprueba la vigencia del PDF y revalida antes de guardar.
+    function propuestaEstadoPDF({fila, anterior, actual, proyecto, libro, comparacion} = {}) {
+        const ingreso = anterior === "confirmada" && actual === "hospedada";
+        const confirmar = anterior === "pendiente" && actual === "confirmada";
+        if ((!ingreso && !confirmar) || !fila?.soloLectura || !fila.resumenReservas ||
+            fila.tipo !== "reserva" || fila.estado !== actual || !idCloudbeds(fila.id)) return null;
+        if (fila.multiple || fila.cantidadCabanas > 1)
+            return {motivo:"Revisa la distribución del grupo antes de cambiar el estado."};
+        const registro = fila.pdfCanal?.registro, emitido = fila.pdfCanal?.emitido;
+        const ambigua = f => f.conflicto || f.repetida || f.identidadCompartida;
+        if (!registro || fecha(registro) !== registro || !Number.isSafeInteger(emitido) || emitido <= 0 ||
+            !Number.isFinite(new Date(emitido).getTime()) || ambigua(fila) || fila.origenes?.length !== 2 ||
+            !contextoCompleto(fila) || fecha(fila.entrada) !== fila.entrada || fecha(fila.salida) !== fila.salida ||
+            fila.cantidadCabanas !== 1 || fila.cabanas?.length !== 1 || fila.cabana !== fila.cabanas[0] ||
+            !positivo(fila.cabana) || !positivo(fila.personas) || fila.personas > 32767 ||
+            (Date.parse(fila.salida)-Date.parse(fila.entrada))/86400000 !== fila.noches) return null;
+        const diaPDF = new Intl.DateTimeFormat("sv-SE",{timeZone:"America/Santiago"}).format(emitido);
+        if (registro > diaPDF || (ingreso ? diaPDF !== fila.entrada : diaPDF > fila.entrada)) return null;
+        const ocupa = r => !cancelada(r) && r.estado !== "no_show" &&
+            (mismaCabana(fila,r) || lista(r.cabanas).includes(fila.cabana)) && solapan(fila,r);
+        if (comparacion) {
+            const filas = lista(comparacion).filter(f => f.id === fila.id);
+            if (filas.length !== 1 || ambigua(filas[0]) || filas[0].estado !== actual ||
+                filas[0].pdfCanal?.emitido !== emitido || filas[0].pdfCanal.registro !== registro ||
+                !mismaCabana(fila,filas[0]) || filas[0].entrada !== fila.entrada || filas[0].salida !== fila.salida ||
+                filas[0].personas !== fila.personas || !equivalente(filas[0].titular,fila.titular) ||
+                comparacion.some(f => f !== filas[0] && ocupa(f))) return null;
+        }
+        const hojas = lista(libro?.hojas);
+        if (!proyecto?.disponible || !cobertura(hojas,fila.entrada,"geometria")) return null;
+        const celdas = hojas.flatMap(h => lista(h.reservas));
+        const reservas = (semantica()?.consolidarEstadiasMensuales?.(celdas) || celdas).map(filaLibro);
+        const l = elegirEstadia(fila,reservas,false).fila;
+        const r = l?.reservaLibro;
+        if (!r || !l.geometriaSegura || !equivalente(fila.titular,l.titular) || !mismasFechas(fila,l) ||
+            r.fecha_ingreso_libro !== registro || r.analisis_titular && r.analisis_titular.estado !== "identificado" ||
+            r.advertencias?.length || r.advertencias_validacion?.length || r.continuidad_mensual_por_revisar ||
+            r.noches_extension_ambigua || r.cancelaciones_contradictorias?.length ||
+            r.reparto_grupo || r.huespedes_grupo || reservas.some(x => x !== l && ocupa(x)) ||
+            !["full_day","fullday","alojamiento"].includes(r.tipo_estadia) || fila.fullDay && !l.fullDay ||
+            (l.fullDay ? l.entrada !== l.salida : l.entrada >= l.salida) ||
+            l.noches != null && l.noches !== (l.fullDay ? 0 : fila.noches) ||
+            l.nochesTexto != null && Number(l.nochesTexto) !== l.noches) return null;
+        const ocupacionSegura = x => !x.ocupacion_contradictoria && totalLocal(x) === fila.personas &&
+            [x.adultos,x.ninos,x.huespedes_total].every(n => n == null || n === 0 || positivo(n)) &&
+            (positivo(x.adultos) ? x.adultos + (x.ninos ?? 0) === fila.personas : !x.ninos);
+        if (!ocupacionSegura(r)) return {motivo:"Revisa la cantidad de huéspedes del Libro y Cloudbeds."};
+        if (l.confirmacion !== "confirmada" || !(r.estado_operativo === "sin_checkin" ||
+            ingreso && r.estado_operativo === "hospedada"))
+            return {motivo:"El estado del Libro requiere revisión."};
+
+        const estadias = lista(proyecto.reservas);
+        const e = elegirEstadia(fila,estadias,true).fila;
+        if (!e?.estadiaId || !e.reservaId || e.grupo_reserva_id || !mismaCabana(fila,e) ||
+            !equivalente(fila.titular,e.titular) || e.entrada !== l.entrada || e.salida !== l.salida ||
+            e.fullDay !== l.fullDay || e.cloudbedsId && e.cloudbedsId !== fila.id ||
+            estadias.some(x => x !== e && (x.reservaId === e.reservaId || x.estadiaId === e.estadiaId ||
+                x.cloudbedsId === fila.id || ocupa(x)))) return null;
+        if (!ocupacionSegura(e)) return {motivo:"Revisa la cantidad de huéspedes de Proyecto H."};
+        if (e.estado === actual) return {motivo:ingreso ? "Ingreso ya registrado en Proyecto H." : "Ya confirmada en Proyecto H."};
+        if (e.estado !== anterior || e.confirmacion !== anterior || e.checkin_realizado_en || e.checkout_realizado_en) return null;
+        return {estado:actual, etiqueta:ingreso ? "Registrar ingreso" : "Confirmar reserva", destino:{
+            id:e.estadiaId, reserva_id:e.reservaId, cabanas:{numero:e.cabana}, reservas:{titular_nombre:e.titular},
+            fecha_ingreso:e.entrada, fecha_salida:e.salida
+        }};
+    }
+
     function propuestaReserva(fila, p, l, ph, li, fin, libroFin) {
         if (fila.soloLectura || difiereOcupacion(ph) || difiereOcupacion(li) ||
             !fila.id || fila.multiple || fila.tipo !== "reserva" || fila.conflicto || fila.repetida ||
@@ -1292,7 +1360,7 @@
     }
 
     const api = Object.freeze({ parsearXLSX, parsearPDF, esPDFReservasPorCanal, esPDFNotas: paginas => paginas.some(p => cabeceraNotas(p)), esSolicitud,
-        preparar, comparar, cambiosEntrePDF, destinosProyecto, agruparPagos, cotejarPagoAlojamiento, medioComprobante, gruposMovimiento,
+        preparar, comparar, cambiosEntrePDF, propuestaEstadoPDF, destinosProyecto, agruparPagos, cotejarPagoAlojamiento, medioComprobante, gruposMovimiento,
         titulos, dia, cab, pesos, datoEstadia, estado, normalizar, idCloudbeds });
     root.HAIKU_CLOUDBEDS_INFORMES_V1 = api;
     if (typeof module !== "undefined") module.exports = api;

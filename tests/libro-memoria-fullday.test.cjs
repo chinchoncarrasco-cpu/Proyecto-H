@@ -83,6 +83,31 @@ test('una revisión sin evidencia exacta de ambas versiones nunca se oculta',asy
     }
 });
 
+test('una tercera lectura con tina de cortesía conserva el aviso y explica la hora sin agendar ni registrar el ingreso',async()=>{
+    for(const texto of ['tina13:30 cortesía','TINAJA 9:15 de cortesía','Tina 25:00 de cortesía','Tina 13:30 cortesía cancelada']){
+        const caso=datos(),actual=caso.ficha,anterior=structuredClone(actual);
+        const runs=actual.formato.fragmentos.map(x=>({texto:x.texto,font:{color:{rgb:x.color}}}));
+        runs.at(-1).texto+=' // '+texto;
+        actual.texto_original=runs.map(x=>x.texto).join('');
+        actual.formato=S.fuente({valor:actual.texto_original,runs},[],actual.titular);
+        actual.notas_importantes=actual.formato.notas;
+        caso.previa=null;
+        caso.extras=[anterior,{...anterior,notas_importantes:['F','ULLDAY']}];
+        const registros=await recuperar(caso);
+        assert.ok(!registros[0].rotuloFullDayVerificado);
+        const out=await revisar(caso,registros);
+        assert.deepEqual(out.resueltos,[]);
+        assert.equal(out.items.length,1);
+        assert.deepEqual(out.items[0].actual.notas_importantes,[texto]);
+        assert.equal(out.items[0].actual.estado_operativo,'sin_checkin');
+        const aviso=out.items[0].alertaMemoria;
+        if(texto.startsWith('tina13'))assert.match(aviso,/tina de cortesía a las 13:30.*si está agendada/);
+        else if(texto.startsWith('TINAJA'))assert.match(aviso,/09:15/);
+        else assert.doesNotMatch(aviso,/agendada|25:00|13:30/);
+        assert.doesNotMatch(aviso,/tonel|jacuzzi|check-in/i);
+    }
+});
+
 test('la misma marca en el PC se revalida sin retirar cambios de otras fuentes',async()=>{
     const caso=datos();
     const local={id:'local',tipo:'modificacion',actual:caso.ficha,anterior:structuredClone(caso.ficha),

@@ -180,6 +180,74 @@ async function comprobarNovedadesPDF(p,aviso,comprobar,conPendientes){
     });
 }
 
+async function comprobarPropuestaPDF(p,aviso,comprobar,incorporar,tema){
+    // El ingreso pertenece a otra cabaña. Nunca debe sumarse al lote del Libro.
+    await p.evaluate(()=>{
+        prueba.cotejoOriginal=window.HAIKU_CLOUDBEDS_COTEJO_V1;
+        prueba.ingresos=0;
+        window.HAIKU_CLOUDBEDS_COTEJO_V1={...prueba.cotejoOriginal,novedadesPDF:()=>({}),
+            resumenPDF:()=>({titulo:'Novedades del PDF (1)',periodo:'13:51 → 16:41',resumen:'Sin cambios de pago',
+                filas:[{titulo:'Ejemplo Ingreso · CAB 4 · 23/12',detalle:'Ingreso registrado en Cloudbeds',
+                    accion:'Registrar ingreso',preparar:async()=>({detalle:'Confirmada → Hospedada',
+                        guardar:async()=>{
+                            prueba.ingresos++;
+                            await new Promise(ok=>{prueba.finalizarIngreso=ok;});
+                            return 'Ingreso registrado.';
+                        }})}]})};
+    });
+    await comprobar.click();
+    const bloque=aviso.locator('details.haku-libro-auto__novedades-pdf');
+    await bloque.locator('summary').filter({hasText:'Novedades del PDF (1)'}).waitFor();
+    if(!await bloque.evaluate(el=>el.open))await bloque.locator('summary').click();
+    const preparar=bloque.locator('.haku-libro-auto__preparar-pdf');
+    const confirmar=bloque.locator('.haku-libro-auto__confirmar-pdf');
+    const cancelar=bloque.locator('.haku-libro-auto__cancelar-pdf');
+    const detalle=bloque.getByText('Confirmada → Hospedada',{exact:true});
+    const verificar=async ingresos=>{
+        assert.deepEqual(await p.evaluate(()=>[prueba.ingresos,prueba.lotes]),[ingresos,[]]);
+        assert.ok(await incorporar.isVisible());
+        assert.equal(await p.locator('.haku-libro-auto').count(),1);
+        assert.ok(await p.locator('#haiku-asistente-panel').isHidden());
+        assert.ok(await aviso.evaluate(el=>[el, ...el.querySelectorAll(
+            '.haku-libro-auto__cuerpo,.haku-libro-auto__novedades-pdf,.haku-libro-auto__novedades-pdf button'
+        )].every(e=>{
+            const caja=e.getBoundingClientRect();
+            return caja.left>=0&&caja.right<=innerWidth+1&&e.scrollWidth<=e.clientWidth+1;
+        })),'La propuesta y sus controles deben caber en el ancho de la burbuja');
+    };
+    assert.equal(await preparar.innerText(),'Registrar ingreso…');
+    assert.ok(await confirmar.isHidden());
+    await preparar.click();
+    await detalle.waitFor();
+    assert.equal(await confirmar.innerText(),'Incorporar ingreso');
+    await verificar(0);
+    if(process.env.HAKU_BUBBLE_CAPTURAS)await aviso.screenshot({path:path.join(process.env.HAKU_BUBBLE_CAPTURAS,
+        'propuesta-pdf-'+tema+'-'+p.viewportSize().width+'.png')});
+    await cancelar.click();
+    await detalle.waitFor({state:'hidden'});
+    assert.ok(await confirmar.isHidden());
+    assert.ok(await incorporar.isEnabled());
+    await verificar(0);
+    await preparar.click();
+    await detalle.waitFor();
+    await verificar(0);
+    // Dos clics antes de que responda el guardado deben tener un solo efecto.
+    await confirmar.click({trial:true});
+    await confirmar.evaluate(boton=>{boton.click();boton.click();});
+    await p.waitForFunction(()=>Boolean(prueba.finalizarIngreso));
+    assert.ok(await confirmar.isDisabled());
+    await verificar(1);
+    await p.evaluate(()=>prueba.finalizarIngreso());
+    await bloque.getByText('Ingreso registrado.',{exact:true}).waitFor();
+    await incorporar.click({trial:true});
+    await verificar(1);
+    await p.evaluate(()=>{
+        window.HAIKU_CLOUDBEDS_COTEJO_V1=prueba.cotejoOriginal;
+        delete prueba.cotejoOriginal;
+        delete prueba.finalizarIngreso;
+    });
+}
+
 async function comprobarSalida(p,aviso,comprobar,tema){
     const lotes=await p.evaluate(()=>{prueba.modo='salida';return prueba.lotes;});
     await comprobar.click();
@@ -362,6 +430,7 @@ async function comprobarContinuidad(p,aviso,comprobar,incorporar){
                 await comprobarManual(p,aviso,tema,'pendientes');
                 await comprobarContinuidad(p,aviso,comprobar,incorporar);
                 await comprobarNovedadesPDF(p,aviso,comprobar,true);
+                await comprobarPropuestaPDF(p,aviso,comprobar,incorporar,tema);
                 assert.deepEqual(await p.evaluate(()=>prueba.lotes),[]);
 
                 // Solo el doble de prueba recibe el lote. El caso de Amalia queda excluido.

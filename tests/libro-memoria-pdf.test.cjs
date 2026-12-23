@@ -121,11 +121,11 @@ test('Un PDF posterior con cobertura dispar retira la coincidencia de ambas caba
     assert.equal((await abrir().revisar()).size,2);
 });
 
-async function conPreparacion(t,nota='1PERRO // 1CAMAADICIONAL'){
+async function conPreparacion(t,nota='1PERRO // 1CAMAADICIONAL',noches=1){
     const e=await entorno(t,filas=>Object.assign(filas[2],{
-        titular:'Amalia Robles',texto_original:'Amalia Robles // 2ADL // 1 NOCHE // '+nota,
+        titular:'Amalia Robles',texto_original:'Amalia Robles // 2ADL // '+noches+' NOCHE'+(noches===1?'':'S')+' // '+nota,
         analisis_titular:{estado:'identificado'},notas_importantes:[nota],adultos:2,ninos:null,
-        noches:1,noches_texto_efectivas:1,mascotas:null,servicios:[],menciones_servicio:[],
+        fecha_checkout:'2030-12-'+(26+noches),noches,noches_texto_efectivas:noches,mascotas:null,servicios:[],menciones_servicio:[],
         pagos:[],pagos_sin_asociacion:[],advertencias:[],pagos_pendientes:[]
     }));
     // El lector anterior no distinguía estos preparativos. Su firma histórica
@@ -232,6 +232,103 @@ test('Una preparación ya presente en la ficha se propone una vez aunque este PC
         delete refs[2].pdf;
         assert.equal((await consultarRevisiones(b.w,'a',[alta],undefined,elegida)).size,1);
         refs[2].pdf=pdf;
+    }
+});
+
+function extensionConNota(r,fusion=false){
+    const anterior={...r,fecha_checkout:'2030-12-28',noches:2,noches_texto_efectivas:2,
+        notas_importantes:[],mascotas:null,texto_original:'Amalia Robles // 2ADL // 2 NOCHES'};
+    const cambios=['fecha_checkout','noches','notas_importantes'].map(campo=>({campo,antes:anterior[campo],ahora:r[campo]}));
+    const previa=fusion?A.fusionarHistorialCambios(null,{nuevas:[{actual:anterior}]},1):null;
+    const resultado={modificadas:[{anterior,actual:r,cambios}]};
+    return {...A.fusionarHistorialCambios(previa,resultado,2).cambios[0],fuente_vigente:{estado:'verificada'}};
+}
+test('Un vínculo de Cloudbeds incompatible frena el alta reconstruida en esta sesión y en el siguiente equipo',async t=>{
+    const {abrir,refs,recibos}=await conPreparacion(t,undefined,3);
+    const motivo='El ID de Cloudbeds ya figura en otra reserva de Proyecto H.';
+    const idReserva='987654321007';
+    const b=abrir(r=>r.cabana===3?{...informe('conflicto',ahora),idReserva,identidadEnConflicto:true,motivo}:null);
+    const local=extensionConNota(b.copia[2]);
+    const caso=(await b.leer([local])).find(x=>x.actual.cabana===3);
+    assert.equal(caso.alertaMemoria,motivo);
+    assert.ok(!caso.altaDesdeFicha);
+    assert.equal(refs[2].pdf.estado,'revisar');
+    assert.ok(!JSON.stringify(recibos).includes(idReserva));
+    assert.ok(!JSON.stringify(refs).includes(motivo));
+    assert.ok(!(await abrir().leer()).find(x=>x.actual.cabana===3).altaDesdeFicha);
+});
+
+test('Si otra reserva recibió el mismo ID después de leer el PDF no se vuelve a proponer el alta',async t=>{
+    const {abrir}=await conPreparacion(t,undefined,3);
+    const b=abrir(),[r]=(await b.leer([extensionConNota(b.copia[2])])).filter(x=>x.actual.cabana===3);
+    const Q=require('../js/haiku-libro-consultas-v1.js'),idReserva='987654321007';
+    const previo=globalThis.HAIKU_CLOUDBEDS_COTEJO_V1;
+    t.after(()=>{if(previo)globalThis.HAIKU_CLOUDBEDS_COTEJO_V1=previo;else delete globalThis.HAIKU_CLOUDBEDS_COTEJO_V1;});
+    globalThis.HAIKU_CLOUDBEDS_COTEJO_V1={consultar:()=>({...informe(),idReserva})};
+    const otra={id:'otra',reserva_id:'distinta',fecha_ingreso:r.actual.fecha_checkin,fecha_salida:r.actual.fecha_checkout,
+        cabanas:{numero:7},tipo_estadia:'alojamiento',estado_estadia:'confirmada',adultos:2,
+        reservas:{id:'distinta',titular_nombre:'Otra persona',estado_reserva:'confirmada',cloudbeds_id:idReserva}};
+    const db={auth:{getSession:async()=>({data:{session:{user:{id:'a'}}}})},from:tabla=>({select(){return this},lte(){return this},
+        gte(){return this},in(){return this},order(){return this},range:async()=>({data:tabla==='reserva_estadias'?[otra]:[]})})};
+    const revisar=()=>Q.revalidarCambiosDetectados([r],db,{generacion:1,desdeBurbuja:true});
+    const out=await revisar();
+    assert.ok(!out.items[0].accionable);
+    assert.match(out.items[0].alertaCloudbeds,/ID de Cloudbeds/);
+    assert.ok(!JSON.stringify(out).includes(idReserva));
+    otra.reservas.cloudbeds_id=idReserva+'1';
+    assert.ok((await revisar()).items[0].accionable);
+});
+
+test('La misma alta con salida extendida y nota añadida se arma una vez, sin escribir ni perder la ficha anterior',async t=>{
+    const {abrir,refs}=await conPreparacion(t,undefined,3);
+    const Q=require('../js/haiku-libro-consultas-v1.js');
+    const estadias=[];
+    const db={auth:{getSession:async()=>({data:{session:{user:{id:'a'}}}})},from:tabla=>({select(){return this},lte(){return this},
+        gte(){return this},in(){return this},order(){return this},range:async()=>({data:tabla==='reserva_estadias'?estadias:[]})})};
+    for(const fusion of [false,true]){
+        estadias.length=0;
+        const b=abrir(),r=b.copia[2],local=extensionConNota(r,fusion),original=structuredClone(local);
+        const unida=(await b.leer([local])).find(x=>x.actual.cabana===3);
+        assert.equal(unida.salidaAnteriorAlta,'2030-12-28');
+        const revisar=()=>Q.revalidarCambiosDetectados([unida],db,{generacion:1,desdeBurbuja:true});
+        const out=await revisar(),[alta]=out.items;
+        assert.equal(out.items.length,1);
+        assert.equal(alta.tipo,'nueva');
+        assert.equal(alta.accionable,true);
+        assert.equal(alta.actual.fecha_checkout,'2030-12-29');
+        assert.equal(alta.actual.mascotas,1);
+        assert.equal(alta.actual.camas_adicionales,1);
+        assert.deepEqual(alta.actual.notas_importantes,r.notas_importantes);
+        const elegida=new Map([[r.id,alta.altaDesdeFicha]]);
+        assert.equal((await consultarRevisiones(b.w,'a',[alta],undefined,elegida)).size,0);
+        const pdf=refs[2].pdf;
+        delete refs[2].pdf;
+        assert.equal((await consultarRevisiones(b.w,'a',[alta],undefined,elegida)).size,1);
+        refs[2].pdf=pdf;
+        const tardia=structuredClone(unida);
+        tardia.cambios.push({campo:'observaciones_libro',antes:['Aviso por revisar'],ahora:[]});
+        const alterada=await Q.revalidarCambiosDetectados([tardia],db,{generacion:1,desdeBurbuja:true});
+        assert.ok(!alterada.items.some(x=>x.accionable));
+        estadias.push({id:'antigua',reserva_id:'cancelada',fecha_ingreso:r.fecha_checkin,fecha_salida:'2030-12-28',
+            cabanas:{numero:3},tipo_estadia:'alojamiento',estado_estadia:'cancelada',adultos:2,
+            reservas:{id:'cancelada',titular_nombre:r.titular,estado_reserva:'cancelada'}});
+        assert.ok(!(await revisar()).items.some(x=>x.accionable));
+        assert.deepEqual(local,original);
+    }
+});
+test('Una extensión no absorbe una retirada, una glosa, otro campo, otro titular ni noches incoherentes',async t=>{
+    const {abrir,refs}=await conPreparacion(t,undefined,3),inicio=structuredClone(refs);
+    for(const mutar of [x=>x.anterior.titular='Otra persona',x=>x.anterior.texto_original+=' // Entregar batas',
+        x=>x.cambios[1].antes=1,x=>x.cambios[2].antes=['Consultar hora'],x=>x.cambios[2].ahora=[],
+        x=>x.cambios.push({campo:'servicios',antes:[],ahora:[]}),x=>x.cambios.splice(1,1),
+        x=>x.cambios[0].antes='2030-12-30',x=>x.requiereConfirmarEstadia=true]){
+        refs.splice(0,refs.length,...structuredClone(inicio));
+        const b=abrir(),local=extensionConNota(b.copia[2]);
+        mutar(local);
+        const unida=(await b.leer([local])).find(x=>x.actual.cabana===3);
+        assert.ok(!unida.altaDesdeFicha&&unida.alertaMemoria,String(mutar));
+        if(local.cambios.length===3&&local.cambios[0].antes==='2030-12-28')
+            assert.match(unida.alertaMemoria,/28\/12\/2030 al 29\/12\/2030/);
     }
 });
 

@@ -201,6 +201,13 @@
         if (!manual) textoError("Recarga Proyecto H para abrir el cambio de estado.");
         const { ficha, e } = await leerFicha(f);
         const anterior = manual.actual(ficha, e);
+        if (q.desdeNovedadPDF && (!permisos("reservas.editar") || ficha.reserva.grupo_reserva_id ||
+            ficha.estadias.length !== 1 || ficha.reserva.estado_reserva !== anterior ||
+            e.checkin_realizado_en || e.checkout_realizado_en ||
+            !((q.estado === "hospedada" && anterior === "confirmada") ||
+              (q.estado === "confirmada" && anterior === "pendiente")))) {
+            textoError("El estado o los permisos cambiaron. Vuelve a comprobar la reserva.");
+        }
         const opciones = manual.opciones(ficha, e, permiso => permisos(permiso));
         if (q.estado === "reactivar" && anterior !== "cancelada") textoError("Esta reserva figura " + manual.etiqueta(anterior) + ".");
         const opcion = q.estado === "reactivar" ?

@@ -772,3 +772,71 @@ test("Si al adjuntar otro PDF falla la lectura del Libro, se suspende la cifra a
     assert.equal(p.cotejo.consultar(p.r).totalSugerido,3);
     assert.match(p.cotejo.fuentePDF(),/13:54/);
 });
+
+function equipoPDF(rpc,reloj=relojPDF()){
+    const p=panelCotejo({fecha_ingreso_libro:registro,adultos:3},reloj);
+    Object.assign(p.window,{crypto:require("node:crypto").webcrypto,TextEncoder,
+        HAIKU_ASISTENTE_LIBRO_ACTUALIZACION_V1:{permisoMemoria:()=>true},haikuTienePermiso:()=>true});
+    p.cliente.rpc=rpc;
+    return p;
+}
+test("Los adjuntos de dos PC se comparan por cuenta. Recuperar la burbuja no sube otra edición ni habilita un cambio remoto",async()=>{
+    const enviadas=[],reloj=relojPDF();
+    let ultima,datos={desde:null,hasta:null,cambios:[]};
+    const rpc=async(nombre,args)=>{
+        enviadas.push(structuredClone({nombre,...args}));
+        for(const e of args.p_ediciones){
+            const f=e.filas[0];
+            datos={desde:datos.hasta,hasta:e.emitido,cambios:ultima?[{clave:f.clave,huella:f.huella,
+                entrada:f.entrada,cabanas:f.cabanas,estadoAnterior:ultima.estado,estado:f.estado,
+                pago:f.pagado-ultima.pagado,saldo:f.total-f.pagado}]:[]};
+            ultima=f;
+        }
+        return {data:structuredClone(datos)};
+    };
+    const a=equipoPDF(rpc,reloj),b=equipoPDF(rpc,reloj);
+    await a.leer(informeCanal({modificar:(_,b)=>b[0][1]="Confirmation Pending"}));
+    assert.equal(a.cotejo.novedadesPDF(),null);
+    await b.leer(informeCanal({sello:"2026-12-23 16:52:00 UTC",modificar:a=>{a[0][7]="60000.0";a[0][8]="60000.0";}}));
+    assert.equal(enviadas.length,2);
+    const [uno,dos]=enviadas.map(r=>r.p_ediciones[0].filas[0]);
+    assert.match(uno.clave,/^[a-f0-9]{64}$/);
+    assert.equal(uno.clave,dos.clave);
+    assert.equal(uno.huella,dos.huella);
+    assert.ok(enviadas.every(e=>e.nombre==="haiku_libro_novedades_pdf_v1"&&e.p_cuenta==="cuenta-a"));
+    assert.doesNotMatch(JSON.stringify(enviadas),/Amalia|Robles|9000000000001|\.pdf|ejemplo|notas/i);
+    const local=b.cotejo.novedadesPDF();
+    assert.equal(local.cambios[0].pago,60000);
+    await a.cotejo.revalidarPDF(a.cliente);
+    const remoto=a.cotejo.novedadesPDF();
+    assert.equal(remoto.remoto,true);
+    assert.deepEqual(structuredClone(remoto.cambios),structuredClone(local.cambios));
+    assert.match(a.cotejo.fuentePDF(),/tu cuenta/);
+    assert.equal(a.cotejo.resumenPDF(remoto).filas[0].preparar,undefined);
+    assert.equal(a.cotejo.consultar(a.r),null);
+    const tercero=equipoPDF(rpc,reloj);
+    await tercero.cotejo.revalidarPDF(tercero.cliente);
+    assert.equal(tercero.cotejo.novedadesPDF().cambios[0].titular,nombre);
+    assert.ok(enviadas.slice(2).every(e=>e.p_ediciones.length===0));
+    tercero.window.haikuTienePermiso=p=>p!=="pagos.ver";
+    assert.equal(tercero.cotejo.novedadesPDF().cambios[0].pago,undefined);
+    tercero.window.haikuSesion.auth.id="cuenta-b";
+    assert.equal(tercero.cotejo.novedadesPDF(),null);
+    reloj.instante=Date.parse("2026-12-24T03:00:00Z");
+    assert.equal(a.cotejo.novedadesPDF(),null);
+    assert.equal(b.cotejo.novedadesPDF(),null);
+});
+test("Una caída de la memoria conserva el cotejo local y no filtra montos sin permiso. Se omiten filas ambiguas",async()=>{
+    const envios=[];
+    const p=equipoPDF(async(n,args)=>{envios.push(structuredClone(args.p_ediciones));throw Error("offline");});
+    p.window.haikuTienePermiso=k=>k!=="pagos.ver";
+    const anterior=informeCanal({modificar:(_,b)=>b[0][1]="Confirmation Pending"});
+    const posterior=informeCanal({sello:"2026-12-23 16:52:00 UTC"});
+    await p.leer(anterior);await p.leer(posterior);
+    assert.equal(envios.length,2);
+    assert.doesNotMatch(JSON.stringify(envios),/total|pagado|saldo/);
+    assert.equal(p.cotejo.novedadesPDF().cambios[0].estado,"confirmada");
+    const nuevo=equipoPDF(p.cliente.rpc);
+    await nuevo.leer([anterior[0],structuredClone(anterior[0])]);
+    assert.equal(envios.length,2);
+});
