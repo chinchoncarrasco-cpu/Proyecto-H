@@ -149,7 +149,8 @@ function panel(){
                 if(e.estado==='oculto')s.vista=null;
                 if(e.abrir)s.vista={};
                 s.estados.push(e.estado);
-            },mostrar:()=>s.estados.push('abierta')};
+            },mostrar:()=>s.estados.push('abierta'),
+            lanzador:activo=>{s.lanzador=activo;},resumen:e=>{s.resumen=e;}};
         }}
     });
     s.emitir=(nombre,detail)=>w.dispatchEvent(new CustomEvent(nombre,{detail}));
@@ -159,6 +160,7 @@ function panel(){
         const fs=[...reloj.values()];reloj.clear();fs.forEach(f=>f());
         await pasar();
     };
+    s.w=w;
     s.control=instalar(w);
     return s;
 }
@@ -234,6 +236,38 @@ test('El panel recupera la memoria tras una verificación silenciosa sin esperar
     await s.avanzar();assert.equal(s.lecturas,0);
     s.emitir('haiku:panel-estado',{abierto:true});
     await s.avanzar();assert.equal(s.lecturas,1);assert.equal(s.estados.at(-1),'listo');
+});
+test('Bubble comparte la lectura en curso y no necesita una nueva edición ni abrir el chat',async()=>{
+    const s=panel(),pausa=Promise.withResolvers();
+    s.emitir('haiku:auth-ready');
+    s.emitir('haiku:libro-vista-actualizada',{cargado:true,soloVerificacion:true});
+    await s.avanzar();
+    assert.equal(s.lanzador,true);
+    assert.equal(s.lecturas,0);
+    s.espera=pausa.promise;
+    const primera=s.acciones.consultar(false,()=>true);
+    await s.acciones.consultar(false,()=>true);
+    s.emitir('focus');await s.avanzar();
+    assert.equal(s.lecturas,1);
+    pausa.resolve();await primera;
+    assert.equal(s.resumen.datos.listos.length,1);
+    await s.acciones.consultar(false,()=>true);
+    assert.equal(s.lecturas,1);
+    s.hoy='2026-12-23';
+    await s.acciones.consultar(false,()=>true);
+    assert.equal(s.lecturas,2);
+    assert.equal(s.estados.includes('abierta'),false);
+});
+test('Cerrar sesión mientras Bubble espera la copia retira el acceso y descarta la consulta',async()=>{
+    const s=panel(),pausa=Promise.withResolvers();
+    s.w.HAIKU_LIBRO_RESERVA_V1={estado:()=>({cargado:false}),listo:()=>pausa.promise};
+    s.emitir('haiku:auth-ready');
+    assert.equal(s.lanzador,true);
+    const consulta=s.acciones.consultar(false,()=>true);
+    s.auth('SIGNED_OUT');pausa.resolve();await consulta;
+    assert.equal(s.lanzador,false);
+    assert.equal(s.lecturas,0);
+    assert.equal(s.resumen,undefined);
 });
 test('Si otra pestaña sustituyó la copia tampoco se ofrece una lista obsoleta',async()=>{
     const s=entorno(),api=s.abrir();
