@@ -6,7 +6,7 @@ on:
       - "panel.html"
       - "tests/**"
       - "supabase/migrations/**"
-      - "supabase/preparadas/haiku_libro_memoria_detalle.sql"
+      - "supabase/preparadas/haiku_libro_memoria_*.sql"
       - ".github/workflows/haku-regresion.yml"
   workflow_dispatch:
 

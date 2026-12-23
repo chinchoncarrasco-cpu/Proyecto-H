@@ -161,7 +161,8 @@
     }
     // El bloqueo pertenece a la estadía (misma cuenta, titular, cabaña y fechas).
     // Una nota no lo levanta. Ningún permiso, alta ni nota cruza entre versiones.
-    const confirmado=(x,cotejo)=>cotejo?.estado==='coincide'&&(!instante(x)||cotejo.leido>=instante(x));
+    const confirmado=(x,cotejo)=>cotejo?.estado==='coincide'&&(!instante(x)||
+        (cotejo.pdf?cotejo.leido>instante(x):cotejo.leido>=instante(x)));
     function vigentes(refs,base,cotejo){
         if(!base)return [];
         return refs.filter(x=>x.clave===base.clave&&x.desde===base.desde&&x.hasta===base.hasta&&x.tipo!=='cierre'&&
@@ -172,6 +173,7 @@
         if(alertas.length&&cotejo?.pdf){
             if(alertas.some(x=>instante(x)>cotejo.leido))
                 return 'La alerta es posterior al PDF. Comprueba la reserva con un informe más reciente.';
+            if(cotejo.estado==='revisar')return 'El PDF no permite verificar esta reserva con certeza. Revisa la ficha en Cloudbeds.';
             if(cotejo.estado==='sin_fila'){
                 const previo=alertas.some(x=>detalleSeguro(x.detalle))?recordar(alertas,r,S)+' · ':'';
                 return previo+'Esta reserva no aparece en el PDF. Revisa los filtros de Cloudbeds.';
@@ -248,8 +250,72 @@
                 indice.set(key,indice.has(key)?null:r);
             }));
         }
-        return indice;
+        return {indice,actuales};
     }
+    // Un recibo solo respalda una alerta previa. Cada dispositivo vuelve a
+    // localizar la estadía en su Libro y comprueba el grupo como una unidad.
+    const diaChile=new Intl.DateTimeFormat('sv-SE',{timeZone:'America/Santiago'});
+    const vigentePDF=(ms,hoy)=>Number.isSafeInteger(ms)&&ms>0&&ms<=Date.now()&&diaChile.format(ms)===hoy;
+    const soloAlertas=grupos=>new Map([...grupos].filter(([,refs])=>refs.some(esAlerta)));
+    async function cotejarPDF(w,grupos,fichas,hash,comprobar,hoy){
+        const resultados=new Map(),envios=[],participantes=new Map();
+        for(const [k,refs] of soloAlertas(grupos)){
+            const r=fichas.indice.get(k);
+            if(!r)continue;
+            const local=w.HAIKU_CLOUDBEDS_COTEJO_V1?.consultar(r);
+            const avisos=refs.filter(esAlerta);
+            if(avisos.length!==1||(!local?.pdf&&!avisos[0].pdf))continue;
+            const aviso=avisos[0],base=await referencia(r,hash);
+            if(!base||base.huella!==aviso.huella||base.desde!==aviso.desde||base.hasta!==aviso.hasta)continue;
+            participantes.set(r,{base,aviso,local});
+        }
+        const resueltas=new Set();
+        for(const [r,miembro] of participantes){
+            if(resueltas.has(r))continue;
+            const rep=r.reparto_grupo;
+            const lote=rep?fichas.actuales.filter(x=>x.reparto_grupo?.clave===rep.clave).sort((a,b)=>a.cabana-b.cabana):[r];
+            if(rep&&(!rep.clave||lote.length<2||new Set(lote.map(x=>x.cabana)).size!==lote.length||
+                lote.some(x=>!participantes.has(x)||x.reparto_grupo.conflicto||x.reparto_grupo.implicito||
+                    x.huespedes_grupo!==r.huespedes_grupo||x.fecha_checkin!==r.fecha_checkin||x.fecha_checkout!==r.fecha_checkout||
+                    normal(x.titular)!==normal(r.titular)||lista(x.reparto_grupo.cabanas).length!==lote.length||
+                    !lote.every(y=>x.reparto_grupo.cabanas.includes(y.cabana)))||
+                lote.reduce((n,x)=>n+x.huespedes_total,0)!==r.huespedes_grupo))continue;
+            if(lote.some(x=>!x.geometria_inequivoca||x.continuidad_mensual_por_revisar||x.ocupacion_contradictoria||
+                x.tipo_estadia!=='alojamiento'||(!rep&&x.huespedes_grupo)||
+                fichas.actuales.some(y=>y!==x&&y.cabana===x.cabana&&y.fecha_checkin<x.fecha_checkout&&
+                    y.fecha_checkout>x.fecha_checkin&&!['cancelada','no_show'].includes(y.estado_operativo))))continue;
+            const datos=lote.map(x=>participantes.get(x));
+            lote.forEach(x=>resueltas.add(x));
+            const prueba=await hash('pdf-v1',lote.map(x=>[participantes.get(x).base.huella,x.id,x.fecha_ingreso_libro,
+                x.noches,x.noches_texto_efectivas,x.reparto_grupo?.clave]));
+            const vigente=ms=>vigentePDF(ms,hoy)&&datos.every(d=>ms>instante(d.aviso));
+            const reciente=miembro.local;
+            const lectura=reciente?.pdf&&vigente(reciente.leido)&&datos.every(d=>
+                d.local?.pdf&&d.local.leido===reciente.leido);
+            // Un informe con cobertura desigual invalida el positivo del grupo entero.
+            const estado=lectura&&datos.every(d=>d.local.estado===reciente.estado)?reciente.estado:'revisar';
+            if(lectura&&datos.every(d=>!d.aviso.pdf||d.aviso.pdf.emitido<reciente.leido||
+                d.aviso.pdf.emitido===reciente.leido&&d.aviso.pdf.estado==='coincide'&&estado!=='coincide')){
+                const pdf={estado,emitido:reciente.leido,prueba};
+                envios.push(datos.map(d=>({...d.base,tipo:'revision',campos:CONFLICTO_INFORME,pdf})));
+            }
+            const recibo=miembro.aviso.pdf;
+            if(!recibo||!vigente(recibo.emitido)||!['coincide','sin_fila','revisar'].includes(recibo.estado)||
+                !datos.every(d=>d.aviso.pdf?.prueba===prueba&&d.aviso.pdf.emitido===recibo.emitido&&
+                    d.aviso.pdf.estado===recibo.estado))continue;
+            // No usar una coincidencia remota frente a una advertencia local.
+            if(datos.some(d=>d.local?.estado==='conflicto'||d.local?.pdf&&d.local.estado!=='coincide'))continue;
+            for(const d of datos)resultados.set(d.base.clave,{huella:d.base.huella,estado:recibo.estado,leido:recibo.emitido,pdf:true});
+        }
+        comprobar();
+        return {resultados,envios};
+    }
+    function cotejoVigente(w,r,base,recibos){
+        const local=w.HAIKU_CLOUDBEDS_COTEJO_V1?.consultar(r),otro=recibos?.get(base.clave);
+        if(!otro||otro.huella!==base.huella||local?.estado==='conflicto')return local;
+        return local&&local.leido>otro.leido?local:otro;
+    }
+
     // No persistir en IndexedDB los casos de otra sesión. Reutilizar únicamente
     // dentro de la generación, cuenta y vista que los verificaron.
     function combinar(locales,extras,cerrados){
@@ -297,10 +363,20 @@
         const porClave=agrupar(referencias);
         const alertas=new Map(), hash=firma(w,cuenta);
         if(!porClave.size)return alertas;
+        let recibos;
+        if(referencias.some(x=>esAlerta(x)&&x.pdf)){
+            const libro=w.HAIKU_LIBRO_RESERVA_V1,estado=libro.estado();
+            const comprobar=()=>{
+                if(w.haikuSesion?.auth?.id!==cuenta||libro.estado().generacion!==estado.generacion||
+                    libro.estado().version!==estado.version)throw Error('El Libro cambió. Vuelve a comprobar.');
+            };
+            const fichas=await buscarFichas(libro,w.HAIKU_LIBRO_SEMANTICA,soloAlertas(porClave),hash,comprobar);
+            ({resultados:recibos}=await cotejarPDF(w,porClave,fichas,hash,comprobar,diaChile.format(Date.now())));
+        }
         for(const i of activas){
             const r=i.actual,base=await referencia(r,hash);
             if(!base)continue;
-            const cotejo=w.HAIKU_CLOUDBEDS_COTEJO_V1?.consultar(r);
+            const cotejo=cotejoVigente(w,r,base,recibos);
             const todas=lista(porClave.get(base.clave));
             const refs=vigentes(todas.filter(x=>x.tipo==='revision'),base,cotejo);
             if(!refs.length)continue;
@@ -357,15 +433,38 @@
                 if(!local&&!refs.some(x=>x.tipo==='cierre'))omitidas.add(k);
                 continue;
             }
-            if(!local)buscar.set(k,activas);
+            if(!local||activas.some(x=>esAlerta(x)&&(x.pdf||w.HAIKU_CLOUDBEDS_COTEJO_V1?.consultar(local)?.pdf)))buscar.set(k,activas);
         }
-        const encontradas=buscar.size?await buscarFichas(libro,S,buscar,hash,comprobar):new Map();
+        const fichas=buscar.size?await buscarFichas(libro,S,buscar,hash,comprobar):{indice:new Map(),actuales:[]};
+        const encontradas=fichas.indice;
+        let recibos,falloPDF=false;
+        if(!respuesta.parcial){
+            const {resultados,envios}=await cotejarPDF(w,grupos,fichas,hash,comprobar,hoy);
+            recibos=resultados;
+            // Lote separado y acotado. No se crean revisiones ni se mezclan con
+            // las escrituras de pendientes. Una lectura repetida no vuelve a enviar.
+            if(envios.length){
+                const lote=envios.flat();
+                try{
+                    if(lote.length>500)throw Error('Demasiadas alertas para una sola comprobación.');
+                    const actualizado=await intercambiar(w,cuenta,lote);
+                    comprobar();
+                    if(actualizado.parcial)throw Error('Comprobación parcial.');
+                    const actuales=agrupar(actualizado.referencias);
+                    for(const {clave} of lote)if(actuales.has(clave))grupos.set(clave,actuales.get(clave));
+                    const nuevo=await cotejarPDF(w,grupos,fichas,hash,comprobar,hoy);
+                    recibos=nuevo.resultados;
+                    falloPDF=nuevo.envios.length>0;
+                }catch(_){falloPDF=true;}
+                comprobar();
+            }
+        }
         for(const [k,refs] of grupos){
             if(!locales.has(k)&&!buscar.has(k))continue;
             const r=locales.get(k)||encontradas.get(k);
             if(!r){omitidas.add(k);continue;}
             const base=await referencia(r,hash);
-            const cotejo=w.HAIKU_CLOUDBEDS_COTEJO_V1?.consultar(r);
+            const cotejo=cotejoVigente(w,r,base,recibos);
             const coinciden=vigentes(refs,base,cotejo);
             const enviado=informes.get(k);
             if(enviado&&coinciden.some(x=>esAlerta(x)&&x.huella===base.huella&&x.detalle))compartidos.add(enviado);
@@ -392,7 +491,7 @@
         const revisadas=extras.length?await ctx.actualizarDesdeLibro(extras,libro,{ventana}):[];
         const verificadas=revisadas.filter(x=>x.fuente_vigente?.estado==='verificada'&&
             extras.some(y=>y.id===x.id&&fila(y.actual)===fila(x.actual)&&y.actual.id===x.actual.id));
-        let parcial=respuesta.parcial||verificadas.length!==extras.length;
+        let parcial=falloPDF||respuesta.parcial||verificadas.length!==extras.length;
         const confirmadas=avisosInforme.filter(x=>verificadas.some(y=>y.id===x.id));
         for(let i=0;i<confirmadas.length;i+=500){
             comprobar();
