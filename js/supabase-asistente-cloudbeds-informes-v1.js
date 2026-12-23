@@ -259,6 +259,50 @@
         return pdfDeHoy(ms,ahora)&&filas.every(f=>f.soloLectura&&f.resumenReservas&&
             f.pdfCanal?.emitido===ms&&f.origenes?.length===2)?ms:null;
     }
+    // Al adjuntar dos versiones juntas, distinguirlas de dos listados
+    // complementarios. Solo la última edición se coteja con el Libro y H.
+    function parDeInformes(documentos, ahora) {
+        if(documentos.length!==2)return null;
+        const [a,b]=documentos.map(doc=>({doc,ms:pdfVigente(lista(doc.filas),ahora)})).sort((a,b)=>a.ms-b.ms);
+        if(!a.ms||!b.ms||a.ms===b.ms||a.doc.filas.length!==b.doc.filas.length)return null;
+        const ids=new Set(a.doc.filas.map(f=>f.id));
+        if(ids.size!==a.doc.filas.length||!b.doc.filas.every(f=>f.id&&ids.delete(f.id)))return null;
+        return {anterior:a.doc,actual:b.doc,desde:a.ms};
+    }
+    function compararEdiciones(modelo,emision,par,acceso) {
+        if(!acceso.verReservas||!emision)return;
+        const previa=pdfAbierto?.autor===modelo.autor&&pdfAbierto.modelo.deref();
+        const actual=modelo.documentos[0].filas;
+        if(par)return {desde:par.desde,cambios:informes.cambiosEntrePDF(par.anterior.filas,actual,acceso.verPagos)};
+        if(!previa||previa.documentos.length!==1||!pdfDeHoy(pdfAbierto.emision,emision))return;
+        const antes=previa.documentos[0].filas;
+        if(pdfAbierto.emision===emision){
+            // Un reenvío idéntico conserva el resumen sin sumar los pagos otra vez.
+            const igual=antes.length===actual.length&&antes.every((f,i)=>f.id===actual[i].id&&
+                f.estado===actual[i].estado&&f.pagado===actual[i].pagado&&f.saldo===actual[i].saldo&&
+                f.total===actual[i].total&&f.titular===actual[i].titular&&f.entrada===actual[i].entrada&&
+                f.salida===actual[i].salida&&f.cabanas.join()===actual[i].cabanas.join());
+            if(igual&&pdfAbierto.pagos===acceso.verPagos)return pdfAbierto.comparacion;
+            return;
+        }
+        return {desde:pdfAbierto.emision,cambios:informes.cambiosEntrePDF(antes,actual,pdfAbierto.pagos&&acceso.verPagos)};
+    }
+    // Leer la identidad exclusivamente del informe abierto por esta cuenta.
+    // No enviar movimientos ni montos a la memoria compartida del Libro.
+    function novedadesPDF() {
+        const ref=pdfAbierto,modelo=ref?.modelo.deref(),acceso=permisos();
+        if(!modelo||!ref.comparacion||!acceso.verReservas||ref.autor!==root.haikuSesion?.auth?.id||
+            root.haikuSesion?.usuario?.activo!==true||!pdfDeHoy(ref.emision,Date.now()))return null;
+        const cambios=[];
+        for(const {indice,estadoAnterior,pago} of ref.comparacion.cambios){
+            const f=modelo.documentos[0].filas[indice];
+            const conPago=ref.pagos&&acceso.verPagos&&pago>0;
+            if(!conPago&&estadoAnterior===f.estado)continue;
+            cambios.push({titular:f.titular,cabanas:[...f.cabanas].sort((a,b)=>a-b),entrada:f.entrada,
+                estadoAnterior,estado:f.estado,...(conPago?{pago,saldo:f.saldo}:{})});
+        }
+        return {desde:ref.comparacion.desde,hasta:ref.emision,cambios};
+    }
     async function revalidarPDF(cliente){
         const ref=pdfAbierto,modelo=ref?.modelo.deref();
         if(!cliente||!modelo||!pdfDeHoy(ref.emision,Date.now()))return;
@@ -282,7 +326,7 @@
         enCurso={ref,g:actual.generacion,version:actual.version,lectura};
         try{await lectura;}finally{if(enCurso?.lectura===lectura)enCurso=undefined;}
     }
-    root.HAIKU_CLOUDBEDS_COTEJO_V1 = Object.freeze({ consultar, revision: () => revision, revalidarPDF, fuentePDF });
+    root.HAIKU_CLOUDBEDS_COTEJO_V1 = Object.freeze({ consultar, revision: () => revision, revalidarPDF, fuentePDF, novedadesPDF, resumenPDF });
 
     function avisoConfirmacion(f) {
         const d = lista(f.libro?.diferencias).find(d => d.campo === "estado");
@@ -476,6 +520,8 @@
             try { documentos.push(await leerArchivo(file, tipo)); }
             catch (error) { errores.push({ archivo: file.name, motivo: error?.message || "No pude leer el archivo." }); }
         }
+        const par=nuevoInforme&&!errores.length?parDeInformes(documentos,leido):null;
+        if(par)documentos=[par.actual];
         const filas = informes.preparar(documentos);
         avance?.();
         let libro, proyecto;
@@ -541,14 +587,17 @@
         const modelo={ documentos, errores, filas: comparadas, preparacionPagosLibro,
             proyectoDisponible: proyecto?.disponible === true, hojas: (libro?.hojas || []).map(h => h.hoja),
             autor, fuenteLibro: libro?.estado };
+        if(par)modelo.pdfAnterior={archivo:par.anterior.archivo,desde:par.desde};
         if(relectura)return {...modelo,libroParaCotejo:libro};
         if(nuevoInforme&&cuentaInicial===cuentaSesion&&!errores.length&&turno>=turnoAdjunto){
+            const revisionAntes=revision, comparacionAntes=pdfAbierto?.comparacion;
             const emision=pdfVigente(comparadas,leido);
             if(emision&&Math.max(pdfAbierto?.emision||0,alcance?.ultimaEmision||0)>emision)return modelo;
             if(comparadas.some(f=>f.desdeListado&&(f.tipo==="reserva"||f.pdfCanal))){
                 turnoAdjunto=turno;
+                const comparacion=documentos.length===1?compararEdiciones(modelo,emision,par,acceso):undefined;
                 pdfAbierto=emision&&typeof WeakRef==="function"?
-                    {modelo:new WeakRef(modelo),autor,emision,pagos:acceso.verPagos}:undefined;
+                    {modelo:new WeakRef(modelo),autor,emision,pagos:acceso.verPagos,comparacion}:undefined;
             }
             if(emision&&(inicio!==sesion||!modelo.proyectoDisponible||!vigenteCotejo(autor,libro?.estado))){
                 // Si una fuente falló al adjuntar el PDF, los totales y salidas
@@ -558,6 +607,12 @@
                 revision++;
                 root.HAIKU_LIBRO_MEMORIA_V1?.actualizar?.({informeCloudbeds:true});
             }else if(inicio===sesion)registrarCotejos(comparadas,libro,autor,turno,leido);
+            // Un ingreso o un abono puede cambiar sin generar otro pendiente
+            // en el Libro. Reutilizar la notificación del cotejo si ya ocurrió.
+            if(revision===revisionAntes&&comparacionAntes!==pdfAbierto?.comparacion&&
+                (comparacionAntes?.cambios.length||pdfAbierto?.comparacion?.cambios.length)){
+                root.HAIKU_LIBRO_MEMORIA_V1?.actualizar?.({informeCloudbeds:true});
+            }
         }
         return modelo;
     }
@@ -570,6 +625,28 @@
     }
 
     const partes = (...datos) => datos.filter(Boolean).join(" · ");
+    function resumenPDF(datos) {
+        if(!datos?.cambios.length||!permisos().verReservas)return null;
+        const nombres={hospedada:"Ingreso registrado",checked_out:"Salida registrada",confirmada:"Confirmada",
+            pendiente:"Por confirmar",cancelada:"Cancelada",no_show:"No se presentó"};
+        const mostrarPagos=permisos().verPagos;
+        const filas=[];
+        let total=0;
+        for(const c of datos.cambios){
+            const estado=c.estado!==c.estadoAnterior&&nombres[c.estado];
+            const pago=mostrarPagos&&c.pago>0;
+            if(!estado&&!pago)continue;
+            if(pago)total+=c.pago;
+            const fecha=informes.dia(c.entrada).slice(0,5).replace("-","/");
+            filas.push({titulo:partes(c.titular,"CAB "+c.cabanas.join(", "),fecha),
+                detalle:partes(estado,pago&&(c.saldo===0?"Pago +$":"Abono +$")+formato.format(c.pago),
+                    pago&&"Saldo\u00a0$"+formato.format(c.saldo))});
+        }
+        if(!filas.length)return null;
+        return {titulo:"Novedades del PDF ("+filas.length+")",
+            periodo:horaChile.format(datos.desde)+" → "+horaChile.format(datos.hasta),
+            resumen:partes(total>0&&"Pagos +$"+formato.format(total),"Solo lectura"),filas};
+    }
     function origen(o) {
         return partes(o.archivo, o.hoja, o.pagina && `pág. ${o.pagina}`, o.celda || o.fila && `fila ${o.fila}`);
     }
@@ -1142,8 +1219,11 @@
         const cabecera = elemento("header", "");
         const titulo = elemento("div", "");
         const soloLectura = filas.length && filas.every(f => f.soloLectura);
+        const cobertura=modelo.pdfAnterior
+            ? partes("2 PDF comparados",cantidad(filas.length,"registro")+" del más reciente")
+            : partes(cantidad(documentos.length,"archivo"),cantidad(filas.length,"registro"));
         titulo.append(elemento("h2", "", filas.some(f => f.resumenReservas) ? "Cambios en reservas" : "Informes Cloudbeds"),
-            elemento("small", "", partes(cantidad(documentos.length, "archivo"), cantidad(filas.length, "registro"), soloLectura && "Solo lectura")));
+            elemento("small", "", partes(cobertura, soloLectura && "Solo lectura")));
         const cerrar = elemento("button", "", "×");
         cerrar.type = "button";
         cerrar.setAttribute("aria-label", "Cerrar informe Cloudbeds");
@@ -1155,10 +1235,27 @@
         cabecera.append(titulo, cerrar);
         articulo.append(cabecera);
 
+        const novedades=pdfAbierto?.modelo.deref()===modelo&&resumenPDF(novedadesPDF());
+        if(novedades){
+            const bloque=elemento("details","haku-cloudbeds-informes__archivos");
+            bloque.append(elemento("summary","",partes(novedades.titulo,novedades.periodo)));
+            const lista=elemento("ul");
+            for(const fila of novedades.filas){
+                const item=elemento("li","",fila.titulo);
+                item.append(elemento("small","",fila.detalle));
+                lista.append(item);
+            }
+            lista.append(elemento("li","",novedades.resumen));
+            bloque.append(lista);
+            bloque.open=novedades.filas.length<=3;
+            articulo.append(bloque);
+        }
         const archivos = elemento("details", "haku-cloudbeds-informes__archivos");
         archivos.open = errores.length > 0;
         archivos.append(elemento("summary", "", errores.length ? `Archivos y cobertura · ${errores.length} por revisar` : "Archivos y cobertura"));
         const listaArchivos = elemento("ul");
+        if(modelo.pdfAnterior)listaArchivos.append(elemento("li","",partes(
+            "PDF anterior",horaChile.format(modelo.pdfAnterior.desde),modelo.pdfAnterior.archivo,"Solo para comparar")));
         for (const f of documentos) {
             const r = elemento("li", "", partes(f.tipos.map(t => listas[t]).join(", "), f.archivo, cantidad(f.filas.length, "fila")));
             for (const filtro of f.filtros) r.append(elemento("small", "", filtro));
