@@ -58,6 +58,8 @@
     // La burbuja nativa usa otra WebView: no debe rotar las copias del visor.
     const asistenteMovil = document.documentElement?.dataset?.hakuMobileAssistant === "1";
     const persistenciaLocal = !informeReadonly && !asistenteMovil;
+    const memoriaDeSesion = asistenteMovil && !informeReadonly;
+    let temporal;
     const cierresCancelacionSesion = new Set();
     const CLAVE_CIERRES_CANCELACION = "avisos_cancelacion_cerrados";
     let operacionLibro = 0;
@@ -92,6 +94,29 @@
         return id.toLowerCase();
     }
 
+    // La WebView no comparte IndexedDB con el visor. Solo conserva el par de
+    // versiones y los cambios de la sesión activa. Al volver a abrir, la cuenta
+    // aporta las referencias que se deben verificar contra el Libro actual.
+    function memoriaMovil() {
+        if (!memoriaDeSesion) return;
+        const cuenta = cuentaHistorial();
+        if (temporal && cuenta !== temporal.cuenta) cerrarMemoriaMovil();
+        if (cuenta && !temporal) temporal = {cuenta, historial: historialVacio(), cierres: new Set()};
+        return temporal;
+    }
+
+    function comprobarSesionMovil(sesion) {
+        if (memoriaDeSesion && sesion !== memoriaMovil()) throw memoriaCambiada();
+    }
+
+    function cerrarMemoriaMovil() {
+        temporal = undefined;
+        cierresCancelacionSesion.clear();
+        cacheHuellas.clear();
+        ++operacionLibro;
+        limpiarMemoria();
+    }
+
     async function historialLocal(accion, registro, control, cuenta = cuentaHistorial()) {
         if (cuenta === null && accion !== "borrar") {
             if (accion === "cerrar_aviso_cancelacion") throw memoriaCambiada();
@@ -116,7 +141,13 @@
     }
 
     async function leerCambiosDetectados({comprobarCopia = false} = {}) {
-        if (!persistenciaLocal) return null;
+        if (!persistenciaLocal) {
+            const sesion = memoriaMovil();
+            if (!sesion) return null;
+            const registro = structuredClone(sesion.historial);
+            historialesLeidos.set(registro, {generacion: operacionLibro, cuenta: sesion.cuenta, sesion});
+            return registro;
+        }
         const generacion = operacionLibro, cuenta = cuentaHistorial();
         const registro = await historialLocal("leer_cambios", null, comprobarCopia ? {generacion} : null, cuenta) ?? historialVacio();
         if (cuenta !== cuentaHistorial()) throw memoriaCambiada();
@@ -125,7 +156,19 @@
     }
 
     async function guardarCambiosDetectados(registro, previo) {
-        if (!persistenciaLocal) return registro;
+        if (!persistenciaLocal) {
+            const sesion = memoriaMovil();
+            if (!sesion) return registro;
+            for (const candidato of [previo, registro]) {
+                const lectura = historialesLeidos.get(candidato);
+                if (lectura && (lectura.sesion !== sesion || lectura.generacion !== operacionLibro)) throw memoriaCambiada();
+            }
+            if (previo !== undefined && JSON.stringify(previo ?? historialVacio()) !== JSON.stringify(sesion.historial))
+                throw memoriaCambiada();
+            sesion.historial = structuredClone(registro);
+            historialesLeidos.set(registro, {generacion: operacionLibro, cuenta: sesion.cuenta, sesion});
+            return registro;
+        }
         const cuenta = cuentaHistorial();
         const lectura = historialesLeidos.get(previo);
         const origen = historialesLeidos.get(registro);
@@ -240,6 +283,7 @@
         cacheHuellas.clear();
         cierresCancelacionSesion.clear();
         if (!persistenciaLocal) {
+            temporal = undefined;
             notificarVistaLibro("eliminado", false);
             return;
         }
@@ -975,6 +1019,7 @@
 
         const vista = origen === "google" && hojaActual && $("libro-reserva-visor")?.querySelector?.("table")
             ? {nombre:hojaActual, pagina:paginaActual} : null;
+        const sesion = memoriaMovil();
         limpiarMemoria(Boolean(vista));
         const cargaId = ++operacionLibro;
         if ($("libro-reserva-quitar")) $("libro-reserva-quitar").disabled = false;
@@ -1019,6 +1064,18 @@
                     if (cargaId !== operacionLibro) return;
                 }
             }
+            if (sesion) {
+                comprobarSesionMovil(sesion);
+                if (sesion.actual) {
+                    if (archivoVersion && sesion.actual.version) actualizacion = archivoVersion !== sesion.actual.version;
+                    else {
+                        const a = new Uint8Array(sesion.actual.buffer), b = new Uint8Array(buffer);
+                        actualizacion = a.length !== b.length || a.some((v,i) => v !== b[i]);
+                    }
+                    if (actualizacion) sesion.anterior = sesion.actual;
+                }
+                sesion.actual = {buffer, version: archivoVersion};
+            }
             poblarSelector(vista?.nombre);
             const quitar = $("libro-reserva-quitar");
             if (quitar) quitar.disabled = false;
@@ -1034,7 +1091,8 @@
             if (cargaId !== operacionLibro) return;
             const consultaAbierta = window.HAIKU_ASISTENTE?.abierta?.() === true ||
                 document.getElementById("haiku-asistente-panel")?.hidden === false;
-            if ((avisarActualizacion || consultaAbierta) && !restaurado && actualizacion && persistenciaConfirmada) {
+            const parVigente = () => persistenciaConfirmada || (sesion && sesion === memoriaMovil() && sesion.actual?.buffer === buffer);
+            if ((avisarActualizacion || consultaAbierta) && !restaurado && actualizacion && parVigente()) {
                 const cargaGoogle = origen === "google";
                 const detalle = {
                     generacion:cargaId,
@@ -1046,7 +1104,7 @@
                 };
                 // Siguiente tarea: cargarArchivo y listo() pueden finalizar antes del consumidor.
                 setTimeout(() => {
-                    if (cargaId === operacionLibro && persistenciaConfirmada && libroIndice) {
+                    if (cargaId === operacionLibro && parVigente() && libroIndice) {
                         window.dispatchEvent(new CustomEvent("haiku:libro-version-cargada", {detail:detalle}));
                     }
                 }, 0);
@@ -1098,12 +1156,13 @@
     async function crearLectura() {
         let carga;
         do { carga = cargaLista; await carga; } while (carga !== cargaLista);
+        const sesion = memoriaMovil();
         if (!archivoBuffer || !libroIndice) throw new Error("Carga primero un XLSX en Libro de Reserva.");
         const actual = archivoBuffer, hojas = [...libroIndice.SheetNames];
         const estado = {nombre:archivoNombre,generacion:operacionLibro,version:archivoVersion,cargado:true};
         const persistido = persistenciaConfirmada;
         // Se encola antes de que una nueva carga pueda reemplazar el par persistido.
-        const anterior = persistenciaLocal && persistido ? copiaLocal("leer_anterior") : Promise.resolve(null);
+        const anterior = persistenciaLocal && persistido ? copiaLocal("leer_anterior") : Promise.resolve(sesion?.anterior);
         // Una consulta sólo del Libro actual no depende del almacenamiento anterior.
         const anteriorSeguro = anterior.then(registro => ({registro}), error => ({error}));
         let cola = Promise.resolve();
@@ -1114,13 +1173,15 @@
             const tarea = cola.then(async () => {
                 if (!["semantica", "semantica_lote", "buscar", "buscar_bove", "indice", "indice_nombres", "huellas"].includes(tipo)) throw new Error("Consulta no válida");
                 if (!["actual", "anterior"].includes(version)) throw new Error("Versión no válida");
+                comprobarSesionMovil(sesion);
                 const key = `${version}:${tipo}:${JSON.stringify(nombre)}`;
                 if (cache.has(key)) return structuredClone(cache.get(key));
                 let buffer = actual, versionBytes = estado.version;
                 if (version === "anterior") {
-                    if (!persistenciaLocal && ["indice", "indice_nombres", "huellas"].includes(tipo)) return null;
-                    if (!persistido) throw new Error("El Libro actual no está guardado; no se puede comparar con la versión anterior.");
+                    if (!persistenciaLocal && !sesion && ["indice", "indice_nombres", "huellas"].includes(tipo)) return null;
+                    if (!persistido && !sesion) throw new Error("El Libro actual no está guardado; no se puede comparar con la versión anterior.");
                     const previo = await anteriorSeguro;
+                    comprobarSesionMovil(sesion);
                     if (previo.error) throw previo.error;
                     buffer = previo.registro?.buffer;
                     versionBytes = previo.registro?.version;
@@ -1134,6 +1195,7 @@
                 const claveHuellas = tipo === "huellas" && versionBytes && JSON.stringify([versionBytes, nombre]);
                 if (claveHuellas && cacheHuellas.has(claveHuellas)) return structuredClone(cacheHuellas.get(claveHuellas));
                 const resultado = await leerConsulta(buffer, nombre, tipo, true);
+                comprobarSesionMovil(sesion);
                 if (claveHuellas && estado.generacion === operacionLibro && nombre.every(hoja => resultado.huellas?.[hoja]?.sha256)) {
                     if (cacheHuellas.size >= MAX_CACHE_CONSULTAS) cacheHuellas.delete(cacheHuellas.keys().next().value);
                     cacheHuellas.set(claveHuellas, resultado);
@@ -1157,6 +1219,7 @@
             listo: () => Promise.resolve(), estado: () => ({...estado}), listarHojas: () => [...hojas],
             consultarHoja: consultar,
             consultarHojas: async (nombres, version = 'actual') => {
+                comprobarSesionMovil(sesion);
                 if (!['actual','anterior'].includes(version)) throw new Error('Versión no válida');
                 const seleccion=[...new Set(nombres)],salida=new Map();
                 const faltantes=seleccion.filter(h=>{
@@ -1167,6 +1230,7 @@
                 for(let i=0;i<faltantes.length;i+=8){
                     for(const data of await consultar(faltantes.slice(i,i+8),version,'semantica_lote'))salida.set(data.hoja,data);
                 }
+                comprobarSesionMovil(sesion);
                 return seleccion.map(h=>salida.get(h));
             },
             consultarIndice: (version = "actual") => version === "actual"
@@ -1182,19 +1246,21 @@
         if (!["actual", "anterior"].includes(version)) return Promise.reject(new Error("Versión no válida"));
         const consulta = colaConsulta.then(async () => {
             await cargaLista;
+            const sesion = memoriaMovil();
             const id = operacionLibro;
             if (!archivoBuffer || !libroIndice) throw new Error("Carga primero un XLSX en Libro de Reserva.");
-            if (version === "anterior" && ["indice", "indice_nombres", "huellas"].includes(tipo) && !persistenciaLocal) return null;
-            if (version === "anterior" && !persistenciaConfirmada) throw new Error("El Libro actual no está guardado; no se puede comparar con la versión anterior.");
+            if (version === "anterior" && ["indice", "indice_nombres", "huellas"].includes(tipo) && !persistenciaLocal && !sesion) return null;
+            if (version === "anterior" && !persistenciaConfirmada && !sesion) throw new Error("El Libro actual no está guardado; no se puede comparar con la versión anterior.");
             const key = `${id}:${version}:${tipo}:${JSON.stringify(nombre)}`;
             if (cacheConsultas.has(key)) return structuredClone(cacheConsultas.get(key));
-            const registro = version === "anterior" && persistenciaLocal ? await copiaLocal("leer_anterior") : null;
+            const registro = version === "anterior" && persistenciaLocal ? await copiaLocal("leer_anterior") : sesion?.anterior;
             if (id !== operacionLibro) throw new Error("El Libro cambió durante la consulta. Vuelve a preguntar.");
             if (version === "anterior" && !registro?.buffer) {
                 if (["indice", "indice_nombres", "huellas"].includes(tipo)) return null;
                 throw new Error("Todavía no hay un Libro anterior. Carga una versión diferente para compararlas.");
             }
             const resultado = await leerConsulta(version === "anterior" ? registro.buffer : archivoBuffer, nombre, tipo);
+            comprobarSesionMovil(sesion);
             if (id !== operacionLibro) throw new Error("El Libro cambió durante la consulta.");
             if (cacheConsultas.size >= MAX_CACHE_CONSULTAS) cacheConsultas.delete(cacheConsultas.keys().next().value);
             cacheConsultas.set(key, resultado);
@@ -1207,9 +1273,16 @@
     function iniciar() {
         if (!$("seccion-libro-reserva") || window.HAIKU_LIBRO_RESERVA_V1) return;
         asegurarCssFidelidad();
+        if (memoriaDeSesion) {
+            window.addEventListener?.("haiku:memoria-fin-sesion", cerrarMemoriaMovil);
+            window.addEventListener?.("haiku:auth-ready", () => {
+                if (temporal && temporal.cuenta !== cuentaHistorial()) cerrarMemoriaMovil();
+            });
+        }
         window.HAIKU_LIBRO_RESERVA_V1 = Object.freeze({
             version: "1.5.0",
             memoriaPersistente: persistenciaLocal,
+            memoriaDeSesion,
             modo: informeReadonly ? "informe-readonly-solo-memoria" : "archivo-local-solo-lectura-estilo-xlsx-richtext",
             limpiar: quitarLibro,
             listo: () => cargaLista,
@@ -1227,10 +1300,10 @@
             consultarHuellas: (version = "actual", nombres = []) => consultarHoja([...nombres], version, "huellas"),
             leerCambiosDetectados,
             guardarCambiosDetectados,
-            leerAvisosCancelacionCerrados: async () => persistenciaLocal ? await historialLocal("leer_cierres_cancelacion") : [...cierresCancelacionSesion],
+            leerAvisosCancelacionCerrados: async () => persistenciaLocal ? await historialLocal("leer_cierres_cancelacion") : [...(memoriaMovil()?.cierres ?? cierresCancelacionSesion)],
             cerrarAvisoCancelacion: informeReadonly ? undefined : async firma => {
                 if (persistenciaLocal) await historialLocal("cerrar_aviso_cancelacion", firma);
-                else cierresCancelacionSesion.add(firma);
+                else (memoriaMovil()?.cierres ?? cierresCancelacionSesion).add(firma);
             },
             consultarHoja,
             crearLectura,

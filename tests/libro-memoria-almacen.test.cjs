@@ -44,10 +44,11 @@ function almacenamiento() {
 }
 
 async function panel(base, {readonly = false, nativo = false, sinHuella = false} = {}) {
-    const eventos = [];
+    const eventos = [], escuchas = new Map();
     const document = {readyState: 'complete', documentElement: {dataset: {hakuMobileAssistant: nativo ? '1' : ''}},
         getElementById: id => id === 'seccion-libro-reserva' ? {dataset:{libroModo: readonly ? 'informe-readonly' : ''}} : null};
     const ctx = vm.createContext({ArrayBuffer, Uint8Array, URL, structuredClone, console, document,
+        addEventListener: (tipo, fn) => escuchas.set(tipo, fn),
         indexedDB: base.indexedDB, crypto: sinHuella ? undefined : webcrypto,
         dispatchEvent: e => eventos.push(e), CustomEvent: class {
             constructor(type, opt) { this.type = type; this.detail = opt?.detail; }
@@ -55,6 +56,10 @@ async function panel(base, {readonly = false, nativo = false, sinHuella = false}
     ctx.window = ctx;
     vm.runInContext(fuente.replace('function iniciar() {', `
         asegurarCssFidelidad = poblarSelector = actualizarPaginacion = renderizarHoja = () => {};
+        leerConsulta = async buffer => {
+            if (window.esperar) await window.esperar();
+            return {nombres:['Mes'],version: new Uint8Array(buffer)[0]};
+        };
         leerEnSegundoPlano = async () => ({nombres: ['Mes'], hojas: []});
         function iniciar() {`), ctx);
     const libro = ctx.HAIKU_LIBRO_RESERVA_V1;
@@ -65,7 +70,7 @@ async function panel(base, {readonly = false, nativo = false, sinHuella = false}
         ctx.haikuSesion = id ? {auth:{id}, usuario:{activo}, roles:[{codigo:rol}]} : null;
         ctx.haikuTienePermiso = p => permiso && p === 'reservas.ver';
     };
-    return {libro, eventos, cargar, sesion};
+    return {libro, eventos, cargar, sesion, ctx, emitir: evento => escuchas.get(evento)?.()};
 }
 const historial = id => ({version: 1, cambios: [{id}]});
 const conflicto = error => error.lecturaCambiada === true;
@@ -207,4 +212,52 @@ test('un cambio de cuenta durante la lectura o el guardado impide divulgar o sus
     await assert.rejects(p.libro.guardarCambiosDetectados(lista), conflicto);
     await assert.rejects(p.libro.guardarCambiosDetectados(leida), conflicto);
     assert.deepEqual(structuredClone(await p.libro.leerCambiosDetectados()), vacio);
+});
+
+for (const sinHuella of [true,false]) test('WebView compara dos versiones en sesión y preserva el disco del visor, sin huella '+sinHuella, async()=>{
+    const base = almacenamiento(), a = await panel(base,{nativo:true,sinHuella});
+    a.sesion(primera);
+    assert.equal(a.libro.memoriaDeSesion,true);
+    assert.equal(a.libro.memoriaPersistente,false);
+    await a.cargar(1);
+    const registro = await a.libro.leerCambiosDetectados();
+    await a.libro.guardarCambiosDetectados(historial('temporal'), registro);
+    await assert.rejects(a.libro.guardarCambiosDetectados(historial('obsoleto'), registro), conflicto);
+    assert.equal(await a.libro.consultarIndice('anterior'),null);
+    await a.cargar(2);
+    await a.cargar(2);
+    const lectura = await a.libro.crearLectura();
+    assert.equal((await lectura.consultarIndice('anterior')).version,1);
+    assert.equal((await a.libro.consultarIndice('anterior')).version,1);
+    assert.equal((await a.libro.consultarIndice('actual')).version,2);
+    assert.equal(a.eventos.filter(e=>e.type==='haiku:libro-version-cargada').length,1);
+    assert.deepEqual(structuredClone(await a.libro.leerCambiosDetectados()),historial('temporal'));
+    await a.libro.cerrarAvisoCancelacion('cerrada');
+    a.emitir('haiku:memoria-fin-sesion');
+    assert.equal(a.libro.estado().cargado,false);
+    await assert.rejects(lectura.consultarHoja('Mes'),conflicto);
+    a.sesion(segunda);
+    assert.deepEqual(structuredClone(await a.libro.leerCambiosDetectados()),vacio);
+    assert.equal((await a.libro.leerAvisosCancelacionCerrados()).length,0);
+    await a.cargar(3);
+    assert.equal(await a.libro.consultarIndice('anterior'),null);
+    assert.equal(base.transacciones.length,0);
+});
+
+test('WebView descarta el resultado pendiente al cambiar de cuenta, incluso antes del evento de sesión', async()=>{
+    const base = almacenamiento(), a = await panel(base,{nativo:true});
+    a.sesion(primera);
+    await a.cargar(1);
+    const lectura = await a.libro.crearLectura(), registro = await a.libro.leerCambiosDetectados();
+    const inicio = Promise.withResolvers(), terminar = Promise.withResolvers();
+    a.ctx.esperar = () => {inicio.resolve();return terminar.promise;};
+    const resultado = lectura.consultarHoja('Mes');
+    await inicio.promise;
+    a.sesion(segunda);
+    terminar.resolve();
+    await assert.rejects(resultado,conflicto);
+    await assert.rejects(lectura.consultarHojas(['Mes']),conflicto);
+    await assert.rejects(a.libro.guardarCambiosDetectados(historial('ajeno'),registro),conflicto);
+    assert.equal(a.libro.estado().cargado,false);
+    assert.equal(base.transacciones.length,0);
 });

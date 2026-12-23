@@ -505,6 +505,13 @@
     const totalLocal = r => positivo(r.huespedes_total) ? r.huespedes_total :
         positivo(r.adultos) ? r.adultos + (r.ninos ?? 0) : null;
     const difiereOcupacion = r => r.diferencias?.some(d => d.campo === "huéspedes");
+    const esConfirmacion = valor => valor === "confirmada" || valor === "pendiente";
+    function repiteApellido(informe, titular) {
+        const partes = normalizar(titular).split(" ");
+        const apellido = partes.at(-1);
+        return partes.length >= 2 && /^\p{L}{3,}$/u.test(apellido) && partes.at(-2) !== apellido &&
+            normalizar(informe) === partes.join(" ") + " " + apellido;
+    }
     function conOcupacion(fila, base, miembros) {
         if (!miembros.length || !positivo(fila.personas) || fila.tipo !== "reserva" || fila.estado === "no_show" ||
             miembros.some(r => cancelada(r) || r.estado === "no_show" || r.geometriaSegura === false ||
@@ -521,6 +528,23 @@
         const total = grupo ?? suma;
         if (!discrepancia && !total) return base;
         if (!discrepancia && total === fila.personas) {
+            // El estado del informe pertenece al grupo completo. Requiere
+            // el mismo estado en todas las celdas y una distribución exacta.
+            const fuente = miembros[0].confirmacion;
+            const claveGrupo = fuentes[0].reparto_grupo?.clave;
+            // A veces el listado trae el apellido dos veces. Con dos o más
+            // cabañas corroboradas solo sirve para alertar, nunca para aprobar.
+            const soloAvisoGrupo = grupo && miembros.length >= 2 && fuente !== fila.estado &&
+                miembros.every(r => repiteApellido(fila.titular,r.titular));
+            if (grupo && suma && claveGrupo && esConfirmacion(fila.estado) && esConfirmacion(fuente) &&
+                miembros.every(r => r.confirmacion === fuente && r.reservaLibro?.reparto_grupo?.clave === claveGrupo &&
+                    !r.reservaLibro.reparto_grupo.conflicto && r.geometriaSegura && !r.fullDay &&
+                    !["checked_out","hospedada"].includes(r.estado) && (soloAvisoGrupo || equivalente(fila.titular,r.titular)))) {
+                base = {...base, soloAvisoGrupo, origenesGrupo:miembros.map(r => r.origen)};
+                if (fuente !== fila.estado) return {...base,estado:"dato_distinto",
+                    detalle:base.detalle + " Difiere la confirmación del grupo.",
+                    diferencias:[...lista(base.diferencias),{campo:"estado",cloudbeds:fila.estado,fuente}]};
+            }
             // Conservar advertencias financieras o de identidad. Si solo se
             // comparaba un total de grupo ya corroborado, basta informar.
             if (fila.multiple && !base.diferencias?.length && miembros.every(r =>
@@ -1033,7 +1057,8 @@
         const origen = fila.origenes[0];
         const seguro = q => q && mismaCabana(fila,q) && mismasFechas(fila,q) && variante(fila.titular,q.titular);
         const libroCoincide = seguro(r) && r.geometriaSegura === true && !cancelada(r);
-        if (ph.estado === "falta" && (libroCoincide || li.estado === "falta") &&
+        const confirmarEstado = li.diferencias?.some(d => d.campo === "estado" && esConfirmacion(d.fuente));
+        if (!confirmarEstado && ph.estado === "falta" && (libroCoincide || li.estado === "falta") &&
             fila.pagado === 0 && fila.devolucion === 0 && cerca(fila.saldo, fila.total) && fila.total > 0 &&
             !libroFin?.pagado && !r?.pagos.some(p => p.pago_recibido === true) &&
             Number.isSafeInteger(fila.personas) && fila.personas > 0 && !r?.reservaLibro.mascotas &&
@@ -1069,7 +1094,7 @@
                 evidencia:[`XLSX ${origen.hoja} fila ${origen.fila}; titular, cabaña y fechas coinciden con el Libro.`,
                     "Monto pagado corroborado en el Libro y Proyecto H. Total consistente con el ingreso de habitación."]}};
         }
-        if (fila.estado==="confirmada" && p.fila.estado==="pendiente" &&
+        if (!confirmarEstado && fila.estado==="confirmada" && p.fila.estado==="pendiente" &&
             (r.confirmacion==="confirmada" || pagadoCorroborado && fila.pagado>0)) {
             return {tipo:"confirmar",origen,datos:{p_estadia_id:p.fila.estadiaId,p_estado:"confirmada"}};
         }
@@ -1108,8 +1133,17 @@
                 };
                 const reservasGrupo = [...new Map(ps.map(r => [r.reservaId, r])).values()];
                 const continuidad = !ls.length && ocupacionEntreMeses(fila,reservasLibro,hojas);
+                const libroGrupo = continuidad || agrupar(ls,ls.map(financieroLibro));
+                // Una coincidencia parcial en Proyecto H impide tratar a
+                // cualquier integrante del grupo como alta inequívoca.
+                const altasGrupo = libroGrupo.origenesGrupo && proyecto?.disponible &&
+                    !filas.some(otra => otra !== original && otra.tipo === "reserva" && solapan(fila,otra) &&
+                        fila.cabanas.some(c => otra.cabana === c || otra.cabanas?.includes(c))) && ls.every(r => {
+                    const candidata = elegirEstadia({...fila, multiple:false, cabana:r.cabana},reservasProyecto,true);
+                    return !candidata.fila && !candidata.duda;
+                });
                 return {...fila,proyecto:agrupar(ps,reservasGrupo.map(r=>financieroProyecto(r,proyecto?.totales))),
-                    libro:continuidad || agrupar(ls,ls.map(financieroLibro)),
+                    libro:libroGrupo, altasGrupo:Boolean(altasGrupo),
                     continuidadLibroPendiente:Boolean(continuidad),destino:null,cobroAirbnb};
             }
             if (!general && ["reserva", "cancelacion"].includes(fila.tipo)) {

@@ -150,7 +150,9 @@ html[data-haiku-tema="oscuro"] #haku-memoria input[type=checkbox]{color-scheme:d
             elemento(mensaje,'time','',hora + ' en Chile').dateTime = ahora.toISOString();
         } else {
             mensaje.textContent = estado === 'local' ?
-                'No pudimos sincronizar. Tus cambios siguen en este equipo. Volveremos a intentarlo al abrir la lista.' :
+                (root.HAIKU_LIBRO_RESERVA_V1?.memoriaDeSesion ?
+                    'Sin sincronizar. Estos pendientes solo están disponibles mientras mantengas abierta la sesión.' :
+                    'No pudimos sincronizar. Tus cambios siguen en este equipo. Volveremos a intentarlo al abrir la lista.') :
                 'Sincronización parcial. Quedan casos por comprobar.';
         }
         if (sinCoincidencia > 0) elemento(mensaje,'span','',

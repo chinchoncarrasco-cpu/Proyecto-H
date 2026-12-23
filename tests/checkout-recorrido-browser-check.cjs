@@ -55,12 +55,12 @@ const html=`<!doctype html><html lang="es"><head><meta charset="utf-8"><meta nam
   await modal.getByRole('button',{name:'Listo',exact:true}).click();await modal.waitFor({state:'detached'});await detail.locator('[data-co-supply="cafe"]').filter({hasText:'2'}).waitFor();
   await detail.locator('[data-co-supply="amenities"]').click();modal=page.locator('dialog.co-dialog');await modal.locator('[data-all-qty="2"]').click();await modal.locator('input[name=jabon]').fill('1');await modal.getByRole('button',{name:'Listo',exact:true}).click();await modal.waitFor({state:'detached'});
   assert.match(await detail.locator('[data-co-message]').textContent(),/Champú x2 · Jabón x1 · Bálsamo x2/);
-  assert.match(await detail.locator('[data-co-message]').textContent(),/^CAB 3 · Chequeada; Favor reponer\n/);
+  assert.match(await detail.locator('[data-co-message]').textContent(),/^CAB 3 · Checked Out; Favor reponer\n/);
   assert.equal(await detail.locator('[data-co-problem]').count(),0);assert.equal(await detail.locator('[data-co-supply="jabon_liquido"],[data-co-supply="papel_higienico"]').count(),0);
   assert.equal(await detail.locator('[data-co-area-detail][open]').count(),0);
   await detail.locator('[data-co-usage=uso_salamandra]').click();
   await detail.locator('[data-co-area-detail=living]>summary').click();await detail.locator('[data-co-detail=living]').fill('Sábana manchada con sangre');
-  await detail.locator('.co-message-panel>summary').click();await detail.locator('[data-co-copy]').click();assert.match(await page.evaluate(()=>window.__clipboard),/Café x2/);assert.match(await page.evaluate(()=>window.__clipboard),/Usaron Salamandra/);assert.match(await page.evaluate(()=>window.__clipboard),/No usaron Fogón/);assert.match(await page.evaluate(()=>window.__clipboard),/\*📝 Nota:\*\nLiving: Sábana manchada con sangre$/);assert.match(await page.evaluate(()=>window.__clipboard),/\*🤝 Prestados:\*\n- Sacacorcho/);await detail.locator('[data-co-area-detail=living]>summary').click();await detail.locator('[data-co-area-detail=living]>summary').click();assert.equal(await detail.locator('[data-co-detail=living]').inputValue(),'Sábana manchada con sangre');
+  await detail.locator('.co-message-panel>summary').click();await detail.locator('[data-co-copy]').click();assert.match(await page.evaluate(()=>window.__clipboard),/Café x2/);assert.match(await page.evaluate(()=>window.__clipboard),/Usaron Salamandra/);assert.match(await page.evaluate(()=>window.__clipboard),/No usaron Fogón/);assert.match(await page.evaluate(()=>window.__clipboard),/\*📝 Nota:\*\nLiving: Sábana manchada con sangre$/);assert.match(await page.evaluate(()=>window.__clipboard),/\*🤝 Recuperados:\*\nSacacorcho/);await detail.locator('[data-co-area-detail=living]>summary').click();await detail.locator('[data-co-area-detail=living]>summary').click();assert.equal(await detail.locator('[data-co-detail=living]').inputValue(),'Sábana manchada con sangre');
   // The browser camera produces a real canvas stream; all stored files stay in the fixture.
   await page.evaluate(()=>{Object.defineProperty(navigator,'mediaDevices',{value:{getUserMedia:async()=>{const canvas=document.createElement('canvas');canvas.width=64;canvas.height=64;canvas.getContext('2d').fillRect(0,0,64,64);const stream=canvas.captureStream(5);window.__cameraStream=stream;return stream;}},configurable:true});});
   await detail.locator('[data-co-area-camera=living]').click();modal=page.locator('dialog.co-dialog');await modal.getByRole('button',{name:'Tomar foto',exact:true}).click();await modal.locator('video').waitFor();await page.waitForFunction(()=>document.querySelector('dialog video')?.videoWidth>0);
@@ -84,7 +84,7 @@ const html=`<!doctype html><html lang="es"><head><meta charset="utf-8"><meta nam
   await modal.locator('[data-dialog-close]').click();
 
   await openTowels();
-  assert.deepEqual(await modal.locator('.co-form-row > span').allTextContents(),['Mano','Pie','Cuerpo']);
+  assert.deepEqual(await modal.locator('.co-form-row > span').allTextContents(),['Azules','Mano','Pie','Cuerpo']);
   const towelCount=id=>modal.locator('[name=toallas_'+id+']');
   assert.equal(await towelCount('pie').inputValue(),'0');
   await modal.getByRole('button',{name:'Sumar toallas de mano',exact:true}).click();
@@ -107,7 +107,7 @@ const html=`<!doctype html><html lang="es"><head><meta charset="utf-8"><meta nam
   assert.match(await detail.locator('[data-co-return=toallas_turquesas]').textContent(),/0\/4/);
   assert.match(await detail.locator('[data-co-message]').textContent(),/Toallas turquesas x4/);
   await openTowels();
-  assert.deepEqual(await Promise.all(['mano','pie','cuerpo'].map(id=>towelCount(id).inputValue())),['1','0','3']);
+  assert.deepEqual(await Promise.all(['azules','mano','pie','cuerpo'].map(id=>towelCount(id).inputValue())),['0','1','0','3']);
   assert.equal(await towelCount('cuerpo').getAttribute('min'),'3');
   await modal.locator('[data-towels-back]').click();
   await modal.locator('[data-dialog-close]').click();
@@ -175,7 +175,7 @@ const html=`<!doctype html><html lang="es"><head><meta charset="utf-8"><meta nam
   await detail.locator('[data-co-progress]').filter({hasText:'4/4 sectores revisados'}).waitFor();
   assert.equal(await detail.locator('[data-co-count=copas_flauta]').textContent(),'2/3','Marcar revisado no borra una diferencia registrada');
   await detail.locator('[data-co-copy]').click();assert.match(await page.evaluate(()=>window.__clipboard),/Cocina: Falta 1 copa flauta[.]\n  Nota manual conservada[.]/);
-  assert.match(await page.evaluate(()=>window.__clipboard),/^CAB 3 · Chequeada; Favor reponer\n/);
+  assert.match(await page.evaluate(()=>window.__clipboard),/^CAB 3 · Checked Out; Favor reponer\n/);
   await detail.locator('[data-co-save-exit]').click();await card.locator('[data-checkout-open]').click();
   assert.match(await detail.locator('[data-co-short-note]').textContent(),/Falta 1 copa flauta/);
   assert.match(await detail.locator('[data-co-sector=cocina]>summary').textContent(),/Revisado · 1 faltante/);

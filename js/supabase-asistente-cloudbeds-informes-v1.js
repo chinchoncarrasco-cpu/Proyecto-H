@@ -214,10 +214,12 @@
         const id = celda(r?.coordenadas_origen);
         if (!id || r.id && r.id !== id || !r.titular || !r.cabana || !r.fecha_checkin || !r.fecha_checkout ||
             !r.geometria_inequivoca || r.continuidad_mensual_por_revisar || r.ocupacion_contradictoria ||
-            r.huespedes_grupo || r.reparto_grupo || ["full_day", "fullday"].includes(r.tipo_estadia) ||
+            r.reparto_grupo?.conflicto || ["full_day", "fullday"].includes(r.tipo_estadia) ||
             ["cancelada", "no_show", "checked_out"].includes(informes.estado(r.estado_operativo))) return null;
         return JSON.stringify([id, r.cabana, r.fecha_checkin, r.fecha_checkout,
-            root.HAIKU_LIBRO_SEMANTICA.totalPersonas(r), marca(informes.normalizar(r.titular))]);
+            root.HAIKU_LIBRO_SEMANTICA.totalPersonas(r), marca(informes.normalizar(r.titular)),
+            informes.estado(r.estado_confirmacion), informes.estado(r.estado_operativo),
+            r.huespedes_grupo, r.reparto_grupo?.clave && marca(r.reparto_grupo.clave)]);
     }
     function consultar(reservaLibro) {
         if (!alcance) return null;
@@ -229,21 +231,39 @@
     }
     root.HAIKU_CLOUDBEDS_COTEJO_V1 = Object.freeze({ consultar, revision: () => revision });
 
+    function avisoConfirmacion(f) {
+        const d = lista(f.libro?.diferencias).find(d => d.campo === "estado");
+        if (!d || ![d.cloudbeds,d.fuente].every(e => e === "confirmada" || e === "pendiente")) return "";
+        const grupo = f.multiple ? "Grupo de cabañas " + [...f.cabanas].sort((a,b)=>a-b).join(", ") + " · " : "";
+        return grupo + "Confirmación distinta. Libro " + d.fuente + " · Cloudbeds " + d.cloudbeds;
+    }
     function evaluarCotejo(f, r) {
         const semantica = root.HAIKU_LIBRO_SEMANTICA;
-        if (f.continuidadLibroPendiente || f.proyecto?.estado !== "falta" ||
-            !["dato_distinto", "coincide"].includes(f.libro?.estado) || f.cabana !== r.cabana ||
-            !semantica.mismaPersona(f.titular, r.titular)) return null;
+        const alta = f.multiple ? f.altasGrupo && f.cabanas.includes(r.cabana)
+            : f.proyecto?.estado === "falta" && !r.huespedes_grupo && !r.reparto_grupo && f.cabana === r.cabana;
+        if (!alta || f.continuidadLibroPendiente || !["dato_distinto", "coincide", "informativo"].includes(f.libro?.estado)) return null;
+        if (f.multiple && f.libro.soloAvisoGrupo) {
+            const motivo = avisoConfirmacion(f);
+            return motivo ? {estado:"conflicto", motivo} : null;
+        }
+        if (!semantica.mismaPersona(f.titular, r.titular)) return null;
         const diferencias = lista(f.libro.diferencias);
         const fechas = diferencias.find(d => d.campo === "fechas");
         if (fechas) return {estado: "conflicto", motivo: "Fechas distintas. Libro " + fechas.fuente + " · Cloudbeds " + fechas.cloudbeds};
-        const total = semantica.totalPersonas(r);
+        const total = f.multiple ? r.huespedes_grupo : semantica.totalPersonas(r);
         if (!Number.isSafeInteger(total) || total < 1 || !Number.isSafeInteger(f.personas) || f.personas < 1 ||
             f.entrada !== r.fecha_checkin || f.salida !== r.fecha_checkout) return null;
+        const avisos = [];
+        if (total !== f.personas) {
+            if (!diferencias.some(d => d.campo === "huéspedes")) return null;
+            avisos.push("Huéspedes distintos. Libro " + total + " · Cloudbeds " + f.personas);
+        }
+        const confirmacion = avisoConfirmacion(f);
+        if (confirmacion) avisos.push(confirmacion);
+        if (avisos.length) return {estado:"conflicto",motivo:avisos.join(" · ")};
         // El PDF horizontal y el listado clásico solo sirven para alertar.
-        if (total === f.personas) return !f.soloLectura && f.resumenReservas ? {estado: "coincide"} : null;
-        if (!diferencias.some(d => d.campo === "huéspedes")) return null;
-        return {estado: "conflicto", motivo: "Huéspedes distintos. Libro " + total + " · Cloudbeds " + f.personas};
+        return !f.soloLectura && f.resumenReservas && !diferencias.some(d => d.campo === "estado")
+            ? {estado:"coincide"} : null;
     }
     function registrarCotejos(filas, libro, autor, turno) {
         const fuente = libro?.estado, semantica = root.HAIKU_LIBRO_SEMANTICA;
@@ -258,12 +278,12 @@
         }
         for (const f of filas) {
             if (f.tipo !== "reserva" || !f.desdeListado || !informes.idCloudbeds(f.id) || !f.entrada || !f.salida ||
-                f.multiple || f.fullDay || !["confirmada","pendiente","hospedada"].includes(f.estado)) continue;
+                f.fullDay || !["confirmada","pendiente","hospedada"].includes(f.estado)) continue;
             if (f.identidadCompartida || f.conflicto || f.repetida) {
                 // El comparador no asigna una celda si hay varias referencias.
                 // Localizar solo los posibles positivos que dejan de ser seguros.
                 for (const posible of porCelda.values()) {
-                    if (!posible || posible.cabana !== f.cabana ||
+                    if (!posible || !(f.multiple ? f.cabanas.includes(posible.cabana) : posible.cabana === f.cabana) ||
                         (posible.fecha_checkin !== f.entrada && posible.fecha_checkout !== f.salida) ||
                         !semantica.mismaPersona(f.titular, posible.titular)) continue;
                     const clave = claveCotejo(posible);
@@ -271,13 +291,16 @@
                 }
                 continue;
             }
-            const r = porCelda.get(celda(f.libro?.origen));
-            if (!r) continue;
-            const clave = claveCotejo(r);
-            const resultado = clave && evaluarCotejo(f, r);
-            if (!resultado) continue;
+            const origenes = f.multiple ? lista(f.libro?.origenesGrupo) : [f.libro?.origen];
+            const lote = origenes.map(origen => {
+                const r = porCelda.get(celda(origen));
+                const clave = r && claveCotejo(r);
+                return {clave, resultado:clave && evaluarCotejo(f, r)};
+            });
+            if (!lote.length || lote.some(x=>!x.resultado)) continue;
             // Dos filas distintas para la misma estadía no desempatan por orden.
-            nuevos.set(clave, nuevos.has(clave) ? null : {referencia: marca(f.id), resultado: Object.freeze(resultado)});
+            for (const {clave,resultado} of lote)
+                nuevos.set(clave, nuevos.has(clave) ? null : {referencia: marca(f.id), resultado: Object.freeze(resultado)});
         }
         if (!nuevos.size) return;
         if (alcance && !vigenteCotejo(alcance.autor, alcance)) descartarCotejos();
@@ -512,6 +535,8 @@
 
     function motivoRevisionReserva(fila) {
         if (avisoHuespedes(fila)) return "Confirma cuántas personas se hospedan antes de modificar la reserva.";
+        const confirmacion = avisoConfirmacion(fila);
+        if (confirmacion) return confirmacion;
         if (fila.cobroAirbnb && !fila.conflicto && !fila.repetida) return notaCobroAirbnb(fila);
         if(fila.revisionPagosLibro?.length)return unico(fila.revisionPagosLibro).join(" · ");
         if(fila.pagosLibroRegistrados&&!fila.propuestaReserva)return "Los comprobantes ya están registrados. La diferencia pendiente corresponde a " +
@@ -556,7 +581,8 @@
         } else if (fila.proyecto.estado !== "coincide") {
             let motivo = "Revisar identidad y respaldo";
             const campos = (fila.proyecto.diferencias || []).map(d => d.campo);
-            if (fila.cobroAirbnb && !fila.conflicto && !fila.repetida) motivo = "Revisar liquidación de Airbnb";
+            if (avisoConfirmacion(fila)) motivo = "Revisar confirmación";
+            else if (fila.cobroAirbnb && !fila.conflicto && !fila.repetida) motivo = "Revisar liquidación de Airbnb";
             else if (fila.revisionPagosLibro?.length) motivo = fila.revisionPagosLibro[0];
             else if (fila.continuidadLibroPendiente) motivo = "Revisar continuidad entre meses";
             else if (fila.revisionTarifa) motivo = "Revisar tarifa: " + fila.revisionTarifa;

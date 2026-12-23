@@ -1110,8 +1110,9 @@
             c.campo==='estado_operativo'&&c.ahora==='checked_out'))return false;
         return item.tipo!=='modificacion'||lista(item.cambios).some(visibleEnBurbuja)||Boolean(motivoRevision(item));
     }
+    const admiteMemoria = libro => libro?.memoriaPersistente || libro?.memoriaDeSesion;
     function permisoMemoria(){
-        return Boolean(root.HAIKU_LIBRO_RESERVA_V1?.memoriaPersistente&&root.haikuSesion?.auth?.id&&
+        return Boolean(admiteMemoria(root.HAIKU_LIBRO_RESERVA_V1)&&root.haikuSesion?.auth?.id&&
             esAdministrador()&&root.haikuTienePermiso?.('reservas.ver')===true);
     }
     function resumenMemoria(pendientes,hoy){
@@ -1409,7 +1410,7 @@
                     fusion.cambios=sinAvisosCerrados(fusion.cambios,await leerCierresCancelacion());
                     registroLeido.set(resultado,fusion.cambios);
                     const version=libro.estado().version;
-                    if(libro.memoriaPersistente&&version&&['ok','sin_cambios','sin_linea_base'].includes(resultado.estado)){
+                    if(admiteMemoria(libro)&&version&&['ok','sin_cambios','sin_linea_base'].includes(resultado.estado)){
                         fusion.ultima_lectura={version,dia:fechaReferencia};
                     }
                     if(cuenta===root.haikuSesion?.auth?.id&&libro.estado().generacion===g&&(JSON.stringify(fusion.cambios)!==JSON.stringify(lista(previo.cambios))||
