@@ -751,3 +751,39 @@ test('Un valor inesperado conserva el bloqueo sin guardar fragmentos de la celda
         assert.doesNotMatch(JSON.stringify(envios),/sensible|detalle/);
     }
 });
+
+test('El PDF solo despeja los avisos anteriores verificados y explica la ausencia sin crear ni cancelar',async()=>{
+    const {abrir,datos}=dosEquipos(),a=abrir([1,2,3]);
+    a.w.HAIKU_CLOUDBEDS_COTEJO_V1={consultar:()=>({estado:'conflicto',motivo:'Confirmación distinta'})};
+    assert.equal((await a.api.obtenerMemoria()).revisar.length,3);
+    const refs=[...datos.get('u').values()].filter(x=>x.campos===128);
+    assert.equal(refs.length,3);
+    refs[2].detectado_en='2026-12-23T18:30:00Z';
+    const b=abrir(),leido=Date.parse('2026-12-23T16:30:00Z');
+    b.w.HAIKU_CLOUDBEDS_COTEJO_V1={consultar:r=>({estado:r.cabana===2?'sin_fila':'coincide',pdf:true,leido})};
+    for(let i=0;i<2;i++){
+        const m=await b.api.obtenerMemoria();
+        assert.deepEqual(cabanas(m),[1]);
+        assert.deepEqual(Array.from(m.revisar,x=>x.cabana),[2,3]);
+        assert.match(m.revisar[0].detalle,/no aparece en el PDF.*filtros/);
+        assert.match(m.revisar[1].detalle,/posterior al PDF/);
+        assert.equal(m.seleccionar(m.revisar.map(x=>x.clave)),null);
+    }
+    assert.deepEqual(b.escritos,[]);
+    assert.equal((await abrir().api.obtenerMemoria()).revisar.length,3);
+});
+
+test('Una coincidencia PDF aclara las fechas y conserva por separado el cambio sin detalle',async()=>{
+    const {abrir}=dosEquipos(),a=abrir([1]);
+    a.ajuste=x=>({...x,requiereInformeCompleto:true,accionable:false});
+    await a.api.obtenerMemoria();
+    const b=abrir();
+    b.w.HAIKU_CLOUDBEDS_COTEJO_V1={consultar:()=>({estado:'conflicto',motivo:'Fechas distintas'})};
+    await b.api.obtenerMemoria();
+    b.w.HAIKU_CLOUDBEDS_COTEJO_V1={consultar:()=>({estado:'coincide',pdf:true,leido:Date.now()})};
+    const m=await b.api.obtenerMemoria();
+    assert.deepEqual(cabanas(m),[]);
+    assert.match(m.revisar[0].detalle,/coinciden.*detalle de otro cambio/);
+    assert.doesNotMatch(m.revisar[0].detalle,/Carga el informe/);
+    assert.deepEqual(b.escritos,[]);
+});

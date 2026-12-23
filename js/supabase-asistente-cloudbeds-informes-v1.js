@@ -187,6 +187,9 @@
     // Referencias de esta pestaña para las altas del Libro. No conservar las
     // filas, nombres, identificadores del informe ni el contenido de las celdas.
     const cotejos = new Map();
+    const diaChile = new Intl.DateTimeFormat("sv-SE", {timeZone:"America/Santiago"});
+    const pdfDeHoy = (emitido, ahora) => Number.isFinite(emitido) && emitido <= ahora &&
+        diaChile.format(emitido) === diaChile.format(ahora);
     let alcance, revision = 0, secuencia = 0, sesion = 0;
     function descartarCotejos() {
         sesion++;
@@ -219,7 +222,7 @@
         return JSON.stringify([id, r.cabana, r.fecha_checkin, r.fecha_checkout,
             root.HAIKU_LIBRO_SEMANTICA.totalPersonas(r), marca(informes.normalizar(r.titular)),
             informes.estado(r.estado_confirmacion), informes.estado(r.estado_operativo),
-            r.huespedes_grupo, r.reparto_grupo?.clave && marca(r.reparto_grupo.clave)]);
+            r.huespedes_grupo, r.reparto_grupo?.clave && marca(r.reparto_grupo.clave), r.fecha_ingreso_libro]);
     }
     function consultar(reservaLibro) {
         if (!alcance) return null;
@@ -227,7 +230,9 @@
             descartarCotejos();
             return null;
         }
-        return cotejos.get(claveCotejo(reservaLibro))?.resultado || null;
+        const actual = cotejos.get(claveCotejo(reservaLibro))?.resultado;
+        if (actual?.pdf && !pdfDeHoy(actual.leido, Date.now())) return null;
+        return actual || null;
     }
     root.HAIKU_CLOUDBEDS_COTEJO_V1 = Object.freeze({ consultar, revision: () => revision });
 
@@ -246,7 +251,7 @@
         if(f.multiple)detalle.grupo=[...f.cabanas].sort((a,b)=>a-b);
         return {estado:"conflicto",motivo,detalle:Object.freeze(detalle)};
     }
-    function evaluarCotejo(f, r) {
+    function evaluarCotejo(f, r, pdfVerificado) {
         const semantica = root.HAIKU_LIBRO_SEMANTICA;
         const alta = f.multiple ? f.altasGrupo && f.cabanas.includes(r.cabana)
             : f.proyecto?.estado === "falta" && !r.huespedes_grupo && !r.reparto_grupo && f.cabana === r.cabana;
@@ -255,7 +260,8 @@
             const motivo = avisoConfirmacion(f);
             return motivo ? conflictoInforme(f,motivo) : null;
         }
-        if (!semantica.mismaPersona(f.titular, r.titular)) return null;
+        if (!semantica.mismaPersona(f.titular, r.titular) &&
+            !(pdfVerificado && f.multiple && f.libro.registroGrupoPDF)) return null;
         const diferencias = lista(f.libro.diferencias);
         const fechas = diferencias.find(d => d.campo === "fechas");
         if (fechas) return conflictoInforme(f,"Fechas distintas. Libro " + fechas.fuente + " · Cloudbeds " + fechas.cloudbeds,
@@ -272,18 +278,32 @@
         if (confirmacion) avisos.push(confirmacion);
         if (avisos.length) return conflictoInforme(f,avisos.join(" · "),
             total!==f.personas?{personas:[total,f.personas]}:{});
-        // El PDF horizontal y el listado clásico solo sirven para alertar.
+        // Contrastar una alerta del Libro no autoriza escribir desde el PDF.
+        if (pdfVerificado && !diferencias.length && r.tipo_estadia === "alojamiento" &&
+            informes.estado(r.estado_operativo) !== "hospedada" && r.fecha_ingreso_libro === f.pdfCanal.registro &&
+            ["confirmada","pendiente"].includes(f.estado) && informes.estado(r.estado_confirmacion) === f.estado &&
+            (f.multiple ? f.libro.estado === "informativo" && !r.reparto_grupo?.implicito : f.libro.estado === "coincide"))
+            return {estado:"coincide", pdf:true};
         return !f.soloLectura && f.resumenReservas && !diferencias.some(d => d.campo === "estado")
             ? {estado:"coincide"} : null;
     }
     function registrarCotejos(filas, libro, autor, turno, leido) {
         const fuente = libro?.estado, semantica = root.HAIKU_LIBRO_SEMANTICA;
-        if (!filas.some(f => f.desdeListado && f.tipo === "reserva") || !semantica?.totalPersonas ||
+        if (!filas.some(f => f.desdeListado && (f.tipo === "reserva" || f.pdfCanal)) || !semantica?.totalPersonas ||
             !semantica.consolidarEstadiasMensuales || !semantica.mismaPersona ||
             !vigenteCotejo(autor, fuente)) return;
         const reservas = libro.hojas.flatMap(h => lista(h.reservas));
         const porCelda = new Map(), nuevos = new Map();
-        for (const r of semantica.consolidarEstadiasMensuales(reservas)) {
+        const emision = filas[0]?.pdfCanal?.emitido;
+        const pdfActual = pdfDeHoy(emision, leido) && filas.every(f =>
+            f.soloLectura && f.resumenReservas && f.pdfCanal?.emitido === emision && f.origenes?.length === 2);
+        if (alcance && !vigenteCotejo(alcance.autor, alcance)) descartarCotejos();
+        // Reabrir un archivo no vuelve más reciente su contenido.
+        if (pdfActual && alcance?.ultimaEmision > emision) return;
+        const ocupa = (f, cabana, desde, hasta) => (f.cabana === cabana || f.cabanas?.includes(cabana)) &&
+            (f.entrada === desde || f.entrada < hasta && desde < f.salida);
+        const estadias = semantica.consolidarEstadiasMensuales(reservas);
+        for (const r of estadias) {
             const id = celda(r.coordenadas_origen);
             if (id) porCelda.set(id, porCelda.has(id) ? null : r);
         }
@@ -303,36 +323,64 @@
                 continue;
             }
             const origenes = f.multiple ? lista(f.libro?.origenesGrupo) : [f.libro?.origen];
+            const pdfVerificado = pdfActual && Boolean(f.pdfCanal.registro) && f.salida > f.entrada &&
+                f.cabanas.length === f.cantidadCabanas &&
+                f.cabanas.every(c => estadias.filter(r => r.cabana === c && r.fecha_checkin < f.salida &&
+                    r.fecha_checkout > f.entrada && !["cancelada","no_show"].includes(informes.estado(r.estado_operativo))).length === 1) &&
+                !filas.some(otra => otra !== f && f.cabanas.some(c => ocupa(otra,c,f.entrada,f.salida)));
             const lote = origenes.map(origen => {
                 const r = porCelda.get(celda(origen));
                 const clave = r && claveCotejo(r);
-                return {clave, resultado:clave && evaluarCotejo(f, r)};
+                return {clave, resultado:clave && evaluarCotejo(f, r, pdfVerificado)};
             });
-            if (!lote.length || lote.some(x=>!x.resultado)) continue;
+            if (!lote.length || lote.some(x=>!x.resultado) || new Set(lote.map(x=>x.clave)).size !== lote.length) continue;
+            const instante = pdfActual ? emision : leido;
+            // Conservar la alerta del grupo entero si una cabaña ya tiene
+            // una referencia incompatible o una advertencia más reciente.
+            if (lote[0].resultado.pdf && lote.some(({clave}) => {
+                const previo = cotejos.get(clave);
+                return previo?.turno > turno || previo?.referencia != null &&
+                    (previo.referencia !== marca(f.id) || previo.resultado.leido > instante ||
+                        previo.resultado.estado === "conflicto" && previo.resultado.leido === instante);
+            })) continue;
             // Dos filas distintas para la misma estadía no desempatan por orden.
             for (const {clave,resultado} of lote)
-                nuevos.set(clave, nuevos.has(clave) ? null : {referencia: marca(f.id), resultado: Object.freeze({...resultado,leido})});
+                nuevos.set(clave, nuevos.has(clave) ? null : {referencia: marca(f.id), resultado: Object.freeze({...resultado,leido:instante})});
+        }
+        // Un informe filtrado puede excluir reservas. Esto solo explica una
+        // alerta ya existente. No genera una cancelación ni otro pendiente.
+        if (pdfActual) for (const r of porCelda.values()) {
+            const clave = r && claveCotejo(r);
+            if (!clave || nuevos.has(clave)) continue;
+            if (!filas.some(f => ocupa(f,r.cabana,r.fecha_checkin,r.fecha_checkout)))
+                nuevos.set(clave, {resultado:Object.freeze({estado:"sin_fila",pdf:true,leido:emision})});
+            // Una fila ahora cancelada, ambigua o sin respaldo no puede
+            // seguir usando el cotejo positivo de un PDF anterior.
+            else if (cotejos.get(clave)?.resultado?.estado === "coincide") nuevos.set(clave,null);
         }
         if (!nuevos.size) return;
-        if (alcance && !vigenteCotejo(alcance.autor, alcance)) descartarCotejos();
         let cambio = false;
         for (const [clave, nuevo] of nuevos) {
             const previo = cotejos.get(clave);
             if (previo?.turno > turno) continue;
+            if (nuevo?.resultado.estado === "sin_fila" && previo?.resultado?.estado === "conflicto") continue;
             let siguiente = nuevo;
-            if (!nuevo || previo?.referencia != null && previo.referencia !== nuevo.referencia) {
+            if (!nuevo || previo?.referencia != null && nuevo.referencia != null && previo.referencia !== nuevo.referencia) {
                 // Una referencia distinta no resuelve una advertencia. Si hay
                 // ambigüedad, invalidar el positivo y no revivirlo con una lectura tardía.
                 siguiente = previo?.resultado?.estado === "conflicto" ? previo :
                     nuevo?.resultado.estado === "conflicto" ? nuevo : null;
             }
-            // La misma advertencia conserva su primera detección y procedencia.
-            if (previo?.resultado?.estado === "conflicto" && siguiente?.resultado?.motivo === previo.resultado.motivo)
+            // Preservar la detección inicial salvo si hay otra emisión fechada.
+            if (previo?.resultado?.estado === "conflicto" && siguiente?.resultado?.motivo === previo.resultado.motivo &&
+                !pdfActual)
                 siguiente = previo;
             cotejos.set(clave, {...siguiente, turno});
-            if (previo?.resultado?.estado !== siguiente?.resultado.estado || previo?.resultado?.motivo !== siguiente?.resultado.motivo) cambio = true;
+            if (previo?.resultado?.estado !== siguiente?.resultado.estado || previo?.resultado?.motivo !== siguiente?.resultado.motivo ||
+                siguiente?.resultado.estado === "coincide" && previo?.resultado?.leido !== siguiente.resultado.leido) cambio = true;
         }
-        alcance = {autor, generacion: fuente.generacion, version: fuente.version, cargado: true};
+        alcance = {autor, generacion: fuente.generacion, version: fuente.version, cargado: true,
+            ultimaEmision: pdfActual ? emision : alcance?.ultimaEmision};
         if (!cambio) return;
         revision++;
         // Una vista de pendientes que se esté cerrando no invalida el informe.

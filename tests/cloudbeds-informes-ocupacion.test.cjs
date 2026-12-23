@@ -149,7 +149,7 @@ test("Dos tramos con idéntica evidencia y estado distinto conservan la revisió
 
 // Ejecuta el mismo analizar() del panel, con documentos sintéticos y lecturas
 // locales. El cliente no ofrece RPC, actualizaciones ni operaciones de escritura.
-function panelCotejo(cambios = {}) {
+function panelCotejo(cambios = {}, reloj = Date) {
     const fs = require("node:fs"), vm = require("node:vm");
     const r = {...libro, tipo_estadia:"alojamiento", id:"Dic26!C10", adultos:3, ninos:1,
         coordenadas_origen:{hoja:"Dic26",celda:"C10"}, ...cambios};
@@ -168,7 +168,7 @@ function panelCotejo(cambios = {}) {
         haikuSesion:{auth:{id:"cuenta-a"},usuario:{activo:true}}, haikuTienePermiso:p=>p==="reservas.ver"
     };
     vm.runInNewContext(fs.readFileSync(require.resolve("../js/supabase-asistente-cloudbeds-informes-v1.js"),"utf8"),
-        {window, URL, AbortController, setTimeout, clearTimeout});
+        {window, URL, AbortController, setTimeout, clearTimeout, Date:reloj});
     const cliente = {
         auth:{getSession:async()=>({data:{session:{user:{id:window.haikuSesion.auth.id}}}})},
         from:()=>({select(){return this;},gte(){return this;},lte(){return this;},in(){return this;},order(){return this;},
@@ -339,11 +339,11 @@ test("La confirmación distinta impide proponer un alta y solo se despeja con ev
     assert.match(aviso.motivo,/Libro confirmada.*Cloudbeds pendiente/);
 });
 
-function panelDeGrupo() {
+function panelDeGrupo(reloj) {
     const cabanas=[6,7];
     const grupo={...fila,multiple:true,cabana:null,cabanas,cantidadCabanas:2,personas:7,noches:4,estado:"pendiente"};
     const p=panelCotejo({cabana:6,adultos:null,ninos:null,huespedes_total:2,huespedes_grupo:7,
-        reparto_grupo:{clave:"grupo-ficticio",cabanas,conflicto:false}});
+        reparto_grupo:{clave:"grupo-ficticio",cabanas,conflicto:false}},reloj);
     const otra={...p.r,cabana:7,id:"Dic26!C11",coordenadas_origen:{hoja:"Dic26",celda:"C11"},huespedes_total:5};
     p.hoja.reservas.push(otra);
     return {...p,grupo,otra};
@@ -428,4 +428,117 @@ test("Sólo viajan a la memoria valores verificados por el comparador de informe
     const b=panelCotejo({fecha_checkout:'2026-12-27',noches:3});
     await b.leer([fila]);
     assert.deepEqual(structuredClone(b.cotejo.consultar(b.r).detalle),{fuente:'resumen',fechas:[entrada,salida]});
+});
+
+const registro = "2026-12-21";
+const emision = "2026-12-23 16:50:00 UTC";
+const relojPDF = () => class extends Date {
+    static instante = Date.parse("2026-12-23T17:00:00Z");
+    static now(){return this.instante;}
+};
+function informeCanal({sello=emision,grupo=false,modificar=()=>{}}={}) {
+    const cab=[entrada,"Web","-",fila.id,grupo?"Cabaña Loft Clásico 6, Cabaña Dos Ambientes (7)":"Cabaña Dos Ambientes (8)",
+        grupo?"Amalia|Robles Robles":"Amalia|Robles","120000.0","0.0","120000.0","100840.0",grupo?"4":"2",grupo?"7":"4"];
+    const estado=[salida,"Confirmed","-",registro+" 15:50:12","3","Yes","Base Rate","Base Rate","-","-"];
+    const a=[cab], b=[estado];
+    modificar(a,b);
+    const paginas=[pagina(1,3,null),pagina(2,3,0,a),pagina(3,3,1,b)];
+    for(const p of paginas)p.items[1].str="Generated on: "+sello;
+    return api.parsearPDF(paginas,"ejemplo.pdf").filas;
+}
+test("PDF de hoy en Chile sirve como evidencia fechada, sin propuestas de escritura ni datos personales en la memoria",async()=>{
+    const reloj=relojPDF(),p=panelCotejo({fecha_ingreso_libro:registro},reloj);
+    const filas=informeCanal();
+    const resultado=await p.leer(filas);
+    assert.equal(resultado.filas[0].soloLectura,true);
+    assert.equal(resultado.filas[0].propuestaReserva,null);
+    assert.deepEqual(structuredClone(p.cotejo.consultar(p.r)),{estado:"coincide",pdf:true,leido:Date.parse("2026-12-23T16:50:00Z")});
+    assert.equal(p.cotejo.consultar({...p.r,fecha_ingreso_libro:"2026-12-22"}),null);
+    await p.leer(filas);
+    assert.equal(p.memoria.avisos,1);
+    await p.leer(informeCanal({sello:"2026-12-23 16:55:00 UTC"}));
+    assert.equal(p.memoria.avisos,2);
+    reloj.instante=Date.parse("2026-12-24T03:00:01Z");
+    assert.equal(p.cotejo.consultar(p.r),null);
+});
+test("La fecha de emisión y la coincidencia de los dos bloques se comprueban antes de resolver",async()=>{
+    for(const opciones of [
+        {sello:"2026-12-23 02:59:59 UTC"},{sello:"2026-12-23 18:00:00 UTC"},{sello:"sin fecha"},
+        {modificar:(_,b)=>b[0][4]="4"}, {modificar:(_,b)=>b[0][3]="-"},
+        {modificar:(_,b)=>b[0][6]="Full Day"},
+        {modificar:(a,b)=>{a.push(a[0].map((v,i)=>i===3?"999999999":i===4?"Cabaña Deluxe":v));b.push([...b[0]]);}},
+        {modificar:(a,b)=>{a.push(a[0].map((v,i)=>i===3?"999999999":i===5?"Otro Titular":v));
+            b.push(b[0].map((v,i)=>i===3?"2026-12-20 13:00:00":i===4?"4":v));}}
+    ]) {
+        const p=panelCotejo({fecha_ingreso_libro:registro},relojPDF());
+        await p.leer(informeCanal(opciones));
+        assert.notEqual(p.cotejo.consultar(p.r)?.estado,"coincide");
+    }
+});
+test("Un PDF no acredita una ficha sin fecha de registro, con otro día o sin confirmación expresa",async()=>{
+    for(const datos of [{},{fecha_ingreso_libro:"2026-12-22"},{fecha_ingreso_libro:registro,estado_confirmacion:null}]) {
+        const p=panelCotejo(datos,relojPDF());
+        await p.leer(informeCanal());
+        assert.notEqual(p.cotejo.consultar(p.r)?.estado,"coincide");
+    }
+});
+test("Volver a subir un PDF anterior a un conflicto de la pestaña no levanta la alerta",async()=>{
+    const p=panelCotejo({fecha_ingreso_libro:registro},relojPDF());
+    await p.leer(informeCanal());
+    await p.leer([fila]);
+    await p.leer(informeCanal());
+    assert.equal(p.cotejo.consultar(p.r).estado,"conflicto");
+});
+test("El PDF acredita juntas las dos cabañas del grupo solo con registro, reparto y apellido corroborados",async()=>{
+    for(const cambio of [null,p=>delete p.otra.fecha_ingreso_libro,p=>p.otra.fecha_ingreso_libro="2026-12-22",
+        p=>p.otra.huespedes_total=3,p=>p.otra.reparto_grupo.implicito=true,p=>p.otra.titular="Otro Nombre",
+        p=>p.otra.coordenadas_origen=p.r.coordenadas_origen,p=>p.otra.estado_confirmacion="pendiente_por_color"]){
+        const p=panelDeGrupo(relojPDF());
+        p.r.fecha_ingreso_libro=p.otra.fecha_ingreso_libro=registro;
+        cambio?.(p);
+        const {filas}=await p.leer(informeCanal({grupo:true}));
+        assert.ok(!filas[0].propuestaReserva);
+        for(const r of [p.r,p.otra])assert.equal(p.cotejo.consultar(r)?.estado==="coincide",!cambio);
+    }
+});
+test("Una cabaña ausente del PDF no adquiere un alta ni pierde su conflicto previo",async()=>{
+    const p=panelCotejo({fecha_ingreso_libro:registro},relojPDF());
+    const soloGrupo=informeCanal({grupo:true});
+    await p.leer(soloGrupo);
+    assert.equal(p.cotejo.consultar(p.r).estado,"sin_fila");
+    await p.leer([fila]);
+    await p.leer(soloGrupo);
+    assert.equal(p.cotejo.consultar(p.r).estado,"conflicto");
+});
+
+test("Un PDF más reciente invalida la coincidencia si cambia el titular, se cancela o aparece un solape",async()=>{
+    for (const modificar of [
+        a=>a[0][5]="Otro Nombre",(_,b)=>b[0][1]="Cancelled",(_,b)=>b[0][6]="Full Day",
+        (a,b)=>{a.push(a[0].map((v,i)=>i===3?"9999900002":i===5?"Otro Nombre":v));b.push([...b[0]]);}
+    ]){
+        const p=panelCotejo({fecha_ingreso_libro:registro},relojPDF());
+        await p.leer(informeCanal());
+        assert.equal(p.cotejo.consultar(p.r).estado,"coincide");
+        await p.leer(informeCanal({sello:"2026-12-23 16:55:00 UTC",modificar}));
+        assert.notEqual(p.cotejo.consultar(p.r)?.estado,"coincide");
+        await p.leer(informeCanal());
+        assert.notEqual(p.cotejo.consultar(p.r)?.estado,"coincide");
+    }
+});
+test("El orden de emisión de dos informes válidos prevalece sobre el orden de carga",async()=>{
+    const pendiente=informeCanal({modificar:(_,b)=>b[0][1]="Confirmation Pending"});
+    const confirmado=informeCanal({sello:"2026-12-23 16:56:00 UTC"});
+    const p=panelCotejo({fecha_ingreso_libro:registro},relojPDF());
+    await p.leer(pendiente);
+    assert.equal(p.cotejo.consultar(p.r).estado,"conflicto");
+    await p.leer(confirmado);
+    assert.equal(p.cotejo.consultar(p.r).estado,"coincide");
+    await p.leer(pendiente);
+    assert.equal(p.cotejo.consultar(p.r).estado,"coincide");
+});
+test("Un solape activo en el Libro impide acreditar la ficha por PDF",async()=>{
+    const p=panelCotejo({fecha_ingreso_libro:registro},relojPDF());
+    p.hoja.reservas.push({...p.r,titular:"Otra Persona",id:"Dic26!D12",coordenadas_origen:{hoja:"Dic26",celda:"D12"}});
+    await p.leer(informeCanal());
+    assert.notEqual(p.cotejo.consultar(p.r)?.estado,"coincide");
 });
