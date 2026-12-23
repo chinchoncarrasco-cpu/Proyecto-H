@@ -322,12 +322,14 @@
     // La revisión sin detalle sigue guardada. No autoriza parches, retiradas
     // ni sustituciones. Solo se puede preparar un alta independiente, desde
     // una ficha actual completa y sin operaciones ajenas a su preparación.
+    const soloNotas=1<<campos.indexOf('notas_importantes');
     function altaDesdeFicha(r,refs,base,recibos,S){
         const pdf=recibos?.get(base.clave),hoy=diaChile.format(Date.now());
         if(!pdf||pdf.estado!=='coincide'||pdf.huella!==base.huella||!vigentePDF(pdf.leido,hoy)||
             !refs.some(esAlerta)||!refs.some(x=>x.tipo==='revision'&&x.campos===0)||
             refs.some(x=>x.huella!==base.huella||x.desde!==base.desde||x.hasta!==base.hasta||
-                !(x.tipo==='revision'&&[0,CONFLICTO_INFORME].includes(x.campos)||x.tipo==='alta'&&x.campos===0))||
+                !(x.tipo==='revision'&&[0,CONFLICTO_INFORME].includes(x.campos)||x.tipo==='alta'&&x.campos===0||
+                    ['alta','cambio'].includes(x.tipo)&&x.campos===soloNotas))||
             r.tipo_estadia!=='alojamiento'||r.fecha_checkin<hoy||r.estado_operativo!=='sin_checkin'||
             r.estado_confirmacion!=='confirmada_por_color'||r.analisis_titular?.estado!=='identificado'||
             !r.geometria_inequivoca||r.continuidad_mensual_por_revisar||r.noches_extension_ambigua||
@@ -339,6 +341,20 @@
         return lectura.mascotas===(r.mascotas??null)&&lectura.camas_adicionales===r.camas_adicionales;
     }
 
+    // Un alta puede acumular la nota de preparación después de la primera
+    // lectura. La ficha vigente ya la contiene. Nunca absorber una retirada.
+    function soloAgregaPreparacion(local,extra){
+        const [c]=lista(local.cambios),r=local.actual,a=local.anterior;
+        if(local.cambios?.length!==1||c.campo!=='notas_importantes'||!Array.isArray(c.antes)||
+            c.antes.length||JSON.stringify(c.ahora)!==JSON.stringify(r.notas_importantes)||
+            JSON.stringify(r)!==JSON.stringify(extra.actual))return false;
+        if(local.tipo==='nueva')return !a;
+        return local.tipo==='modificacion'&&a?.id===r.id&&fila(a)===fila(r)&&
+            Array.isArray(a.notas_importantes)&&!a.notas_importantes.length&&
+            ['tipo_estadia','estado_operativo','estado_confirmacion','adultos','ninos','huespedes_total',
+                'rut_documento','correo','telefono','servicios','menciones_servicio','pagos_pendientes'].every(
+                k=>JSON.stringify(a[k])===JSON.stringify(r[k]));
+    }
     // No persistir en IndexedDB los casos de otra sesión. Reutilizar únicamente
     // dentro de la generación, cuenta y vista que los verificaron.
     function combinar(locales,extras,cerrados){
@@ -353,9 +369,10 @@
                 !['nueva','modificacion'].includes(local.tipo))continue;
             const conocidos=new Set(lista(local.cambios).map(c=>c.campo));
             const nuevos=extra.cambios.filter(c=>!conocidos.has(c.campo));
-            if(extra.altaDesdeFicha&&local.tipo==='nueva'&&!local.anterior&&!lista(local.cambios).length&&
+            if(extra.altaDesdeFicha&&resultado.filter(x=>x.actual?.id===extra.actual.id).length===1&&
+                (local.tipo==='nueva'&&!local.anterior&&!lista(local.cambios).length||soloAgregaPreparacion(local,extra))&&
                 !local.requiereInformeCompleto&&!local.requiereConfirmarEstadia&&!local.retirosServicios?.length&&
-                !local.alertaMemoria&&!local.alertaServicio&&!local.alertaCloudbeds){
+                !local.alertaMemoria&&!local.alertaServicio&&!local.alertaCloudbeds&&!local.alertaOcupacion&&!local.alertaSalida){
                 resultado[i]={...local,...bloquear(extra.alertaMemoria),altaDesdeFicha:extra.altaDesdeFicha};
                 continue;
             }

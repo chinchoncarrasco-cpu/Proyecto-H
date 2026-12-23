@@ -592,3 +592,103 @@ test("Salida del Libro y del PDF de hoy solo respalda una revisión. No autoriza
         assert.ok(!otra.cotejo.consultar(otra.r)?.salidaVerificada);
     }
 });
+
+const sinPersonasPDF={fecha_ingreso_libro:registro,estado_operativo:"sin_checkin",adultos:null,ninos:null,
+    huespedes_total:null,analisis_titular:{estado:"identificado"}};
+function cambiarLibroPDF(p){
+    p.eventos.get("haiku:libro-cambio")();
+    p.estado.generacion++;
+    p.estado.version="copia-"+p.estado.generacion;
+    p.eventos.get("haiku:libro-vista-actualizada")({detail:{cargado:true}});
+}
+test("Drive renueva el Libro con el PDF abierto y la burbuja vuelve a cotejarlo sin reusar resultados", async()=>{
+    const p=panelCotejo(sinPersonasPDF,relojPDF());
+    const abierto=await p.leer(informeCanal());
+    assert.equal(abierto.filas[0].propuestaReserva,null);
+    assert.match(p.cotejo.fuentePDF(),/PDF de hoy · 13:50/);
+    cambiarLibroPDF(p);
+    assert.equal(p.cotejo.consultar(p.r),null);
+    assert.match(p.cotejo.fuentePDF(),/sin verificar/);
+    const libro=p.window.HAIKU_LIBRO_RESERVA_V1,crear=libro.crearLectura;
+    let lecturas=0;
+    libro.crearLectura=()=>{lecturas++;return crear()};
+    const revisar=()=>p.cotejo.revalidarPDF(p.cliente);
+    await Promise.all([revisar(),revisar()]);
+    assert.equal(p.cotejo.consultar(p.r).totalSugerido,4);
+    await revisar();
+    assert.equal(lecturas,1);
+    assert.equal(p.memoria.avisos,1);
+    assert.equal(abierto.filas[0].propuestaReserva,null);
+    cambiarLibroPDF(p);
+    p.r.huespedes_total=3;
+    await revisar();
+    assert.equal(p.cotejo.consultar(p.r).estado,"conflicto");
+    assert.equal(p.cotejo.consultar(p.r).totalSugerido,undefined);
+    assert.match(p.cotejo.consultar(p.r).motivo,/Libro 3 · Cloudbeds 4/);
+    assert.equal(abierto.filas[0].libro.estado,"coincide");
+});
+
+test("Una salida pierde su respaldo al cambiar la ficha y no se cierra al releer un informe",async()=>{
+    const p=panelCotejo({estado_operativo:"checked_out",fecha_ingreso_libro:registro},relojPDF());
+    const doc=await p.leer(informeCanal({modificar:(_,b)=>b[0][1]="Checked Out"}));
+    for(const cambia of [false,true]){
+        cambiarLibroPDF(p);
+        if(cambia)p.r.estado_operativo="hospedada";
+        await p.cotejo.revalidarPDF(p.cliente);
+        assert.equal(!!p.cotejo.consultar(p.r)?.salidaVerificada,!cambia);
+        assert.equal(doc.filas[0].propuestaReserva,null);
+    }
+});
+
+test("La comprobación del PDF abierto se limita a la misma sesión, permisos y día en Chile",async()=>{
+    for(const invalidar of [
+        p=>p.eventos.get("haiku:memoria-fin-sesion")(),
+        p=>p.window.haikuSesion.auth.id="otra",
+        p=>p.window.haikuTienePermiso=()=>false,
+        p=>p.eventos.get("haiku:libro-vista-actualizada")({detail:{cargado:false}}),
+        (p,reloj)=>reloj.instante=Date.parse("2026-12-24T03:00:01Z")
+    ]){
+        const reloj=relojPDF(),p=panelCotejo(sinPersonasPDF,reloj);
+        const doc=await p.leer(informeCanal());
+        cambiarLibroPDF(p);
+        invalidar(p,reloj);
+        let intentos=0;
+        p.window.HAIKU_LIBRO_RESERVA_V1.crearLectura=()=>{intentos++;throw Error("sin acceso")};
+        await p.cotejo.revalidarPDF(p.cliente);
+        assert.equal(intentos,0);
+        assert.equal(p.cotejo.consultar(p.r),null);
+        assert.equal(doc.filas.length,1);
+    }
+});
+
+test("Una relectura lenta no sustituye el PDF adjuntado después",async()=>{
+    const p=panelCotejo(sinPersonasPDF,relojPDF());
+    const previo=await p.leer(informeCanal());
+    cambiarLibroPDF(p);
+    let liberar;
+    const libro=p.window.HAIKU_LIBRO_RESERVA_V1,crear=libro.crearLectura;
+    const iniciado=new Promise(resolve=>{libro.crearLectura=()=>new Promise(ok=>{liberar=()=>ok(crear());resolve()})});
+    const lenta=p.cotejo.revalidarPDF(p.cliente);
+    await iniciado;
+    libro.crearLectura=crear;
+    await p.leer(informeCanal({sello:"2026-12-23 16:52:00 UTC",modificar:a=>a[0][11]="3"}));
+    liberar();await lenta;
+    assert.equal(previo.filas[0].personas,4);
+    assert.equal(p.cotejo.consultar(p.r).totalSugerido,3);
+    assert.match(p.cotejo.fuentePDF(),/13:52/);
+});
+
+test("Si al adjuntar otro PDF falla la lectura del Libro, se suspende la cifra anterior y se reintenta con el nuevo",async()=>{
+    const p=panelCotejo(sinPersonasPDF,relojPDF());
+    await p.leer(informeCanal());
+    const libro=p.window.HAIKU_LIBRO_RESERVA_V1,crear=libro.crearLectura;
+    libro.crearLectura=async()=>{throw Error("Libro ocupado")};
+    const nuevo=await p.leer(informeCanal({sello:"2026-12-23 16:54:00 UTC",modificar:a=>a[0][11]="3"}));
+    assert.equal(p.cotejo.consultar(p.r)?.totalSugerido,undefined);
+    assert.match(p.cotejo.fuentePDF(),/sin verificar/);
+    libro.crearLectura=crear;
+    await p.cotejo.revalidarPDF(p.cliente);
+    assert.equal(nuevo.filas[0].personas,3);
+    assert.equal(p.cotejo.consultar(p.r).totalSugerido,3);
+    assert.match(p.cotejo.fuentePDF(),/13:54/);
+});

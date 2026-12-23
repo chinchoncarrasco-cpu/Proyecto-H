@@ -109,6 +109,62 @@ test('Una instrucción reconocida no valida una nota mixta ni datos contradictor
  assert.equal(r.mascotas,1);
  assert.equal(r.camas_adicionales,1);
 });
+function copiaSinPreparacion(r){
+ const copia=structuredClone(r);
+ copia.mascotas=null;
+ delete copia.mascotas_por_perro;
+ delete copia.camas_adicionales;
+ return copia;
+}
+test('La ficha antigua recupera solo los preparativos acreditados sin inventar un cambio de reserva',()=>{
+ const version=r=>({cobertura:{geometria:true},reservas:[r]});
+ for(const nota of ['1PERRO // 1CAMAADICIONAL','2 perros','1 cama adicional']){
+  const actual=leerPreparacion(nota), previa=copiaSinPreparacion(actual);
+  const [releida]=S.consolidarEstadiasMensuales([previa]);
+  assert.deepEqual(releida,actual);
+  assert.deepEqual(previa,copiaSinPreparacion(actual));
+  assert.deepEqual(S.consolidarEstadiasMensuales([releida]),[actual]);
+  assert.ok(!S.compararVersiones(version(previa),version(actual))[0].campos.includes('mascotas'));
+ }
+ const previa=copiaSinPreparacion(leerPreparacion('1 perro'));
+ const cambio=S.compararVersiones(version(previa),version(leerPreparacion('2 perros')))[0];
+ assert.ok(cambio.campos.includes('mascotas'));
+ assert.ok(cambio.campos.includes('notas_importantes'));
+});
+test('Una ficha parcial, contradictoria o editada conserva la revisión y sus cantidades originales',()=>{
+ const nota='1PERRO // 1CAMAADICIONAL', r=copiaSinPreparacion(leerPreparacion(nota));
+ const f=r.formato;
+ for(const previa of [
+  {...r,mascotas:0},{...r,mascotas:2},{...r,camas_adicionales:0},{...r,camas_adicionales:2},
+  {...r,ocupacion_contradictoria:true},{...r,advertencias:['Revisar el Libro']},
+  {...r,formato:null},{...r,formato:{...f,notas:[]}},
+  {...r,formato:{...f,fragmentos:f.fragmentos.map(x=>({...x,color:'000000'}))}},
+  {...r,texto_original:r.texto_original+' // 2 perros'},{...r,notas_importantes:['2 perros']},
+  copiaSinPreparacion(leerPreparacion(nota+' // Confirmar con el huésped')),
+  copiaSinPreparacion(leerPreparacion(nota,'Amalia Robles // 2 ADL // sin perro // ')),
+  copiaSinPreparacion(leerPreparacion(nota,'Amalia Robles // 2 ADL // 2 mascotas // ')),
+  copiaSinPreparacion(leerPreparacion(nota,'Amalia Robles // 2 ADL // sin cama // ')),
+  copiaSinPreparacion(leerPreparacion(nota,'Amalia Robles // 2 ADL // No requiere '))
+ ]){
+  const intacta=structuredClone(previa);
+  assert.deepEqual(S.consolidarEstadiasMensuales([previa]),[intacta]);
+ }
+});
+test('Releer el Libro mantiene la alerta y el historial del aviso local',async()=>{
+ const actual=leerPreparacion('1PERRO // 1CAMAADICIONAL'), antigua=copiaSinPreparacion(actual);
+ const aviso={id:'prueba',tipo:'nueva',anterior:null,actual:antigua,cambios:[],
+  alertaMemoria:'Revisar otro cambio',requiereInformeCompleto:true,accionable:false};
+ const antes=structuredClone(aviso);
+ const libro={crearLectura:async()=>({estado:()=>({generacion:1}),listarHojas:()=>[actual.hoja],
+  consultarHojas:async()=>[{hoja:actual.hoja,cobertura:{geometria:true},reservas:[antigua]}]})};
+ const [vigente]=await X.actualizarDesdeLibro([aviso],libro);
+ assert.equal(vigente.fuente_vigente.estado,'verificada');
+ assert.deepEqual(vigente.actual,actual);
+ assert.equal(vigente.alertaMemoria,aviso.alertaMemoria);
+ assert.equal(vigente.requiereInformeCompleto,true);
+ assert.equal(vigente.accionable,false);
+ assert.deepEqual(aviso,antes);
+});
 const A=require('../js/supabase-asistente-libro-actualizacion-v1.js');
 function reserva(cabana,texto){
  return {id:'Oct26!C'+cabana,titular:'Amalia Robles',cabana,correo:'amalia@example.invalid',

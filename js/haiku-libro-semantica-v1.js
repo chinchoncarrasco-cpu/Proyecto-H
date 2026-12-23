@@ -294,6 +294,29 @@
         const otras = r.notas_importantes.filter(n => !f.notas.includes(n));
         return {...r, formato:{...f, notas}, notas_importantes:[...new Set([...notas, ...otras])]};
     }
+    // Una copia anterior al lector de preparativos conserva la celda completa.
+    // Solo recuperar campos ausentes con la misma evidencia en texto y color.
+    // Nunca sustituir cantidades explícitas ni modificar notas o alertas.
+    function releerFicha(r) {
+        if (r?.tipo_estadia === 'full_day') return releerNotasFullDay(r);
+        const f = r?.formato;
+        if (r?.tipo_estadia !== 'alojamiento' || r.mascotas !== null ||
+            'mascotas_por_perro' in r || 'camas_adicionales' in r ||
+            r.tramos_mensuales?.length || r.continuidad_mensual_por_revisar ||
+            r.ocupacion_contradictoria || r.advertencias?.length || f?.motivos_estado?.length ||
+            !soloPreparacionAlojamiento(r.notas_importantes) || !Array.isArray(f?.fragmentos) ||
+            !f.fragmentos.every(x => typeof x?.texto === 'string') ||
+            f.fragmentos.map(x => x.texto).join('') !== r.texto_original) return r;
+        const notas = JSON.stringify(r.notas_importantes);
+        if (JSON.stringify(f.notas) !== notas || JSON.stringify(notasRojas(f.fragmentos)) !== notas) return r;
+        // Una segunda indicación fuera del rojo puede negar o cambiar el pedido.
+        const resto = f.fragmentos.filter(x => x.color !== 'FF0000').map(x => x.texto).join('');
+        if (/mascota|perr|cama/.test(normalizar(resto))) return r;
+        const texto = preparacionAlojamiento(separarCampos(r.texto_original));
+        const pedido = preparacionAlojamiento(r.notas_importantes);
+        if (texto.mascotas !== pedido.mascotas || texto.camas_adicionales !== pedido.camas_adicionales) return r;
+        return {...r, ...texto};
+    }
     function fuente(cell, estilos = [], titularEstadia = null) {
         const estilo = estilos[cell?.estiloId] || {};
         const runs = cell?.runs?.length ? cell.runs : [{ texto: cell?.valor || "", font: estilo.font }];
@@ -2025,7 +2048,7 @@
             const i = identidadVersion(a, b), docA = senalesVersion(a)[0], docB = senalesVersion(b)[0];
             return i.nombre && fechasVersion(a, b) && !i.documentoConflictivo && (!i.conflicto || (docA && docA === docB));
         };
-        return componentesVersion((reservas || []).map(releerNotasFullDay), compatibles).map(filas => {
+        return componentesVersion((reservas || []).map(releerFicha), compatibles).map(filas => {
             const cabanas = [...new Set(filas.map(r => Number(r.cabana)))].sort((a, b) => a - b);
             const revision = cabanas.length !== filas.length || filas.some(r => !r.titular || !r.fecha_checkin || !r.fecha_checkout || !Number(r.cabana) || r.advertencias?.length) ||
                 filas.some(a => filas.some(b => !compatibles(a, b)));
@@ -2407,7 +2430,7 @@
         const porRevisar=new Set(tramos.filter(t=>t.anteriores.length||t.siguientes.length||t.declaradas>t.noches).map(t=>t.indice));
         return reservas.flatMap((r,i)=>absorbidas.has(i)?[]:consolidadas.get(i)||
             (porRevisar.has(i)?{...r,continuidad_mensual_por_revisar:true,advertencias:[...new Set([...(r.advertencias||[]),
-            'Revisa la continuidad de esta estadía entre las hojas de fin e inicio de mes.'])]}:releerNotasFullDay(r)));
+            'Revisa la continuidad de esta estadía entre las hojas de fin e inicio de mes.'])]}:releerFicha(r)));
     }
 
     root.HAIKU_LIBRO_SEMANTICA = Object.freeze({ soloTotal, totalPersonas, distinguirReparto, mapearConceptoServicio, referenciaServicioLibro, fuenteServicioIncorporado, analizarTitular, normalizarHoja, normalizar, normalizarDocumento, documentoCanon, evidenciaTransferencia, separarCampos, iso, sumarDias, fechaTexto, meses, mesHoja, hojasContiguasParaReservas, consolidarEstadiasMensuales, asociar, compararVersiones, mismaPersona, reservaYCancelacionCoinciden, clavesTitular, varianteTitular, fuente, monto,
