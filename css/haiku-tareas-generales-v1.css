@@ -105,8 +105,8 @@ html[data-haiku-tema="oscuro"] #seccion-cabanas .tg-section { --tg-warning-bg:#3
  #seccion-cabanas .cb-filter-bar #cabinsFilters { flex-wrap:wrap; overflow-x:visible; gap:3px 4px; }
  #seccion-cabanas .cb-filter-bar #cabinsFilters button { min-height:32px; padding:6px 8px; }
  #seccion-cabanas .tg-section { --tg-control-height:36px; margin-top:18px; }
- #seccion-cabanas .tg-header-actions { gap:6px; }
- #seccion-cabanas .tg-section .cb-section-head { align-items:start; gap:8px; }
+ #seccion-cabanas .tg-header-actions { gap:6px; max-width:100%; }
+ #seccion-cabanas .tg-section .cb-section-head { align-items:start; flex-wrap:wrap; gap:8px; }
  #seccion-cabanas .tg-section .cb-section-head h2 { font-size:20px; }
  #seccion-cabanas .tg-header-actions [data-tg-refresh] { font-size:11px; }
  #seccion-cabanas .tg-summary { gap:4px 10px; }
