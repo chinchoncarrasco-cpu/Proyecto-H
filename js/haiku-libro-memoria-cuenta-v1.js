@@ -459,7 +459,7 @@
         const copia={...r,mascotas_por_perro:false};
         return extraer({nuevas:[{actual:copia,cambios}]})[0].id===id;
     }
-    const firmaAlta=x=>JSON.stringify([x.id,x.ids_detectados,x.cambios]);
+    const firmaAlta=x=>JSON.stringify([x.id,x.ids_detectados,x.cambios,x.fuente_vigente?.soloEleccionManual===true]);
     async function contrastarAnteriores(w,libro,items,extras,S,comprobar){
         const controles=new Map(),hojas=new Map();
         const extraer=w.HAIKU_ASISTENTE_LIBRO_ACTUALIZACION_V1?.extraerCambiosDetectados;
@@ -472,7 +472,8 @@
             if(coinciden.length!==1){aviso('Hay varios avisos para la misma ficha. Comprueba si corresponden a una sola estadía.');continue;}
             if(!antigua(x)){
                 aviso(x.ampliacionComprobada===false?'La ampliación anterior no pasó la comprobación. Compara ambas versiones de la reserva.':
-                    x.fuente_vigente?.actualizada&&!x.fuente_vigente.mismaFichaReleida?'La ficha guardada en este equipo difiere de la actual. Compara las dos fichas del Libro.':
+                    x.fuente_vigente?.actualizada&&!x.fuente_vigente.mismaFichaReleida?
+                        'Hay diferencias entre la copia de este equipo y el Libro. Revisa '+(x.fuente_vigente.diferenciasAlta||'la ficha de origen')+'.':
                     'El historial de este equipo está incompleto o tiene otra alerta. Revisa la ampliación en el Libro.');
                 continue;
             }
@@ -518,7 +519,8 @@
                 aviso('La copia anterior contiene diferencias adicionales. Compara las dos fichas del Libro.');continue;
             }
             const alta=extraer({nuevas:[{actual:a}]})[0],edicion=extraer({modificadas:[cambio]})[0];
-            if(x.id===id&&ids[0]===alta.id&&ids[1]===edicion.id)controles.set(r.id,{firma,accion:'verificada'});
+            if(x.id===id&&ids[0]===alta.id&&ids[1]===edicion.id)
+                controles.set(r.id,{firma,accion:x.fuente_vigente.soloEleccionManual?'elegir':'verificada'});
             else aviso('La copia anterior no corresponde a la secuencia de cambios guardada. Revisa la ampliación en el Libro.');
         }
         return controles;

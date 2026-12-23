@@ -58,6 +58,80 @@
         const valor=(r,k)=>JSON.stringify(k==='formato'?formatoComparable(r):r[k]);
         return Object.keys(a).every(k=>Object.hasOwn(b,k)&&valor(a,k)===valor(b,k));
     }
+    // Reproducir las dos lecturas de la misma celda, sin cambiar el registro
+    // guardado. Solo se completan datos derivados que el lector anterior no
+    // guardaba. La comparación completa de la ficha se hace después.
+    function releerAltaLocal(a,b,S){
+        if(!a||a.tipo_estadia!=='alojamiento'||a.id!==b.id||!a.texto_original||
+            a.texto_original!==b.texto_original||!a.titular||a.titular!==b.titular)return a;
+        const r={...a};
+        if(a.analisis_titular?.version===1&&b.analisis_titular?.version===2&&S?.analizarTitular){
+            const comprobar=(ficha,titularAlInicio)=>{
+                const {candidatos,...analisis}=S.analizarTitular(a.texto_original,true,true,{titularAlInicio});
+                return analisis.estado==='identificado'&&!analisis.motivos?.length&&candidatos?.length===1&&
+                    candidatos[0].texto===a.titular&&JSON.stringify(analisis)===JSON.stringify(ficha.analisis_titular);
+            };
+            if(comprobar(a,false)&&comprobar(b,true))r.analisis_titular=b.analisis_titular;
+        }
+        const derivados=['huespedes_total','huespedes_grupo','ocupacion_contradictoria'];
+        if(derivados.every(k=>!Object.hasOwn(a,k))&&S?.leerOcupacion){
+            const ocupacion=S.leerOcupacion(a.texto_original);
+            if(!ocupacion.ocupacion_contradictoria&&!ocupacion.huespedes_grupo&&ocupacion.huespedes_total>0&&
+                ['adultos','ninos'].every(k=>a[k]===ocupacion[k]&&b[k]===ocupacion[k])&&
+                derivados.every(k=>b[k]===ocupacion[k])){
+                for(const k of derivados)r[k]=ocupacion[k];
+            }
+        }
+        // El worker antiguo podía devolver el comprobante antes de aplicar
+        // la clasificación del Libro. Reproducirla sobre una copia y exigir
+        // el mismo comprobante íntegro. Nunca ocultar una baja o un importe.
+        const canon=root.HAIKU_LIBRO_PAGOS_CANON_V1,lenguaje=root.HAIKU_LIBRO_LENGUAJE_NATURAL_V1;
+        if(Array.isArray(a.pagos)&&a.pagos.length===1&&Array.isArray(b.pagos)&&b.pagos.length===1&&
+            canon?.corregirResultado&&lenguaje?.ajustarResultadoPagos){
+            const p=a.pagos[0],q=b.pagos[0];
+            if(p?.pago_recibido===null&&p.estado_pago==='por_confirmar'&&!Object.hasOwn(p,'clasificacion_financiera')&&
+                q?.tipo_movimiento==='alojamiento'&&q.clasificacion_financiera==='pago_real'&&q.pago_recibido===true&&
+                q.estado_pago==='registrado_en_libro'&&q.webpay_por_confirmar===true&&q.identificador_pago&&
+                p.texto_original&&p.texto_original===q.texto_original&&p.monto===q.monto&&q.monto>0&&p.moneda===q.moneda&&
+                q.cabana===b.cabana&&q.fecha_bloque===b.fecha_checkin&&S.mismaPersona(q.titular,b.titular)&&
+                Object.keys(p).every(k=>['estado_pago','pago_recibido'].includes(k)||JSON.stringify(p[k])===JSON.stringify(q[k]))){
+                const copia=canon.corregirResultado({pagos:a.pagos});
+                const pagos=lenguaje.ajustarResultadoPagos(copia).pagos;
+                if(JSON.stringify(pagos)===JSON.stringify(b.pagos))r.pagos=pagos;
+            }
+        }
+        return r;
+    }
+    // Nunca llevar al aviso el texto de la celda, el contacto, los documentos
+    // ni datos de un comprobante. Enumerar solo las categorías que difieren.
+    function diferenciasDeAlta(a,b){
+        if(!a)return 'la ficha de origen';
+        const campos=new Set([...Object.keys(a),...Object.keys(b)].filter(k=>
+            Object.hasOwn(a,k)!==Object.hasOwn(b,k)||JSON.stringify(a[k])!==JSON.stringify(b[k])));
+        // Si cambió la celda, no presentar los metadatos de otra versión
+        // como una diferencia de huésped o de cantidad.
+        if(campos.has('texto_original')){
+            if(a.analisis_titular?.estado==='identificado'&&b.analisis_titular?.estado==='identificado')
+                campos.delete('analisis_titular');
+            for(const k of ['huespedes_total','huespedes_grupo','ocupacion_contradictoria'])
+                if(!Object.hasOwn(a,k))campos.delete(k);
+        }
+        const diferencias=[];
+        for(const [nombre,claves] of [
+            ['la cabaña o la ubicación en el Libro',['id','hoja','coordenadas_origen','cabana']],
+            ['las fechas o las noches',['fecha_checkin','fecha_checkout','fechas_ocupadas','noches','noches_texto','noches_texto_efectivas']],
+            ['el titular',['titular','analisis_titular']],['los datos de contacto o identificación',['rut_documento','correo','telefono']],
+            ['la ocupación',['adultos','ninos','huespedes_total','huespedes_grupo','ocupacion_contradictoria','reparto_grupo']],
+            ['el estado',['estado_confirmacion','estado_operativo']],['el tipo de estadía',['tipo_estadia']],
+            ['las notas de preparación',['notas_importantes','mascotas','mascotas_por_perro','camas_adicionales']],
+            ['los servicios',['servicios','menciones_servicio']],['los pagos pendientes',['pagos_pendientes']],
+            ['los comprobantes',['pagos','pagos_sin_asociacion','cobertura_pagos']],['el operador',['operador']],
+            ['las advertencias del Libro',['advertencias','advertencias_validacion','advertencias_informativas']]
+        ])if(claves.some(k=>campos.has(k)))diferencias.push(nombre);
+        if(!diferencias.length&&campos.has('texto_original'))return 'el texto de la celda';
+        if(!diferencias.length&&campos.has('formato'))return 'las marcas de color del Libro';
+        return diferencias.length?new Intl.ListFormat('es').format(diferencias):'otros datos de la ficha';
+    }
     // El lector antiguo podía guardar otra alta de la misma celda al reconocer
     // el perro. Comparar los originales antes de que la ficha vigente los iguale.
     function unirAltasDeLectores(originales,actualizados,S){
@@ -255,18 +329,25 @@
                         {...c,antes:anterior.notas_importantes}:c)};
             }
             const actualizada=JSON.stringify(actual)!==JSON.stringify(registro.actual);
-            let mismaFichaReleida=false;
+            let contraste={};
             if(actualizada&&registro.tipo==='nueva'&&registro.ids_detectados?.length&&registro.actual&&
+                lista(registro.cambios).some(c=>c.campo==='fecha_checkout')&&
                 !Object.hasOwn(registro,'ampliacionComprobada')&&S?.consolidarEstadiasMensuales){
                 // La actualización puede encontrar una reserva que cambió de
                 // cabaña o titular. Distinguirla de la misma celda releída.
                 const [previa]=S.consolidarEstadiasMensuales([registro.actual]);
-                mismaFichaReleida=mismaFichaDeAlta(previa,actual);
+                if(mismaFichaDeAlta(previa,actual))contraste={mismaFichaReleida:true};
+                else{
+                    const comparable=releerAltaLocal(previa,actual,S);
+                    contraste=mismaFichaDeAlta(comparable,actual)?
+                        {mismaFichaReleida:true,soloEleccionManual:true}:
+                        {diferenciasAlta:diferenciasDeAlta(comparable,actual)};
+                }
             }
             return {...registro,actual,fuente_vigente:{estado:'verificada',generacion:lectura.estado().generacion,
                 motivo:hoja(actual)!==hoja(r)||actual.cabana!==r.cabana||actual.fecha_checkin!==r.fecha_checkin||actual.fecha_checkout!==r.fecha_checkout?
                     'Encontré continuidad en otra ubicación del Libro. Revisa el cambio; no es una baja.':undefined,
-                actualizada,...(mismaFichaReleida?{mismaFichaReleida}:{}),
+                actualizada,...contraste,
                 calendario},
                 cambios:actualizarCambiosDelLibro(registro,actual,calendario)};
         });

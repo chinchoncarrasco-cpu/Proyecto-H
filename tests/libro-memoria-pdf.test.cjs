@@ -476,6 +476,60 @@ test('La ficha de una ampliación admite cortes equivalentes de Excel, sin ignor
         assert.equal(ctx.mismaFichaDeAlta(otra,r),false,String(modificar));
     }
 });
+test('Al releer un alta anterior al lector de personas solo se ofrece la ficha si ambas lecturas identifican al mismo titular y ocupación',async t=>{
+    const {abrir,refs}=await conPreparacion(t,undefined,3),inicio=structuredClone(refs);
+    const analisis=(texto,titularAlInicio)=>{
+        const {candidatos,...datos}=S.analizarTitular(texto,true,true,{titularAlInicio});
+        assert.equal(candidatos.length,1);
+        return datos;
+    };
+    const canon=require('../js/haiku-libro-pagos-canon-v1.js');
+    const lenguaje=require('../js/haiku-libro-lenguaje-natural-v1.js').crearSemantica(S,canon);
+    const original={tipo_movimiento:'alojamiento',pago_recibido:null,estado_pago:'por_confirmar',monto:3,
+        codigo_autorizacion:'PRUEBA1',moneda:'CLP',medio_pago:'webpay',cabana:3,titular:'Amalia Robles',
+        fecha_comprobante:'2030-12-22',fecha_bloque:'2030-12-26',texto_original:'WebPay por confirmar',
+        evidencia_financiera:{sector:'pagos',columnas_ocupadas:{fecha:true,detalle:true,concepto:true,monto:true}}};
+    for(const [modo,razon] of [['historica'],['comprobante'],['conAnterior'],['personas',/ocupación/],
+        ['ambiguo',/titular/],['ninos',/ocupación/],['declarada',/ocupación/],['cambioNota',/notas de preparación/],
+        ['importe',/comprobantes/],['autorizacion',/comprobantes/],['retirada',/comprobantes/],
+        ['contacto',/contacto/],['otroTexto',/texto de la celda/]]){
+        refs.splice(0,refs.length,...structuredClone(inicio));
+        const b=abrir(),r=b.copia[2],libro=b.w.HAIKU_LIBRO_RESERVA_V1;
+        r.analisis_titular=analisis(r.texto_original,true);
+        Object.assign(r,S.leerOcupacion(r.texto_original));
+        r.pagos=lenguaje.corregirResultado(canon.corregirResultado({pagos:[original]})).pagos;
+        const local=extensionConNota(r,true,true),previa=local.actual;
+        delete local.ampliacionComprobada;
+        previa.analisis_titular=analisis(r.texto_original,false);
+        for(const k of ['huespedes_total','huespedes_grupo','ocupacion_contradictoria'])delete previa[k];
+        if(modo==='personas')previa.adultos=3;
+        if(modo==='ninos')previa.ninos=1;
+        if(modo==='declarada')previa.huespedes_total=4;
+        if(modo==='ambiguo')previa.analisis_titular.estado='ambiguo';
+        if(modo==='cambioNota')previa.notas_importantes=['Texto privado'];
+        if(modo==='comprobante'||modo==='importe'||modo==='autorizacion')previa.pagos=[structuredClone(original)];
+        if(modo==='importe')previa.pagos[0].monto++;
+        if(modo==='autorizacion')previa.pagos[0].codigo_autorizacion='Otro';
+        if(modo==='retirada')previa.pagos=[];
+        if(modo==='contacto')previa.correo='privado@example.invalid';
+        if(modo==='otroTexto')previa.texto_original+=' // Texto privado';
+        const intacta=structuredClone(local);
+        const anterior=modo==='conAnterior'?extensionConNota(r,false,true).anterior:r;
+        libro.consultarHoja=async()=>({cobertura:{geometria:true},reservas:[anterior]});
+        b.w.HAIKU_ASISTENTE_LIBRO_ACTUALIZACION_V1=A;
+        const vigentes=await ctx.actualizarDesdeLibro([local],libro);
+        const leer=async opcion=>(await b.leer(vigentes,undefined,opcion)).find(x=>x.actual.id===r.id);
+        const informe=await leer(false),burbuja=await leer(true);
+        assert.ok(!informe.altaDesdeFicha&&!informe.accionable,modo);
+        assert.equal(Boolean(burbuja.fichaActualOpcional),!razon,modo);
+        assert.equal(Boolean(burbuja.altaDesdeFicha),!razon,modo);
+        assert.equal(burbuja.accionable,false);
+        if(razon)assert.match(burbuja.alertaMemoria,razon,modo);
+        else assert.deepEqual(burbuja.actual,r);
+        assert.doesNotMatch(burbuja.alertaMemoria,/privado|PRUEBA1|WebPay/i);
+        assert.deepEqual(local,intacta);
+    }
+});
 test('Una extensión no absorbe una retirada, una glosa, otro campo, otro titular ni noches incoherentes',async t=>{
     const {abrir,refs}=await conPreparacion(t,undefined,3),inicio=structuredClone(refs);
     for(const mutar of [x=>x.anterior.titular='Otra persona',x=>x.anterior.texto_original+=' // Entregar batas',
