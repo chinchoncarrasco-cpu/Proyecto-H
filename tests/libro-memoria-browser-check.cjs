@@ -56,6 +56,7 @@ const estilos = ['styles','haiku-paleta-v1','supabase-asistente-v1','supabase-ha
             const sinc = vista.locator('.hm-sinc');
             const seleccion = vista.getByRole('button',{name:/Ver selección/});
             const volver = vista.getByRole('button',{name:/Volver/});
+            const listos = vista.locator('.hm-listos summary');
             const rect = await insignia.boundingBox();
             assert.ok(rect && rect.x+rect.width<=width && rect.y>0);
             assert.equal(await insignia.textContent(),'13');
@@ -73,8 +74,9 @@ const estilos = ['styles','haiku-paleta-v1','supabase-asistente-v1','supabase-ha
                 timeZone:'America/Santiago',hour:'2-digit',minute:'2-digit',hourCycle:'h23'
             });
             assert.equal(await sinc.innerText(),'Sincronizado con tu cuenta · '+chile+' en Chile');
-            assert.ok(await sinc.evaluate(n=>n.parentElement.firstElementChild===n &&
-                n.nextElementSibling.matches('details') && n.offsetHeight<36));
+            assert.ok(await sinc.evaluate(n=>n.parentElement.matches('.hm-barra') &&
+                n.nextElementSibling.matches('button') && n.offsetHeight<36));
+            assert.doesNotMatch(await vista.innerText(),/Pendientes del Libro/);
             assert.ok(await vista.evaluate(n=>n.scrollWidth<=n.clientWidth+1 &&
                 n.querySelector('.hm-lista').scrollWidth<=n.querySelector('.hm-lista').clientWidth+1 &&
                 n.querySelector('.hm-pie').getBoundingClientRect().bottom<=innerHeight+1 &&
@@ -82,9 +84,17 @@ const estilos = ['styles','haiku-paleta-v1','supabase-asistente-v1','supabase-ha
             assert.ok(await pagina.locator('#haiku-asistente-cerrar').isVisible());
             assert.equal(await vista.locator('input:checked,img').count(),0);
             assert.equal(await vista.locator('details').first().locator('input').count(),0);
-            assert.match(await vista.innerText(),/Cabañas 1, 4 y 6 · 31\/12\/2026 → 02\/01\/2027/);
+            assert.match(await vista.innerText(),/Cabañas 1, 4 y 6/);
+            assert.match(await vista.innerText(),/31 dic 2026 → 2 ene 2027 · Revisar huéspedes en el informe\./);
+            assert.equal(await vista.locator('.hm-revisar [title]').getAttribute('title'),'31/12/2026 → 02/01/2027');
+            assert.equal(await vista.locator('details[open].hm-revisar').count(),1);
+            assert.equal(await vista.locator('details[open].hm-listos').count(),0);
+            assert.equal(await listos.innerText(),'Listos para incorporar (12)');
             assert.ok(await seleccion.isDisabled());
             const casillas = vista.getByRole('checkbox');
+            await listos.click();
+            assert.equal(await vista.locator('img').count(),0);
+            assert.match(await vista.innerText(),/10 → 11 ene · Corregir horario del servicio/);
             await casillas.nth(1).check();
             assert.equal(await seleccion.innerText(),'Ver selección (1)');
             assert.ok(await casillas.first().evaluate(n=>n.indeterminate));
@@ -98,6 +108,7 @@ const estilos = ['styles','haiku-paleta-v1','supabase-asistente-v1','supabase-ha
             assert.equal(await vista.count(),0);
             await acceso.click();
             assert.ok(await seleccion.isDisabled());
+            await listos.click();
             await casillas.nth(1).check();
             await pagina.evaluate(()=>{ window.botonViejo=document.querySelector('.hm-principal');m.estado({estado:'revisando'});botonViejo.click(); });
             assert.equal(await vista.locator('input').count(),0);
@@ -106,6 +117,7 @@ const estilos = ['styles','haiku-paleta-v1','supabase-asistente-v1','supabase-ha
             await pagina.evaluate(()=>m.estado({estado:'error'}));
             assert.equal(await vista.locator('input').count(),0);
             await vista.getByRole('button',{name:'Reintentar',exact:true}).click();
+            await listos.click();
             assert.equal(await casillas.count(),13);
             await volver.click();
             assert.equal(await vista.count(),0);
@@ -132,9 +144,56 @@ const estilos = ['styles','haiku-paleta-v1','supabase-asistente-v1','supabase-ha
                 assert.ok(await vista.getByRole('button',{name:'Ver informe'}).isVisible());
             }
             await pagina.evaluate(()=>m.mostrar({...muestras,sincronizacion:{estado:'cuenta',sinCoincidencia:1}}));
+            await listos.click();
             assert.equal(await casillas.count(),13);
             assert.equal(await vista.locator('input:checked').count(),0);
             assert.match(await sinc.innerText(),/ambos equipos/);
+            // Sin cargar informes, el lote mantiene las altas y excluye únicamente la revisión.
+            await pagina.evaluate(()=>{
+                window.mixta={
+                    revisar:[
+                        {titular:'Juana Pérez',cabana:8,entrada:'2026-12-24',salida:'2026-12-26',detalle:'Libro 4 personas · Cloudbeds 5 huéspedes'},
+                        {titular:'Matías Gómez',cabana:'1, 3, 6 y 8',entrada:'2027-01-04',salida:'2027-01-04',detalle:'Revisar la distribución del grupo'}
+                    ],
+                    listos:[
+                        {clave:'a',titular:'Ana Soto',cabana:2,entrada:'2026-12-23',salida:'2026-12-25',detalle:'Actualizar reserva · Confirmación'},
+                        {clave:'b',titular:'Pedro Silva',cabana:5,entrada:'2026-12-24',salida:'2026-12-25',detalle:'Reserva nueva'},
+                        {clave:'c',titular:'Carlos Ruiz',cabana:9,entrada:'2026-12-25',salida:'2026-12-28',detalle:'Servicio agendado'}
+                    ],
+                    sincronizacion:{estado:'cuenta'}
+                };
+                m.estado({estado:'listo',total:5});
+                m.mostrar(mixta);
+            });
+            assert.match(await vista.innerText(),/24 → 26 dic · Libro 4 personas · Cloudbeds 5 huéspedes/);
+            assert.match(await vista.innerText(),/4 ene · Revisar la distribución del grupo/);
+            assert.equal(await vista.locator('.hm-revisar input').count(),0);
+            assert.equal(await listos.innerText(),'Listos para incorporar (3)');
+            await listos.click();
+            assert.match(await vista.innerText(),/Seleccionar todos los listos/);
+            assert.ok(await vista.locator('.hm-lista').evaluate(n=>n.scrollWidth<=n.clientWidth+1));
+            if (process.env.HAKU_MEMORIA_CAPTURAS) {
+                await pagina.locator('#haiku-asistente-panel').screenshot({
+                    path:path.join(process.env.HAKU_MEMORIA_CAPTURAS,'haku-memoria-'+tema+'-'+width+'.png')
+                });
+            }
+            await casillas.first().check();
+            assert.ok(await casillas.nth(2).isChecked());
+            assert.equal(await seleccion.innerText(),'Ver selección (3)');
+            await seleccion.click();
+            assert.deepEqual(await pagina.evaluate(()=>selecciones.at(-1)),['a','b','c']);
+            await pagina.evaluate(()=>m.mostrar(mixta));
+            await listos.click();
+            await casillas.nth(2).check();
+            assert.ok(await casillas.first().evaluate(n=>n.indeterminate && !n.checked));
+            await seleccion.click();
+            assert.deepEqual(await pagina.evaluate(()=>selecciones.at(-1)),['b']);
+            await pagina.evaluate(()=>m.mostrar({listos:[mixta.listos[1]]}));
+            assert.equal(await listos.innerText(),'Listos para incorporar (1)');
+            assert.equal(await casillas.count(),2);
+            assert.ok(await seleccion.isDisabled());
+            await casillas.first().check();
+            assert.equal(await seleccion.innerText(),'Ver selección (1)');
             await pagina.locator('#haiku-asistente-cerrar').click();
             assert.equal(await vista.count(),0);
             await flotante.click();

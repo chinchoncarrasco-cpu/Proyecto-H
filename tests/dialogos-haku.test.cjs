@@ -4,7 +4,15 @@ const root = path.join(__dirname, '..');
 const read = file => fs.readFileSync(path.join(root, file), 'utf8');
 const parser = { exports: {} };
 vm.runInNewContext(process.binding('natives')['internal/deps/acorn/acorn/dist/acorn'], { module: parser, exports: parser.exports });
-const parse = source => parser.exports.parse(source, { ecmaVersion: 'latest', sourceType: 'script' });
+function parse(source) {
+    // Conviven scripts clásicos y módulos ES en archivos .js. Ambos se analizan completos.
+    try {
+        return parser.exports.parse(source, { ecmaVersion: 'latest', sourceType: 'script' });
+    } catch (error) {
+        if (error.name !== 'SyntaxError') throw error;
+        return parser.exports.parse(source, { ecmaVersion: 'latest', sourceType: 'module' });
+    }
+}
 function walk(node, fn, parent) {
     if (!node || typeof node !== 'object') return;
     if (node.type) fn(node, parent);
@@ -16,23 +24,35 @@ function walk(node, fn, parent) {
 }
 function funcion(file, name) {
     const source = read(file); let result;
-    walk(parse(source), node => { if (node.type === 'FunctionDeclaration' && node.id.name === name) result = source.slice(node.start, node.end); });
+    walk(parse(source), node => { if (node.type === 'FunctionDeclaration' && node.id?.name === name) result = source.slice(node.start, node.end); });
     assert.ok(result, name); return result;
 }
+function comprobarDialogos(source, file) {
+    let decisiones = 0;
+    walk(parse(source), (node, parent) => {
+        if (node.type !== 'CallExpression') return;
+        const callee = node.callee;
+        const name = callee.type === 'Identifier' ? callee.name : callee.property?.name;
+        assert.ok(!['alert', 'confirm', 'prompt'].includes(name), `${file}: ${name} nativo`);
+        if (source.slice(callee.start, callee.end).includes('HAIKU_DIALOGOS') && ['confirmar', 'solicitar', 'ocupacion'].includes(name)) {
+            assert.equal(parent.type, 'AwaitExpression', `${file}: falta esperar ${name}`); decisiones++;
+        }
+    });
+    return decisiones;
+}
+test('la inspección de diálogos detecta los mismos errores en scripts y módulos ES', () => {
+    for (const prefijo of ['', 'import { dato } from "./datos.js"; export ']) {
+        const ejemplo = cuerpo => prefijo + 'async function ejemplo() { ' + cuerpo + ' }';
+        assert.equal(comprobarDialogos(ejemplo('await window.HAIKU_DIALOGOS.confirmar();'), 'ejemplo.js'), 1);
+        assert.throws(() => comprobarDialogos(ejemplo('window.HAIKU_DIALOGOS.confirmar();'), 'ejemplo.js'), /falta esperar confirmar/);
+        assert.throws(() => comprobarDialogos(ejemplo('window.alert();'), 'ejemplo.js'), /alert nativo/);
+        assert.throws(() => comprobarDialogos(ejemplo('const valor = ;'), 'ejemplo.js'), { name: 'SyntaxError' });
+    }
+});
 test('todos los módulos esperan la decisión; no quedan ventanas nativas', () => {
     let decisiones = 0;
     for (const file of fs.readdirSync(path.join(root, 'js')).filter(f => f.endsWith('.js'))) {
-        const source = read('js/' + file);
-        if (!source.includes('HAIKU_DIALOGOS') && !/\b(?:alert|confirm|prompt)\s*\(/.test(source)) continue;
-        walk(parse(source), (node, parent) => {
-            if (node.type !== 'CallExpression') return;
-            const callee = node.callee;
-            const name = callee.type === 'Identifier' ? callee.name : callee.property?.name;
-            assert.ok(!['alert', 'confirm', 'prompt'].includes(name), `${file}: ${name} nativo`);
-            if (source.slice(callee.start, callee.end).includes('HAIKU_DIALOGOS') && ['confirmar', 'solicitar', 'ocupacion'].includes(name)) {
-                assert.equal(parent.type, 'AwaitExpression', `${file}: falta esperar ${name}`); decisiones++;
-            }
-        });
+        decisiones += comprobarDialogos(read('js/' + file), file);
     }
     assert.ok(decisiones >= 40);
 });

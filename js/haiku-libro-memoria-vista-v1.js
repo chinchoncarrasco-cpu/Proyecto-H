@@ -26,10 +26,11 @@
     background:var(--cereza-superficie);color:var(--cereza-texto);font-size:14px;line-height:1.4
 }
 #haku-memoria .hm-barra,#haku-memoria .hm-pie{
-    display:flex;align-items:center;gap:8px;padding:10px 14px;
+    display:flex;align-items:center;gap:8px;padding:8px 12px;
     background:var(--cereza-superficie);border-bottom:1px solid var(--cereza-linea)
 }
-#haku-memoria .hm-barra{justify-content:space-between}
+#haku-memoria .hm-barra{padding-block:4px}
+#haku-memoria .hm-barra button{flex:none;margin-left:auto;min-height:32px;padding:5px 8px}
 #haku-memoria .hm-pie{
     border-bottom:0;border-top:1px solid var(--cereza-linea);
     padding-bottom:max(10px,env(safe-area-inset-bottom));justify-content:flex-end
@@ -41,15 +42,17 @@
 #haku-memoria .hm-principal{background:var(--cereza-primario);color:var(--cereza-sobre-primario);border-color:var(--cereza-primario)}
 #haku-memoria button:hover:not(:disabled){box-shadow:inset 0 0 0 1px var(--cereza-acento)}
 #haku-memoria button:disabled{cursor:default;color:var(--cereza-secundario);background:var(--cereza-relieve);border-color:var(--cereza-linea)}
-#haku-memoria .hm-lista{flex:1;overflow:auto;overscroll-behavior:contain;min-height:0;padding:0 14px 8px}
-#haku-memoria .hm-sinc{margin:8px 0 0;color:var(--cereza-secundario);font-size:12px;line-height:1.4}
+#haku-memoria .hm-lista{flex:1;overflow:auto;overscroll-behavior:contain;min-height:0;padding:0 12px 8px}
+#haku-memoria .hm-sinc{margin:0;color:var(--cereza-secundario);font-size:12px;line-height:1.35}
 #haku-memoria .hm-sinc time{white-space:nowrap;font-variant-numeric:tabular-nums}
-#haku-memoria .hm-sinc span{display:block;margin-top:4px}
-#haku-memoria details{border:1px solid var(--cereza-linea);border-radius:9px;margin-top:12px}
-#haku-memoria summary{padding:10px 12px;cursor:pointer;background:var(--cereza-relieve);border-radius:8px;font-weight:650}
+#haku-memoria .hm-sinc span{display:block;margin-top:3px;color:var(--cereza-dorado)}
+#haku-memoria details{border:1px solid var(--cereza-linea);border-radius:9px;margin-top:8px}
+#haku-memoria summary{padding:8px 10px;cursor:pointer;border-radius:8px;font-weight:650}
+#haku-memoria .hm-revisar summary{color:var(--cereza-dorado);background:var(--cereza-dorado-fondo)}
+#haku-memoria .hm-listos summary{color:var(--cereza-verde);background:var(--cereza-verde-fondo)}
 #haku-memoria details[open]>summary{border-radius:8px 8px 0 0}
 #haku-memoria .hm-fila{
-    display:flex;align-items:flex-start;gap:10px;padding:10px 12px;margin:0;border-top:1px solid var(--cereza-linea);
+    display:flex;align-items:flex-start;gap:9px;padding:6px 10px;margin:0;border-top:1px solid var(--cereza-linea);
     font-size:13px;font-weight:400;color:inherit
 }
 #haku-memoria label.hm-fila{cursor:pointer}
@@ -57,17 +60,19 @@
 #haku-memoria label.hm-fila:has(:checked){background:var(--cereza-seleccion)}
 #haku-memoria .hm-fila:last-child{border-radius:0 0 8px 8px}
 #haku-memoria input[type=checkbox]{flex:none;width:17px;height:17px;margin:1px 0 0;cursor:pointer;accent-color:var(--cereza-primario)}
+html[data-haiku-tema="oscuro"] #haku-memoria input[type=checkbox]{color-scheme:dark;accent-color:var(--cereza-acento)}
 #haku-memoria input:focus-visible{outline:2px solid var(--cereza-acento);outline-offset:2px}
-#haku-memoria .hm-datos{display:grid;min-width:0;gap:2px;flex:1}
-#haku-memoria .hm-meta{color:var(--cereza-secundario);font-size:12px}
+#haku-memoria .hm-datos{display:grid;min-width:0;gap:1px;flex:1}
+#haku-memoria .hm-reserva{display:flex;align-items:baseline;justify-content:space-between;gap:0 8px;flex-wrap:wrap}
+#haku-memoria .hm-meta{color:var(--cereza-secundario);font-size:12px;font-variant-numeric:tabular-nums}
+#haku-memoria .hm-lote{padding-block:8px;font-size:12px}
 #haku-memoria .hm-aviso,#haku-memoria .hm-vacio{margin:12px 0;padding:10px;border-radius:7px}
 #haku-memoria .hm-aviso{background:var(--cereza-dorado-fondo);color:var(--cereza-dorado)}
 #haku-memoria .hm-vacio{text-align:center;color:var(--cereza-secundario)}
 @media (max-width:480px){
     #haku-memoria .hm-barra,#haku-memoria .hm-pie{padding-inline:10px;gap:6px}
     #haku-memoria .hm-lista{padding-inline:9px}
-    #haku-memoria details{margin-top:8px}
-    #haku-memoria .hm-fila,#haku-memoria summary{padding:9px;gap:8px}
+    #haku-memoria .hm-fila,#haku-memoria summary{padding-inline:8px;gap:8px}
     #haku-memoria button{padding-inline:8px}
     #haku-memoria .hm-pie button{flex:1 1 auto}
 }
@@ -86,10 +91,26 @@
         return b;
     }
     const fecha = valor => String(valor || '').replace(/^(\d{4})-(\d\d)-(\d\d)$/, '$3/$2/$1');
+    const meses = ['ene','feb','mar','abr','may','jun','jul','ago','sept','oct','nov','dic'];
+    function fechas(info, entrada, salida) {
+        const dias = [...new Set([entrada,salida].filter(Boolean))];
+        if (!dias.length) return;
+        const completa = dias.map(fecha).join(' → ');
+        const partes = dias.map(d=>/^(\d{4})-(\d\d)-(\d\d)$/.exec(d));
+        const corta = partes.every(p=>p && meses[p[2]-1]) ? partes.map(([,anio,mes,dia],i)=>{
+            const mismoMes = partes[i+1]?.[2] === mes && partes[i+1][1] === anio;
+            return Number(dia) + (mismoMes ? '' : ' ' + meses[mes-1]) +
+                (partes.length===2 && partes[0][1]!==partes[1][1] ? ' ' + anio : '');
+        }).join(' → ') : completa;
+        const rango = elemento(info,'span','hm-meta',corta);
+        rango.title = completa;
+        rango.setAttribute('role','time');
+        rango.setAttribute('aria-label',completa);
+    }
 
-    function mostrarSincronizacion(lista, {estado, sinCoincidencia = 0} = {}) {
+    function mostrarSincronizacion(barra, {estado, sinCoincidencia = 0} = {}) {
         if (!['cuenta','local','parcial'].includes(estado)) return;
-        const mensaje = elemento(lista,'p','hm-sinc');
+        const mensaje = elemento(barra,'p','hm-sinc');
         mensaje.setAttribute('role','status');
         if (estado === 'cuenta') {
             const ahora = new Date();
@@ -162,7 +183,7 @@
             try { await abrir(); }
             catch (_) { if(id === revision && fase !== 'oculto') estado({estado:'error'}); }
         }
-        function marco() {
+        function marco(sincronizacion) {
             revision++;
             if (!vista) {
                 vista = elemento(panel,'section');
@@ -183,7 +204,7 @@
             }
             vista.replaceChildren();
             const barra = elemento(vista,'div','hm-barra');
-            elemento(barra,'strong','','Pendientes del Libro');
+            if (sincronizacion) mostrarSincronizacion(barra,sincronizacion);
             const volver = boton(barra,'← Volver',cerrar);
             const lista = elemento(vista,'div','hm-lista');
             return {lista,volver};
@@ -218,12 +239,11 @@
         }
         function mostrar({listos = [], revisar = [], incompleto = false, sincronizacion}) {
             if (fase!=='listo' || !acceso?.isConnected || panel.hidden) return;
-            const {lista,volver} = marco();
+            const {lista,volver} = marco(sincronizacion);
             vista.setAttribute('aria-busy','false');
             const id = revision;
             const seleccion = [];
             let todos;
-            if (sincronizacion) mostrarSincronizacion(lista,sincronizacion);
             if (incompleto && sincronizacion?.estado !== 'parcial') elemento(lista,'p','hm-aviso',
                 'No se pudieron comprobar todos los cambios. El informe conserva los casos por revisar.');
             const completa = !sincronizacion || (sincronizacion.estado === 'cuenta' && !(sincronizacion.sinCoincidencia > 0));
@@ -236,11 +256,11 @@
             }
             function seccion(titulo, filas, elegir) {
                 if (!filas.length) return;
-                const grupo = elemento(lista,'details');
-                grupo.open = true;
+                const grupo = elemento(lista,'details',elegir?'hm-listos':'hm-revisar');
+                grupo.open = !elegir || !revisar.length;
                 elemento(grupo,'summary','',titulo + ' (' + filas.length + ')');
                 if (elegir) {
-                    const linea = elemento(grupo,'label','hm-fila');
+                    const linea = elemento(grupo,'label','hm-fila hm-lote');
                     todos = casilla(linea);
                     elemento(linea,'strong','','Seleccionar todos los listos');
                     todos.addEventListener('change',()=>{
@@ -256,12 +276,14 @@
                         seleccion.push({campo,clave:f.clave});
                     }
                     const info = elemento(fila,'span','hm-datos');
-                    elemento(info,'strong','',f.titular || 'Titular por revisar');
-                    const rango = [fecha(f.entrada),fecha(f.salida)].filter(Boolean).join(' → ');
+                    const reserva = elemento(info,'span','hm-reserva');
+                    elemento(reserva,'strong','',f.titular || 'Titular por revisar');
                     const cabana = f.cabana == null ? '' :
                         (String(f.cabana).includes(',') ? 'Cabañas ' : 'Cabaña ') + f.cabana;
-                    elemento(info,'span','hm-meta',[cabana,rango].filter(Boolean).join(' · '));
-                    if (f.detalle) elemento(info,'span','',f.detalle);
+                    if (cabana) elemento(reserva,'span','hm-meta',cabana);
+                    const detalle = elemento(info,'span');
+                    fechas(detalle,f.entrada,f.salida);
+                    if (f.detalle) detalle.append((detalle.firstChild?' · ':'') + f.detalle);
                 }
             }
             seccion('Requieren revisión',revisar,false);
@@ -276,8 +298,10 @@
                 const n = elegidos().length;
                 ver.textContent = 'Ver selección (' + n + ')';
                 ver.disabled = ocupado || !n;
-                todos.checked = n === seleccion.length;
-                todos.indeterminate = n > 0 && !todos.checked;
+                if (todos) {
+                    todos.checked = n === seleccion.length;
+                    todos.indeterminate = !todos.checked && n > 0;
+                }
             }
             async function ejecutar(fn) {
                 if (id !== revision || ocupado) return;

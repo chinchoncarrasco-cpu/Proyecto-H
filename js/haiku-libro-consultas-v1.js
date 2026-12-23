@@ -2898,11 +2898,11 @@
     }
     // Solo se comparan cantidades disponibles. Nunca sustituir un desglose
     // conocido por un total, ni componer un desglose con dos fuentes distintas.
-    function conflictoHuespedes(r,s) {
+    function conflictoHuespedes(r,s,{compararDesgloses=false}={}) {
         if(r?.ocupacion_contradictoria) return 'Las cantidades de huéspedes del Libro se contradicen.';
         // Un cambio explícito de edades conserva su circuito de aprobación.
         // Una cifra sin edades nunca da permiso para reescribir el desglose.
-        if (r.adultos>0 && s?.adultos>0 && !r.huespedes_total && !s.huespedes_total) return null;
+        if (!compararDesgloses && r.adultos>0 && s?.adultos>0 && !r.huespedes_total && !s.huespedes_total) return null;
         const libro = S.totalPersonas(r), sistema = S.totalPersonas(s);
         if (libro && sistema && libro!==sistema)
             return 'El Libro indica '+libro+' huéspedes y Proyecto H indica '+sistema+'. Comprueba cuántos llegan antes de modificar la ocupación.';
@@ -3372,6 +3372,7 @@
         let lista=(Array.isArray(registros)?registros:[]).map(r=>r.tipo==='modificacion'||r.tipo==='nueva'&&r.cambios?.length?
             {...r,cambios:cambiosGlosaHistorica(r)}:r);
         if(!lista.length)return {items:[],resueltos:[],total:0,reservas:[],comparacion:[],generacion,q:null};
+        const hoy=fechaCalendarioChile(new Date());
         const reaparecidas=lista.filter(r=>r.tipo==='retiro'&&r.actual&&r.fuente_vigente?.estado==='verificada');
         const reemplazos=[];
         lista=lista.filter(r=>!reaparecidas.includes(r));
@@ -3471,11 +3472,23 @@
                 }
                 if ((registro.tipo==='nueva'||registro.tipo==='modificacion') && resultado?.estado==='asociada' &&
                     (!registro.fuente_vigente||registro.fuente_vigente.estado==='verificada')){
-                    const alerta=conflictoHuespedes(grupo.reserva,resultado.sistema);
-                    if(alerta){
+                    const sistema=resultado.sistema, libro=grupo.reserva;
+                    // Un cambio explícito de edades ya se muestra para aprobación.
+                    // Para altas asociadas y otros cambios, comprobar también los totales desglosados.
+                    const cambioEdades=detectado.tipo==='modificacion' &&
+                        (registro.cambios||[]).some(c=>c.campo==='adultos'||c.campo==='ninos');
+                    const alerta=conflictoHuespedes(libro,sistema,{
+                        compararDesgloses:!cambioEdades && sistema.estado_operativo!=='checked_out'
+                    });
+                    const alertaSalida=libro.estado_operativo==='checked_out' && sistema.estado_operativo==='hospedada' &&
+                        libro.fecha_checkout && libro.fecha_checkout<hoy ?
+                        'El Libro indica salida y en Proyecto H sigue hospedado.' : null;
+                    if(alerta||alertaSalida){
                         // Conservar el elemento y todos sus campos para revalidar tras la corrección.
-                        items.push({...registro,estado:'revision',accionable:false,sistema:resultado.sistema,
-                            revision:{motivos:[alerta]},alertaOcupacion:alerta,proyecto:alerta});
+                        const motivos=[alertaSalida,alerta].filter(Boolean);
+                        items.push({...registro,estado:'revision',accionable:false,sistema,
+                            revision:{motivos},...(alerta?{alertaOcupacion:alerta}:{}),
+                            ...(alertaSalida?{alertaSalida}:{}),proyecto:motivos.join(' ')});
                         continue;
                     }
                 }
@@ -3608,7 +3621,7 @@
         const preparable = reserva => !bloqueadas.has(firmaReservaHistorial(reserva));
         if (bloqueadas.size) prep=comparacionPreparacionHistorial(unicas.filter(x => preparable(x.libro)),comparacion);
         const reservasPrep=[...new Map(reservasPreparacion.filter(preparable).map(x=>[firmaReservaHistorial(x),x])).values()];
-        const fichasOperativas=new Map(items.filter(x=>x.sistema&&!x.alertaOcupacion&&!x.requiereConfirmarEstadia&&(x.cambios||[]).some(c=>c.campo==='servicios'))
+        const fichasOperativas=new Map(items.filter(x=>x.sistema&&!x.alertaOcupacion&&!x.alertaSalida&&!x.requiereConfirmarEstadia&&(x.cambios||[]).some(c=>c.campo==='servicios'))
             .map(x=>[firmaReservaHistorial(x.actual),x.actual]));
         return {items,resueltos,resueltosDetalle,reemplazos:reemplazos.filter(r=>!resueltos.includes(r.id)),total:items.length,reservas:reservasPrep,comparacion:prep,generacion,
             serviciosContexto:comparacion.serviciosDetalle||[],notasContexto:comparacion.notasDetalle||[],

@@ -378,3 +378,73 @@ test('Una cuenta que cambia mientras se cargan referencias no ve la memoria ante
     a.w.haikuSupabase.rpc=(...args)=>{const r=rpc(...args);a.w.haikuSesion.auth.id='otra';return r;};
     await assert.rejects(a.api.obtenerMemoria(),/Cambi/);
 });
+
+test('La burbuja separa una novedad de lo recuperado cinco días después, sin sumar lo ya resuelto',async()=>{
+    const s=entorno();
+    s.cambios={nuevas:[alta(1),alta(2),alta(4),alta(5)]};
+    await s.abrir().obtenerMemoria();
+    s.hoy='2026-12-27';s.generacion++;s.version='v2';s.cambios={nuevas:[alta(3)]};
+    s.existentes.add('r1');
+    s.ajuste=x=>x.actual.cabana===4?{...x,alertaOcupacion:'Total diferente'}:x;
+    const api=s.abrir();
+    s.w.HAIKU_CLOUDBEDS_COTEJO_V1={consultar:r=>r.cabana===5?null:{estado:'coincide'}};
+    const aviso=await api.obtenerResultadoAviso({soloBurbuja:true});
+    const m=await api.obtenerMemoria();
+    assert.deepEqual(structuredClone(m.anteriores(aviso)),{revisar:1,listos:2});
+    assert.deepEqual(Array.from(aviso.incorporacion.reservasListas),['r3']);
+    assert.equal(m.anteriores(m.seleccionar(['l0'])),null);
+    assert.equal(m.anteriores({...aviso}),null);
+    await api.incorporarDesdeAviso(aviso);
+    assert.deepEqual(s.escritos,['r3']);
+    s.w.haikuSesion.auth.id='otra';
+    assert.equal(m.anteriores(aviso),null);
+});
+test('Revisar la salida, las fechas y la ocupación tiene prioridad sobre altas, servicios y notas',async()=>{
+    const s=entorno();
+    const estado=alta(5,'2026-12-19','2026-12-21');
+    estado.actual.estado_operativo='checked_out';
+    s.cambios={nuevas:[alta(3),alta(8),alta(2),alta(1)],modificadas:[{...estado,
+        cambios:[{campo:'servicios',antes:[],ahora:[]},{campo:'estado_operativo',antes:'hospedada',ahora:'checked_out'}]}]};
+    const api=s.abrir();
+    s.w.HAIKU_CLOUDBEDS_COTEJO_V1={consultar:r=>({
+        3:{estado:'conflicto',motivo:'Fechas distintas. Libro 24–27 · Cloudbeds 24–26'},
+        8:{estado:'conflicto',motivo:'Huéspedes distintos. Libro 4 · Cloudbeds 5'},
+        2:{estado:'coincide'}}[r.cabana])};
+    s.ajuste=x=>x.actual.cabana===5?{...x,sistema:{estado_operativo:'hospedada'},alertaSalida:'Revisar salida'}:x;
+    const revalidar=s.w.HAIKU_LIBRO_CONSULTAS.revalidarCambiosDetectados;
+    s.w.HAIKU_LIBRO_CONSULTAS.revalidarCambiosDetectados=async xs=>({...await revalidar(xs),
+        revisionServicios:{reservas:[estado.actual]},
+        notasContexto:[{ingresoPendiente:true,reserva:estado.actual,canonico:true,item_id:'n1',estado:'faltante',texto:'Dejar batas'}]});
+    const m=await api.obtenerMemoria(),aviso=await api.obtenerResultadoAviso({soloBurbuja:true});
+    assert.deepEqual(Array.from(m.revisar,f=>f.cabana),[5,3,8]);
+    assert.deepEqual(cabanas(m),[1,2]);
+    assert.equal(m.listos[0].detalle,'Reserva nueva');
+    assert.deepEqual(Array.from(aviso.incorporacion.reservasListas),['r2','r1']);
+    assert.equal(aviso.incorporacion.operacionesListas.length,0);
+    assert.match(aviso.modificadas[0].motivoBurbuja,/salida/);
+    assert.equal(aviso.nuevas.find(x=>x.actual.cabana===1).motivoBurbuja,undefined);
+    assert.match(aviso.nuevas.find(x=>x.actual.cabana===8).motivoBurbuja,/Libro 4.*Cloudbeds 5/);
+    assert.deepEqual(Array.from(m.seleccionar(['l0','l1']).incorporacion.reservasListas),['r1','r2']);
+    assert.deepEqual(structuredClone(m.anteriores(aviso)),{revisar:0,listos:0});
+    assert.deepEqual(s.escritos,[]);
+});
+test('Un cambio de informe o una discrepancia sobrevenida detiene la selección abierta en ambos accesos',async()=>{
+    for(const modo of ['informe','alerta','otra cuenta','resuelta']){
+        const s=entorno(),api=s.abrir();
+        let revision=0;
+        s.w.HAIKU_CLOUDBEDS_COTEJO_V1={consultar:()=>({estado:'coincide'}),revision:()=>revision};
+        const m=await api.obtenerMemoria(),manual=m.seleccionar(['l0']);
+        const nueva=await api.obtenerResultadoAviso({soloBurbuja:true});
+        if(modo==='informe')revision++;
+        if(modo==='alerta')s.ajuste=x=>({...x,alertaOcupacion:'Diferencia nueva'});
+        if(modo==='otra cuenta')s.w.haikuSesion.auth.id='otro';
+        if(modo==='resuelta')s.existentes.add('r1');
+        if(modo==='informe'){
+            assert.equal(m.seleccionar(['l0']),null);
+            assert.equal(m.anteriores(nueva),null);
+        }
+        for(const aviso of [manual,nueva])
+            await assert.rejects(api.incorporarDesdeAviso(aviso),e=>e.haikuConflictoDatos===true);
+        assert.deepEqual(s.escritos,[]);
+    }
+});
