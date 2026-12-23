@@ -36,6 +36,28 @@
         const nombre=S?.mismaPersona?.(a.titular,b.titular) ?? Boolean(texto(a.titular)&&texto(a.titular)===texto(b.titular));
         return Boolean(da&&da===db||nombre);
     }
+    // Excel puede fragmentar una frase sin cambiar su contenido ni su color.
+    // No equiparar una nota roja con texto común ni un fondo pendiente con
+    // uno confirmado. Los campos leídos, incluidas las alertas, se cotejan aparte.
+    function formatoComparable(r){
+        const f=r.formato;
+        if(!f||!Array.isArray(f.fragmentos)||f.fragmentos.some(x=>typeof x?.texto!=='string'||
+            Object.keys(x).some(k=>k!=='texto'&&k!=='color'))||
+            f.fragmentos.map(x=>x.texto).join('')!==r.texto_original)return f;
+        const fragmentos=[];
+        for(const {texto,color} of f.fragmentos){
+            const ultimo=fragmentos.at(-1);
+            if(ultimo&&ultimo.color===color)ultimo.texto+=texto;
+            else fragmentos.push({texto,color});
+        }
+        const fondo=r.estado_confirmacion==='confirmada_por_color'&&['B4A7D6','D9D2E9'].includes(f.fondo)?'B4A7D6':f.fondo;
+        return {...f,fondo,fragmentos};
+    }
+    function mismaFichaDeAlta(a,b){
+        if(!a||!b||Object.keys(a).length!==Object.keys(b).length)return false;
+        const valor=(r,k)=>JSON.stringify(k==='formato'?formatoComparable(r):r[k]);
+        return Object.keys(a).every(k=>Object.hasOwn(b,k)&&valor(a,k)===valor(b,k));
+    }
     // El lector antiguo podía guardar otra alta de la misma celda al reconocer
     // el perro. Comparar los originales antes de que la ficha vigente los iguale.
     function unirAltasDeLectores(originales,actualizados,S){
@@ -239,8 +261,7 @@
                 // La actualización puede encontrar una reserva que cambió de
                 // cabaña o titular. Distinguirla de la misma celda releída.
                 const [previa]=S.consolidarEstadiasMensuales([registro.actual]);
-                mismaFichaReleida=Boolean(previa&&Object.keys(previa).length===Object.keys(actual).length&&
-                    Object.keys(previa).every(k=>Object.hasOwn(actual,k)&&JSON.stringify(previa[k])===JSON.stringify(actual[k])));
+                mismaFichaReleida=mismaFichaDeAlta(previa,actual);
             }
             return {...registro,actual,fuente_vigente:{estado:'verificada',generacion:lectura.estado().generacion,
                 motivo:hoja(actual)!==hoja(r)||actual.cabana!==r.cabana||actual.fecha_checkin!==r.fecha_checkin||actual.fecha_checkout!==r.fecha_checkout?
@@ -368,7 +389,7 @@
         if(!h||!['fecha_ingreso','fecha_salida'].includes(h.campo))return '';
         return `Historial de Proyecto H: ${h.campo==='fecha_ingreso'?'entrada':'salida'} ${fecha(h.antes)} → ${fecha(h.ahora)}.`;
     }
-    const api=Object.freeze({actualizarDesdeLibro,cargar,construir,enriquecer,fraseHistorial});
+    const api=Object.freeze({actualizarDesdeLibro,cargar,construir,enriquecer,fraseHistorial,mismaFichaDeAlta});
     root.HAIKU_LIBRO_CONTEXTO_V1=api;
     if(typeof module!=='undefined'&&module.exports)module.exports=api;
 })(typeof window!=='undefined'?window:globalThis);

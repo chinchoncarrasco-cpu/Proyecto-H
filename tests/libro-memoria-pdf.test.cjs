@@ -419,6 +419,63 @@ test('Una ampliación antigua solo se recupera con la fila previa completa o se 
         assert.doesNotMatch(JSON.stringify(burbuja),/Nota privada/);
     }
 });
+test('Un alta ampliada con el id anterior del perro se puede elegir sin cambiar el historial ni incorporarse sola',async t=>{
+    const {abrir,refs}=await conPreparacion(t,undefined,3),inicio=structuredClone(refs);
+    for(const modo of ['repetida','sinCopia','incompatible','otraNota','otrosHuespedes','servicio','advertencia','incompleta']){
+        refs.splice(0,refs.length,...structuredClone(inicio));
+        const b=abrir(),r=b.copia[2],local=extensionConNota(r,true,true);
+        delete local.ampliacionComprobada;
+        const actual={...r,mascotas_por_perro:undefined};
+        const [intermedia]=A.extraerCambiosDetectados({nuevas:[{actual,cambios:local.cambios}]});
+        assert.notEqual(intermedia.id,local.id);
+        local.id=modo==='incompatible'?'cambio:incompatible':intermedia.id;
+        const intacta=structuredClone(local),anterior=structuredClone(r);
+        if(modo==='otraNota')anterior.notas_importantes=['Información privada'];
+        if(modo==='otrosHuespedes')anterior.adultos=3;
+        if(modo==='servicio')anterior.servicios=[{nombre:'Prueba'}];
+        if(modo==='advertencia')anterior.advertencias=['Información privada'];
+        b.w.HAIKU_ASISTENTE_LIBRO_ACTUALIZACION_V1=A;
+        b.w.HAIKU_LIBRO_RESERVA_V1.consultarHoja=async()=>{
+            if(modo==='sinCopia')throw Error('Todavía no hay un Libro anterior.');
+            return {cobertura:{geometria:modo!=='incompleta'},reservas:[anterior]};
+        };
+        const leer=async probar=>(await b.leer([local],undefined,probar)).find(x=>x.actual.id===r.id);
+        const informe=await leer(false),opcion=await leer(true);
+        assert.ok(!informe.altaDesdeFicha&&!informe.accionable);
+        assert.equal(opcion.id,local.id);
+        assert.equal(opcion.accionable,false);
+        const elegible=['repetida','sinCopia'].includes(modo);
+        assert.equal(Boolean(opcion.fichaActualOpcional),elegible,modo);
+        assert.equal(Boolean(opcion.altaDesdeFicha),elegible,modo);
+        if(elegible){
+            assert.equal(opcion.salidaAnteriorAlta,'2030-12-28');
+            assert.equal(opcion.actual.mascotas,1);
+            assert.equal(opcion.actual.camas_adicionales,1);
+        }else{
+            assert.match(opcion.alertaMemoria,modo==='incompatible'?/vincular/:modo==='incompleta'?/leer completa/:/diferencias adicionales/);
+            assert.doesNotMatch(opcion.alertaMemoria,/privada/i);
+        }
+        assert.deepEqual(local,intacta);
+    }
+});
+test('La ficha de una ampliación admite cortes equivalentes de Excel, sin ignorar colores de notas, pagos ni cambios de reserva',async t=>{
+    const {filas}=await conPreparacion(t,undefined,3),r=filas[2];
+    altasEntreLectores(r);
+    r.formato.fondo='B4A7D6';
+    const copia=structuredClone(r);
+    const [texto,nota]=copia.formato.fragmentos;
+    copia.formato.fondo='D9D2E9';
+    copia.formato.fragmentos=[texto,{...nota,texto:nota.texto.slice(0,6)},{...nota,texto:nota.texto.slice(6)}];
+    assert.equal(ctx.mismaFichaDeAlta(copia,r),true);
+    for(const modificar of [x=>x.formato.fondo='D5A6BD',x=>x.formato.fragmentos[2].color='000000',
+        x=>x.formato.fragmentos[1].texto+='x',x=>x.formato.notas=[],x=>x.notas_importantes=[],
+        x=>x.pagos_pendientes=['Pendiente'],x=>x.pagos=[{monto:1}],x=>x.estado_confirmacion='pendiente_por_color',
+        x=>x.titular='Otra persona',x=>x.operador='Otro',x=>x.cabana=1,x=>x.adultos=3]){
+        const otra=structuredClone(copia);
+        modificar(otra);
+        assert.equal(ctx.mismaFichaDeAlta(otra,r),false,String(modificar));
+    }
+});
 test('Una extensión no absorbe una retirada, una glosa, otro campo, otro titular ni noches incoherentes',async t=>{
     const {abrir,refs}=await conPreparacion(t,undefined,3),inicio=structuredClone(refs);
     for(const mutar of [x=>x.anterior.titular='Otra persona',x=>x.anterior.texto_original+=' // Entregar batas',
