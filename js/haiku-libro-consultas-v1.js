@@ -3784,6 +3784,7 @@
                     const cancelada=candidatos.length===1&&/cancelad|no.?show/.test(S.normalizar(`${candidatos[0].estado_reserva} ${candidatos[0].estado_operativo}`));
                     if(cancelada){resueltos.push(registro.id);continue;}
                     items.push({...registro,estado:candidatos.length===1?'pendiente':'revision',accionable:false,
+                        sistema:candidatos.length===1?candidatos[0]:null,
                         proyecto:candidatos.length===1?candidatos[0].estado_reserva||candidatos[0].estado_operativo:'No se pudo asociar de forma única'});
                     continue;
                 }

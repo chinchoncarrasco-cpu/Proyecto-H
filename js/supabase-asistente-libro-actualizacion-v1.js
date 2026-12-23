@@ -851,6 +851,88 @@
                 throw Object.assign(Error('Cambió la estadía o su salida. Vuelve a comprobar el Libro.'),{haikuConflictoDatos:true});
         }
     }
+    // Las acciones de estado se muestran junto al Libro. Sus destinos solo
+    // existen durante esta lectura. No se serializan en el historial ni se
+    // envían como altas, notas o modificaciones inventadas por el lector.
+    const accionesEstado=new WeakMap();
+    const nombreEstado={pendiente:'Pendiente',confirmada:'Confirmada',hospedada:'Hospedada',cancelada:'Cancelada'};
+    function filaEstado(propuesta,origen){
+        const {destino:d,estado,anterior,etiqueta}=propuesta;
+        const titular=d.reservas.titular_nombre,cabana=Number(d.cabanas.numero);
+        const entrada=d.fecha_ingreso,salida=d.fecha_salida;
+        const cancelada=estado==='cancelada';
+        const item=cancelada?origen:{tipo:'modificacion',estadoInforme:estado,
+            actual:{titular,cabana,fecha_checkin:entrada,fecha_checkout:salida},
+            cambios:[{campo:estado==='confirmada'?'estado_confirmacion':'estado_operativo',antes:anterior,ahora:estado}]};
+        const resumen=[etiqueta,cancelada?'Libro':'Cloudbeds'];
+        const vista={accion:etiqueta,campos:[{etiqueta:'Estado',anterior:nombreEstado[anterior],propuesto:nombreEstado[estado]}]};
+        const movimiento={titular,cabana,fechaIngreso:entrada,fechaSalida:salida,resumen,vista,
+            ...(cancelada?{cancelacionExplicita:true}:{})};
+        accionesEstado.set(item,{propuesta,movimiento});
+        return {item,titular,cabana,entrada,salida,detalle:resumen.join(' · ')};
+    }
+    function coincideDestino(item,d){
+        const r=item.actual||item.anterior;
+        return item.sistema?.reserva_id===d.reserva_id||item.sistema?.id===d.id||
+            Number(r?.cabana)===Number(d.cabanas.numero)&&r.fecha_checkin===d.fecha_ingreso;
+    }
+    function soloNotaOServicio(item,d){
+        return item.tipo==='modificacion'&&!item.alertaSalida&&!item.alertaCloudbeds&&!item.alertaOcupacion&&
+            !item.requiereConfirmarEstadia&&item.sistema?.reserva_id===d.reserva_id&&item.sistema?.id===d.id&&
+            (item.alertaServicio||item.actual?.tipo_estadia==='full_day'&&item.alertaMemoria&&item.actual.notas_importantes?.length)&&
+            lista(item.cambios).every(c=>['servicios','notas_importantes','observaciones_libro'].includes(c.campo));
+    }
+    async function agregarEstados(resumen,pendientes,generacion){
+        const cotejo=root.HAIKU_CLOUDBEDS_COTEJO_V1, api=root.HAIKU_LIBRO_CANCELACIONES_V1;
+        const propuestas=lista(cotejo?.estadosParaLote?.());
+        const verificados=[];
+        for(const p of propuestas){
+            if(!p.destino?.id||!p.destino.reserva_id||!['confirmada','hospedada'].includes(p.estado)||
+                propuestas.some(q=>q!==p&&q.destino?.reserva_id===p.destino.reserva_id))continue;
+            // Una actualización de estado que ya entra por el Libro tiene
+            // prioridad. Una duda exclusiva de servicio conserva su propia fila.
+            if(lista(pendientes.items).some(i=>coincideDestino(i,p.destino)&&!soloNotaOServicio(i,p.destino)))continue;
+            verificados.push(filaEstado(p));
+        }
+        if(api?.cancelacionParaLote&&cotejo?.permiteCancelacion){
+            const aptas=new Set();
+            for(const fila of resumen.revisar){
+                const i=fila.item;
+                if(i.tipo!=='cancelacion'||i.estado!=='pendiente'||motivoRevision(i)||!i.sistema?.reserva_id)continue;
+                const d={id:i.sistema.id,reserva_id:i.sistema.reserva_id,cabanas:{numero:i.anterior.cabana},fecha_ingreso:i.anterior.fecha_checkin};
+                if(lista(pendientes.items).filter(x=>coincideDestino(x,d)).length!==1||
+                    propuestas.some(p=>p.destino.reserva_id===d.reserva_id))continue;
+                const p=await api.cancelacionParaLote(i,generacion);
+                if(!p||p.estado!=='cancelada'||p.destino.id!==d.id||p.destino.reserva_id!==d.reserva_id||
+                    !cotejo.permiteCancelacion(p.destino))continue;
+                aptas.add(fila);
+                verificados.push(filaEstado(p,i));
+            }
+            resumen.revisar=resumen.revisar.filter(x=>!aptas.has(x));
+        }
+        resumen.listos.push(...verificados);
+    }
+    const cambioDeEstado=texto=>Object.assign(Error(texto||'Los estados cambiaron. Vuelve a comprobar el lote.'),{haikuConflictoDatos:true});
+    async function prepararEstados(acciones,generacion){
+        const cotejo=root.HAIKU_CLOUDBEDS_COTEJO_V1;
+        const pdf=acciones.filter(x=>x.propuesta.estado!=='cancelada');
+        const cancelaciones=acciones.filter(x=>x.propuesta.estado==='cancelada');
+        const vigentes=()=>root.HAIKU_LIBRO_RESERVA_V1?.estado?.().generacion===generacion&&
+            cancelaciones.every(x=>cotejo?.permiteCancelacion?.(x.propuesta.destino)&&root.haikuTienePermiso?.('reservas.cancelar')===true);
+        if(!vigentes())throw cambioDeEstado();
+        const lote=pdf.length?await cotejo.prepararEstadosLote(pdf.map(x=>x.propuesta)):null;
+        const pasos=pdf.map((x,i)=>({...x,guardar:()=>lote.guardar(i)}));
+        for(const x of cancelaciones){
+            const preparada=await x.propuesta.preparar();
+            if(!preparada?.guardar)throw cambioDeEstado();
+            pasos.push({...x,guardar:()=>preparada.guardar()});
+        }
+        const comprobar=()=>{
+            if(!vigentes()||pdf.length&&!lote?.vigente())throw cambioDeEstado();
+        };
+        comprobar();
+        return {pasos,comprobar};
+    }
     const operacionesAviso=new WeakMap();
     function incorporarDesdeAviso(resultado, alProgreso){
         if(!puedeRevisarDesdeAviso(resultado))return Promise.reject(new Error('Necesitas una sesión de administrador para incorporar estos cambios.'));
@@ -862,10 +944,12 @@
             operacionesAviso.set(resultado,estado);
         }
         if(estado.terminado)return Promise.resolve(estado.terminado);
+        if(estado.fallo)return Promise.reject(estado.fallo);
         if(estado.promesa)return estado.promesa;
         const alcance=alcancesIncorporacion.get(resultado);
         const informe=alcance?.informe||resultado;
         const validarSesion=async()=>{
+            if(alcance?.firmaSeleccion&&alcance.firmaSeleccion!==JSON.stringify(resultado.incorporacion))throw cambioDeEstado();
             if(!puedeIncorporar(resultado))throw Error('Necesitas una sesión de administrador para incorporar estos cambios.');
             const auth=await root.haikuSupabase?.auth?.getUser?.(),id=auth?.data?.user?.id;
             if(auth?.error||!id||estado.usuario&&estado.usuario!==id)throw Error('La sesión cambió. Revisa el aviso con tu sesión actual.');
@@ -899,6 +983,31 @@
                 await validarSesion();
                 informar('comprobar');
                 const api=root.HAIKU_LIBRO_CONSULTAS;
+                const extras=alcance?.estados?.length?await prepararEstados(alcance.estados,alcance.generacion):null;
+                const terminar=async pendientes=>{
+                    if(extras){
+                        await validarSesion();
+                        informar('estados');
+                        for(const {propuesta,movimiento,guardar} of extras.pasos){
+                            if(estado.usuario!==root.haikuSesion?.auth?.id||!permisoMemoria()||
+                                alcance.revisionCotejo!==revisionCotejo()||alcance.hoy!==root.HAIKU_LIBRO_DIFERENCIAS_V1.hoyChile())
+                                throw cambioDeEstado();
+                            extras.comprobar();
+                            const respuesta=await guardar();
+                            if(respuesta==='ya_coincide')continue;
+                            (estado.idsEstados??=new Set()).add(propuesta.destino.reserva_id);
+                            const {titular,cabana,fechaIngreso,vista}=movimiento;
+                            estado.recibos.push({actualizaciones:1,confirmados:[{titular,cabana,fechaIngreso,
+                                reservaId:propuesta.destino.reserva_id,grupo:'actualizaciones',
+                                detalles:[['Estado',vista.campos[0].propuesto]]}]});
+                            informar('estados');
+                        }
+                    }
+                    estado.terminado={...totales(),pendientes};
+                    root.HAIKU_LIBRO_MEMORIA_V1?.actualizar?.();
+                    return estado.terminado;
+                };
+                if(alcance?.soloEstados)return await terminar([]);
                 if(!estado.inicial)estado.inicial=await estado.cache.obtener(informe,{revalidar:true});
                 if((alcance?.cuenta||alcance?.automatico)&&!estado.reservasTerminadas&&!estado.plan&&!estado.recibos.length){
                     const cuenta=alcance.cuenta||alcance.autor;
@@ -919,7 +1028,7 @@
                     if(items.some(i=>((alcance.cuenta||i.fuente_vigente)&&i.fuente_vigente?.estado!=='verificada')||
                         i.requiereConfirmarEstadia||motivoRevision(i))||
                         JSON.stringify(salidasSeleccionadas(items))!==JSON.stringify(alcance.salidas||[])||
-                        firma(incorporacion)!==firma(resultado.incorporacion)){
+                        firma(incorporacion)!==firma(alcance.incorporacionLibro||resultado.incorporacion)){
                         root.HAIKU_LIBRO_MEMORIA_V1?.actualizar?.();
                         throw Object.assign(Error('La selección cambió. Vuelve a abrir los pendientes del Libro.'),{haikuConflictoDatos:true});
                     }
@@ -950,6 +1059,7 @@
                     if(estado.plan?.items.some(x=>x.seleccionado)){
                         await validarSesion();
                         informar('reservas');
+                        extras?.comprobar();
                         const fin=await api.confirmarIncorporacion(estado.entrada,estado.decisiones,estado.aprobados,estado.plan);
                         if(fin?.resultado?.ok!==true)throw Error('Proyecto H no confirmó la incorporación.');
                         estado.recibos.push(reciboReservas(fin));
@@ -1005,12 +1115,15 @@
                     }
                 }
                 const {porRevisar}=clasificarIncorporacionAviso(pendientes,{incluirListos:true});
-                estado.terminado={...totales(),pendientes:listarPendientesIngreso(resultado,[...porRevisar,
-                    ...(alcance?.pendientesFuera||[])])};
-                root.HAIKU_LIBRO_MEMORIA_V1?.actualizar?.();
-                return estado.terminado;
+                return await terminar(listarPendientesIngreso(resultado,[...porRevisar,...(alcance?.pendientesFuera||[])]));
             }catch(error){
                 estado.cache.invalidar();
+                if(alcance?.estados?.length){
+                    const fallo=Object.assign(cambioDeEstado(error?.message),{incorporado:totales()});
+                    estado.fallo=fallo;
+                    root.HAIKU_LIBRO_MEMORIA_V1?.actualizar?.();
+                    throw fallo;
+                }
                 // Un rechazo anterior al envío permite preparar datos vigentes.
                 // Una solicitud enviada conserva su identidad para el reintento.
                 if(!estado.reservasTerminadas&&!estado.plan?.solicitudPendiente){estado.plan=null;estado.inicial=null;}
@@ -1019,6 +1132,9 @@
             }
         };
         estado.promesa=ejecutar().finally(()=>{
+            if(estado.idsEstados?.size&&estado.usuario===root.haikuSesion?.auth?.id){
+                try{root.HAIKU_ASISTENTE_OPERACIONES_SUPABASE_V1?.refrescarEstadosLote?.([...estado.idsEstados]);}catch(_){}
+            }
             if(estado.recibos.length||estado.terminado)cachePendientesCompartida?.invalidar();
             estado.promesa=null;
         });return estado.promesa;
@@ -1349,6 +1465,8 @@
             if(Date.now()-inicio>=1000)await libro.leerCambiosDetectados({comprobarCopia:true});
             if(!actual())throw Error('Los datos cambiaron.');
         }
+        await agregarEstados(resumen,pendientes,generacion);
+        if(!actual())throw Error('Cambió la sesión o la lectura del Libro.');
         const {listos,incompleto}=resumen;
         const revisionesVisibles=agruparConfirmaciones(resumen.revisar);
         const revisar=revisionesVisibles.map(({item,...fila})=>{
@@ -1414,18 +1532,24 @@
                 if(!actual()||!Array.isArray(claves)||!claves.length)return null;
                 const items=[...new Set(claves)].map(k=>opciones.get(k));
                 if(items.some(x=>!x))return null;
-                const {incorporacion}=clasificarIncorporacionAviso({...pendientes,items});
-                if(incorporacion.listos.length!==items.length)return null;
+                const estados=items.map(i=>accionesEstado.get(i)).filter(Boolean);
+                const delLibro=items.filter(i=>!accionesEstado.has(i));
+                const {incorporacion}=clasificarIncorporacionAviso({...pendientes,items:delLibro});
+                if(incorporacion.listos.length!==delLibro.length)return null;
                 const aviso=proyectarBurbuja(informe,items);
                 if(!aviso)return null;
                 aviso.desdeMemoria=true;
                 Object.defineProperty(aviso,'verInformeCompleto',{value:verInforme});
-                aviso.incorporacion={...incorporacion,pendientes:[]};
+                aviso.incorporacion={...incorporacion,pendientes:[],listos:[
+                    ...incorporacion.listos,...estados.map(x=>x.movimiento)]};
                 // El mismo flujo de confirmación de siempre, acotado al conjunto
                 // seleccionado y sin autorizar datos del resto del historial.
                 const altasReleidas=new Map(items.filter(i=>i.altaDesdeFicha).map(i=>[i.actual.id,i.altaDesdeFicha]));
-                alcancesIncorporacion.set(aviso,{informe:aviso,pendientesFuera:[],cuenta,version,generacion,hoy,
-                    revisionCotejo:revisionInforme,altasReleidas,salidas:salidasSeleccionadas(items)});
+                const base=estados.length?proyectarBurbuja(informe,delLibro):aviso;
+                alcancesIncorporacion.set(aviso,{informe:base,pendientesFuera:[],cuenta,version,generacion,hoy,
+                    estados,soloEstados:!delLibro.length,incorporacionLibro:estados.length?incorporacion:null,
+                    firmaSeleccion:estados.length?JSON.stringify(aviso.incorporacion):null,
+                    revisionCotejo:revisionInforme,altasReleidas,salidas:salidasSeleccionadas(delLibro)});
                 return aviso;
             },
             verInforme:(visible=()=>true)=>verInforme(()=>vigente()&&visible())};

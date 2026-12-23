@@ -156,13 +156,22 @@ function documentoPDF(f, anterior) {
     return require("../js/haiku-cloudbeds-informes-v1.js").parsearPDF(paginas,anterior ? "a.pdf" : "b.pdf");
 }
 
-async function panelPDF({ingreso = true, editar = true, pagos = true} = {}) {
+async function panelPDF({ingreso = true, editar = true, pagos = true, dos = false} = {}) {
     const {fila, anterior, libro, estadia} = caso({full:ingreso, ingreso});
     const fuente = {cargado:true, generacion:1, version:"a".repeat(64)};
     const reserva = {id:"R", cloudbeds_id:fila.id, titular_nombre:estadia.titular, estado_reserva:anterior, grupo_reserva_id:null};
     const e = {id:"E", reserva_id:"R", fecha_ingreso:estadia.entrada, fecha_salida:estadia.salida,
         estado_estadia:anterior, tipo_estadia:ingreso ? "full_day" : "alojamiento", cabanas:{numero:3},
         checkin_realizado_en:null, checkout_realizado_en:null, adultos:2, ninos:0, huespedes_total:2};
+    const fichas = [{e,reserva}];
+    if (dos) {
+        const titular = "Andrea Castro";
+        fichas.push({reserva:{...reserva,id:"R2",cloudbeds_id:"9000000000022",titular_nombre:titular,estado_reserva:"pendiente"},
+            e:{...e,id:"E2",reserva_id:"R2",estado_estadia:"pendiente",tipo_estadia:"alojamiento",
+                cabanas:{numero:4},fecha_salida:fila.salida}});
+        libro.hojas[0].reservas.push({...libro.hojas[0].reservas[0],id:"Dic26!CM6",coordenadas_origen:{hoja:"Dic26",celda:"CM6"},
+            cabana:4,titular,fecha_ingreso_libro:"2026-12-15",fecha_checkout:fila.salida,tipo_estadia:"alojamiento",noches:1});
+    }
     const sesion = {auth:{id:"cuenta-a"},usuario:{activo:true}};
     const rol = {editar, pagos};
     const lecturas = {libro:0, ficha:0, h:0};
@@ -172,15 +181,16 @@ async function panelPDF({ingreso = true, editar = true, pagos = true} = {}) {
         from(tabla) {
             return {select(){return this;},gte(){return this;},lte(){return this;},in(){return this;},order(){return this;},
                 async range(){
-                    const filas = tabla === "reserva_estadias" ? [{...e,reservas:reserva}] :
-                        tabla === "reservas" ? [{...reserva,reserva_estadias:[e]}] : [];
+                    const filas = tabla === "reserva_estadias" ? fichas.map(({e,reserva})=>({...e,reservas:reserva})) :
+                        tabla === "reservas" ? fichas.map(({e,reserva})=>({...reserva,reserva_estadias:[e]})) : [];
                     if (tabla === "reserva_estadias") lecturas.h++;
                     return {data:structuredClone(filas)};
                 }};
         },
         async rpc(nombre, args){
             escrituras.push({nombre,...structuredClone(args)});
-            e.estado_estadia = reserva.estado_reserva = args.p_estado;
+            const registro = fichas.find(f=>f.reserva.id===args.p_reserva_id && f.e.id===args.p_estadia_id);
+            registro.e.estado_estadia = registro.reserva.estado_reserva = args.p_estado;
             return {data:{ok:true,estado:args.p_estado}};
         }
     };
@@ -201,7 +211,7 @@ async function panelPDF({ingreso = true, editar = true, pagos = true} = {}) {
             return {estado:()=>copia, listarHojas:()=>["Dic26"], consultarHojas:async()=>structuredClone(libro.hojas)};
         }},
         haikuLeerFichaSupabaseV2:async id=>{
-            assert.equal(id,reserva.id);
+            const {reserva,e}=fichas.find(f=>f.reserva.id===id);
             lecturas.ficha++;
             return structuredClone({reserva,estadias:[{...e,cabana_numero:e.cabanas.numero}]});
         },
@@ -220,14 +230,22 @@ async function panelPDF({ingreso = true, editar = true, pagos = true} = {}) {
         vm.runInContext(fs.readFileSync(require.resolve("../js/"+archivo+".js"),"utf8"),contexto);
     }
     const cotejo = window.HAIKU_CLOUDBEDS_COTEJO_V1;
-    const abrir = ()=>window.HAIKU_ASISTENTE_CLOUDBEDS_INFORMES_V1.analizar([],cliente,null,
-        [documentoPDF(fila,anterior),documentoPDF(fila)]);
+    const abrir = ()=>{
+        const docs=[documentoPDF(fila,anterior),documentoPDF(fila)];
+        if(dos)for(const [i,doc] of docs.entries()){
+            const r=doc.filas[0];
+            doc.filas.push({...r,id:fichas[1].reserva.cloudbeds_id,titular:fichas[1].reserva.titular_nombre,
+                cabana:4,cabanas:[4],estado:i?"confirmada":"pendiente",pdfCanal:{...r.pdfCanal,registro:"2026-12-15"},
+                origenes:r.origenes.map(o=>({...o,fila:2}))});
+        }
+        return window.HAIKU_ASISTENTE_CLOUDBEDS_INFORMES_V1.analizar([],cliente,null,docs);
+    };
     const modelo = await abrir();
     const resumen = ()=>cotejo.resumenPDF(cotejo.novedadesPDF());
-    return {window, cotejo, modelo, resumen, abrir, escrituras, e, reserva, fuente, rol, sesion, lecturas, Reloj};
+    return {window, cotejo, modelo, resumen, abrir, escrituras, e, reserva, fuente, rol, sesion, lecturas, Reloj, fichas,cliente};
 }
 
-test("Dos PDF abren una propuesta individual. Sólo la confirmación escribe estado una vez y nunca aplica el abono", async()=>{
+test("El resumen de dos PDF solo informa. El lote escribe cada estado una vez sin aplicar abonos", async()=>{
     for (const ingreso of [true,false]) {
         const p = await panelPDF({ingreso});
         const estado = ingreso ? "hospedada" : "confirmada";
@@ -235,14 +253,25 @@ test("Dos PDF abren una propuesta individual. Sólo la confirmación escribe est
         assert.equal(filas.length,1);
         assert.match(resumen,/120\.000/);
         assert.equal(p.modelo.filas[0].propuestaReserva,null);
-        assert.equal(filas[0].accion,ingreso ? "Registrar ingreso" : "Confirmar reserva");
-        const propuesta = await filas[0].preparar();
-        assert.match(propuesta.detalle,/Amalia Rios.*CAB 3/);
+        assert.equal(filas[0].detalle.split(" · ")[0],ingreso ? "Ingreso registrado en Cloudbeds" : "Confirmada en Cloudbeds");
+        assert.equal(filas[0].accion,undefined);
+        assert.equal(filas[0].preparar,undefined);
+        const opciones = p.cotejo.estadosParaLote();
+        assert.equal(opciones.length,1);
+        const [opcion] = opciones;
+        assert.equal(opcion.etiqueta,ingreso ? "Registrar ingreso" : "Confirmar reserva");
+        assert.equal(opcion.anterior,ingreso ? "confirmada" : "pendiente");
+        assert.deepEqual(Object.keys(opcion).sort(),["anterior","destino","estado","etiqueta"]);
+        assert.doesNotMatch(JSON.stringify(opcion),/pago|saldo|120000|pagado|total|abono/i);
+        const destino = opcion.destino;
+        for (const v of [opcion,destino,destino.reservas,destino.cabanas]) assert.ok(Object.isFrozen(v));
+        const plan = await p.cotejo.prepararEstadosLote(opciones);
+        assert.equal(plan.vigente(),true);
         assert.equal(p.escrituras.length,0);
-        const envio = propuesta.guardar();
-        await assert.rejects(propuesta.guardar());
+        const envio = plan.guardar(0);
+        await assert.rejects(plan.guardar(0));
         assert.match(await envio,/Estado guardado/);
-        assert.deepEqual(p.lecturas,{h:3,libro:3,ficha:2});
+        assert.deepEqual(p.lecturas,{h:2,libro:2,ficha:2});
         assert.equal(p.escrituras.length,1);
         const {p_esperado,...operacion} = p.escrituras[0];
         assert.deepEqual(operacion,{nombre:"haiku_cambiar_estado_reserva_manual_v1",
@@ -250,8 +279,10 @@ test("Dos PDF abren una propuesta individual. Sólo la confirmación escribe est
         assert.equal(p_esperado.estado_reserva, ingreso ? "confirmada" : "pendiente");
         assert.equal(p_esperado.estadias[0].id,"E");
         assert.equal(p_esperado.estadias[0].fecha_salida,ingreso ? "2026-12-23" : "2026-12-24");
-        assert.equal(p.resumen().filas[0].preparar,undefined);
-        await assert.rejects(filas[0].preparar());
+        assert.equal(p.cotejo.estadosParaLote().length,0);
+        await assert.rejects(p.cotejo.prepararEstadosLote(opciones));
+        await p.cotejo.revalidarPDF(p.cliente);
+        assert.equal(p.cotejo.estadosParaLote().length,0);
         assert.equal(p.escrituras.length,1);
     }
 });
@@ -259,11 +290,11 @@ test("Dos PDF abren una propuesta individual. Sólo la confirmación escribe est
 test("La copia visual no autoriza acciones. Ver pagos y editar reservas son permisos independientes",async()=>{
     const p = await panelPDF({pagos:false});
     assert.doesNotMatch(p.resumen().resumen,/120\.000/);
-    assert.equal(typeof p.resumen().filas[0].preparar,"function");
+    assert.equal(p.cotejo.estadosParaLote().length,1);
     const copia = structuredClone(p.cotejo.novedadesPDF());
     assert.equal(p.cotejo.resumenPDF(copia).filas[0].preparar,undefined);
     const lectura = await panelPDF({editar:false});
-    assert.equal(lectura.resumen().filas[0].preparar,undefined);
+    assert.equal(lectura.cotejo.estadosParaLote().length,0);
     assert.equal(lectura.escrituras.length,0);
 });
 
@@ -301,9 +332,115 @@ test("Una propuesta preparada deja de ser válida al cambiar la cuenta, el infor
         }
     ]) {
         const p = await panelPDF();
-        const propuesta = await p.resumen().filas[0].preparar();
+        const propuesta = await p.cotejo.prepararEstadosLote(p.cotejo.estadosParaLote());
         await cambiar(p);
-        await assert.rejects(propuesta.guardar(),/cambi|comprobar|revisa|registrado/i,String(cambiar));
+        await assert.rejects(propuesta.guardar(0),/cambi|comprobar|revisa|registrado|ocupaci|hu.sped/i,String(cambiar));
         assert.equal(p.escrituras.length,0,String(cambiar));
     }
+});
+
+test("El lote valida toda la selección una vez y respeta el orden elegido y las selecciones parciales",async()=>{
+    const p = await panelPDF({dos:true});
+    const ediciones = [];
+    const rpc = p.cliente.rpc;
+    Object.assign(p.window,{crypto:require("node:crypto").webcrypto,TextEncoder,
+        HAIKU_ASISTENTE_LIBRO_ACTUALIZACION_V1:{permisoMemoria:()=>true}});
+    p.cliente.rpc=async(nombre,args)=>{
+        if(nombre!=="haiku_libro_novedades_pdf_v1")return rpc(nombre,args);
+        ediciones.push(structuredClone(args));
+        return {data:{desde:null,hasta:null,cambios:[]}};
+    };
+    const [ingreso,confirmacion] = p.cotejo.estadosParaLote();
+    assert.equal(confirmacion.estado,"confirmada");
+    const opciones = [confirmacion,ingreso];
+    const plan = await p.cotejo.prepararEstadosLote(opciones);
+    opciones.reverse();
+    assert.equal(p.escrituras.length,0);
+    assert.deepEqual(p.lecturas,{h:2,libro:2,ficha:2});
+    await assert.rejects(plan.guardar(2));
+    await plan.guardar(0);
+    assert.equal(plan.vigente(),true);
+    assert.equal(p.cotejo.estadosParaLote()[0],ingreso);
+    await plan.guardar(1);
+    assert.deepEqual(p.lecturas,{h:2,libro:2,ficha:4});
+    assert.deepEqual(ediciones,[{p_cuenta:"cuenta-a",p_ediciones:[]}]);
+    assert.deepEqual(p.escrituras.map(e=>e.p_estadia_id),["E2","E"]);
+    assert.equal(p.cotejo.estadosParaLote().length,0);
+
+    const otra = await panelPDF({dos:true});
+    const [a,b] = otra.cotejo.estadosParaLote();
+    for(const seleccion of [[],[a,a],[structuredClone(a)],[a,b,ingreso]]) {
+        await assert.rejects(otra.cotejo.prepararEstadosLote(seleccion));
+    }
+    const parcial = await otra.cotejo.prepararEstadosLote([b]);
+    await parcial.guardar(0);
+    assert.deepEqual(otra.escrituras.map(e=>e.p_estadia_id),["E2"]);
+    assert.equal(otra.cotejo.estadosParaLote()[0],a);
+});
+
+test("Si otra ficha cambia, el lote se detiene antes de escribir. Un sondeo sin cambios conserva las referencias",async()=>{
+    const p = await panelPDF({dos:true});
+    const opciones = p.cotejo.estadosParaLote();
+    await p.cotejo.revalidarPDF(p.cliente);
+    assert.equal(p.cotejo.estadosParaLote()[0],opciones[0]);
+    p.fichas[1].e.huespedes_total=4;
+    await assert.rejects(p.cotejo.prepararEstadosLote(opciones));
+    assert.equal(p.escrituras.length,0);
+    assert.equal(p.cotejo.estadosParaLote().length,1);
+    assert.match(p.resumen().filas[1].motivo,/huéspedes/);
+    p.e.estado_estadia=p.reserva.estado_reserva="hospedada";
+    await p.cotejo.revalidarPDF(p.cliente);
+    assert.equal(p.cotejo.estadosParaLote().length,0);
+    assert.match(p.resumen().filas[0].motivo,/ya registrado/);
+});
+
+test("El PDF veta una cancelación incompatible por ficha o por cabaña y entrada. Otro día no la decide",async()=>{
+    const p = await panelPDF();
+    const {destino} = p.cotejo.estadosParaLote()[0];
+    const otra = {...destino,id:"inexistente",reserva_id:"otra",reservas:{titular_nombre:"Otra Persona"}};
+    assert.equal(p.cotejo.permiteCancelacion(destino),false);
+    assert.equal(p.cotejo.permiteCancelacion({...destino,cabanas:{numero:7},fecha_ingreso:"2026-12-30"}),false);
+    assert.equal(p.cotejo.permiteCancelacion(otra),false);
+    assert.equal(p.cotejo.permiteCancelacion({...otra,cabanas:{numero:7}}),true);
+    p.Reloj.instante+=86400000;
+    assert.equal(p.cotejo.permiteCancelacion(destino),true);
+    assert.equal(p.escrituras.length,0);
+});
+
+test("Una edición más reciente en otro PC se limita a informar y suspende el lote local y las cancelaciones",async()=>{
+    const p = await panelPDF();
+    const [opcion] = p.cotejo.estadosParaLote();
+    const plan = await p.cotejo.prepararEstadosLote([opcion]);
+    const otra = {...opcion.destino,id:"E9",reserva_id:"R9",cabanas:{numero:9},reservas:{titular_nombre:"Otra Persona"}};
+    assert.equal(p.cotejo.permiteCancelacion(otra),true);
+    Object.assign(p.window,{crypto:require("node:crypto").webcrypto,TextEncoder,
+        HAIKU_ASISTENTE_LIBRO_ACTUALIZACION_V1:{permisoMemoria:()=>true}});
+    const llamadas = [];
+    p.cliente.rpc=async(nombre,args)=>{
+        llamadas.push({nombre,...structuredClone(args)});
+        return {data:{desde:Date.parse("2026-12-23T19:41:00Z"),hasta:Date.parse("2026-12-23T19:55:00Z"),
+            cambios:[{entrada:"2026-12-23",cabanas:[3],estadoAnterior:"confirmada",estado:"hospedada"}]}};
+    };
+    await p.cotejo.revalidarPDF(p.cliente);
+    assert.equal(p.cotejo.novedadesPDF().remoto,true);
+    assert.equal(p.cotejo.estadosParaLote().length,0);
+    assert.equal(p.cotejo.permiteCancelacion(otra),false);
+    assert.equal(plan.vigente(),false);
+    await assert.rejects(plan.guardar(0));
+    assert.deepEqual(llamadas,[{nombre:"haiku_libro_novedades_pdf_v1",p_cuenta:"cuenta-a",p_ediciones:[]}]);
+});
+
+test("El lote no permite reenvíos entre dos previsualizaciones ni continuar si cambia la cuenta",async()=>{
+    const p = await panelPDF({dos:true});
+    const opciones = p.cotejo.estadosParaLote();
+    const primero = await p.cotejo.prepararEstadosLote(opciones);
+    const otro = await p.cotejo.prepararEstadosLote(opciones);
+    const guardando = primero.guardar(0);
+    await assert.rejects(otro.guardar(0));
+    await guardando;
+    assert.equal(otro.vigente(),false);
+    assert.equal(primero.vigente(),true);
+    p.cliente.auth.getSession = async()=>({data:{session:{user:{id:"cuenta-b"}}}});
+    await assert.rejects(primero.guardar(1),/sesión/i);
+    assert.equal(p.escrituras.length,1);
 });

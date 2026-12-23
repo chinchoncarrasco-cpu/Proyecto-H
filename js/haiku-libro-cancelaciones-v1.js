@@ -24,6 +24,10 @@
    const coincidencias=(actual?.cancelaciones||[]).filter(e=>diferencias.evidenciaCancelacion(caso.anterior,e));
    if(coincidencias.length!==1)throw Error('No encontré una cancelación única para esta reserva en el Libro actual.');
    const evidencia=coincidencias[0],mismaPersona=root.HAIKU_LIBRO_SEMANTICA?.mismaPersona;
+   if(caso.desdeBurbuja&&(JSON.stringify(evidencia)!==JSON.stringify(caso.evidencia)||
+      actual.cancelaciones_por_identificar?.some(e=>e.fecha_checkin===evidencia.fecha_checkin&&
+       (mismaPersona?.(e.titular,evidencia.titular)||Number(e.cabana)===Number(caso.anterior.cabana)))))
+    throw Error('La anotación de cancelación cambió o es ambigua. Revisa el Libro.');
    if(actual.reservas?.some(r=>r.fecha_checkin===caso.anterior.fecha_checkin&&mismaPersona?.(r.titular,caso.anterior.titular)))
     throw Error('La reserva también figura activa en el Libro actual. Revisa cuál es su estado.');
    comprobarEvidencia(evidencia,actual);
@@ -38,6 +42,7 @@
  function resolverDesdeReservas(caso,rs,evidencia){
   const r=caso.fuente==='libro_actual'?caso.evidencia:caso.anterior;
   const candidatos=rs.filter(v=>normal(v.titular_nombre)===normal(r.titular)&&v.estadias?.some(e=>e.fecha_ingreso===r.fecha_checkin));
+  if(caso.desdeBurbuja&&candidatos.length!==1)throw Error('No hay una única reserva para ese titular e ingreso.');
   const compatibles=candidatos.filter(v=>compatible(r,v)&&(caso.fuente!=='historial'||compatible(evidencia,v)));
   if(caso.fuente==='historial'&&!compatibles.length){
    const mensaje='No encontré una reserva compatible con este aviso en Proyecto H.';
@@ -54,7 +59,7 @@
   }
   return v;
  }
- async function leerReservasParaFechas(cliente,fechas){
+ async function leerReservasParaFechas(cliente,fechas,desdeBurbuja=false){
   const estadias=await filas(()=>{
    const consulta=cliente.from('reserva_estadias').select('id,reserva_id');
    return (fechas.length===1?consulta.eq('fecha_ingreso',fechas[0]):consulta.in('fecha_ingreso',fechas)).order('id');
@@ -63,13 +68,16 @@
   const reservas=[];
   for(let i=0;i<ids.length;i+=50){
    const grupo=ids.slice(i,i+50);
-   reservas.push(...await filas(()=>cliente.from('reservas').select('id,titular_nombre,titular_numero_documento,correo_contacto,telefono_contacto,estado_reserva,estadias:reserva_estadias(id,cabana_id,fecha_ingreso,fecha_salida,tipo_estadia,estado_estadia,cabanas(numero))').in('id',grupo).order('id')));
+   const campos=desdeBurbuja?'grupo_reserva_id,':'';
+   const actividad=desdeBurbuja?'checkin_realizado_en,checkout_realizado_en,fullday_liberado_en,':'';
+   reservas.push(...await filas(()=>cliente.from('reservas').select('id,titular_nombre,titular_numero_documento,correo_contacto,telefono_contacto,estado_reserva,'+campos+
+    'estadias:reserva_estadias(id,cabana_id,fecha_ingreso,fecha_salida,tipo_estadia,estado_estadia,'+actividad+'cabanas(numero))').in('id',grupo).order('id')));
   }
   return {reservas,hayEstadias:ids.length>0};
  }
  async function resolver(caso,cliente,evidencia){
   const r=caso.fuente==='libro_actual'?caso.evidencia:caso.anterior;
-  const {reservas,hayEstadias}=await leerReservasParaFechas(cliente,[r.fecha_checkin]);
+  const {reservas,hayEstadias}=await leerReservasParaFechas(cliente,[r.fecha_checkin],caso.desdeBurbuja);
   if(!hayEstadias)throw sinReserva('No encontré la reserva exacta en Proyecto H.');
   return resolverDesdeReservas(caso,reservas,evidencia);
  }
@@ -192,14 +200,18 @@
    throw Error('Proyecto H cambió desde la vista previa. Vuelve a preparar.');
   return actual;
  }
- async function prepararParaLote(caso,g,opciones){
+ async function prepararParaLote(caso,g,opciones,control){
   const vista=await preparar(caso,g,opciones);
   if(vista.estado==='ya_coincide')return null;
   const p=propuestas.get(vista),reserva=JSON.parse(p.firma),e=reserva.estadias[0];
   const ocupacion={cabana:vista.cabana,ingreso:e.fecha_ingreso,salida:e.fecha_salida,
    tipo:e.tipo_estadia||(e.fecha_ingreso===e.fecha_salida?'fullday':'alojamiento')};
   const ejecutar=async confirmar=>{
-   if(confirmar)await revalidar(p);
+   if(confirmar){
+    const actual=await revalidar(p);
+    if(control&&actual.estado_reserva==='cancelada')return 'ya_coincide';
+   }
+   if(control)await control(reserva,e);
    const {data,error}=await p.cliente.rpc('haiku_libro_cancelacion_segura_lote_v1',{
     p_reserva_id:p.id,p_esperado:{estadia_id:e.id,titular:reserva.titular_nombre,estado_reserva:reserva.estado_reserva,
      estado_estadia:e.estado_estadia,cabana_id:e.cabana_id,entrada:e.fecha_ingreso,salida:e.fecha_salida},p_confirmar:confirmar
@@ -212,6 +224,72 @@
   try{if(await ejecutar(false)==='ya_coincide')return null;}
   catch(error){error.ocupacionCancelacion=ocupacion;throw error;}
   return {firma:p.firma,ocupacion,guardar:()=>ejecutar(true)};
+ }
+ // Una ausencia no prueba una cancelación. El historial debe conservar la
+ // evidencia explícita y la misma ficha individual sigue vigente en H.
+ async function cancelacionParaLote(item,generacion){
+  const r=item?.anterior,s=item?.sistema,ev=item?.evidencia;
+  const cliente=root.haikuSupabase,libro=root.HAIKU_LIBRO_RESERVA_V1,cuenta=root.haikuSesion?.auth?.id;
+  const hoy=root.HAIKU_LIBRO_DIFERENCIAS_V1?.hoyChile?.();
+  if(item?.tipo!=='cancelacion'||item.estado!=='pendiente'||item.actual||!r||!s?.id||!s.reserva_id||
+     !cuenta||!cliente?.rpc||!libro?.consultarHoja||!libro.estado||generacion==null||!hoy||r.fecha_checkin<hoy||
+     ev?.bloque!=='CANCELACIONES'||!ev.origen?.celda||ev.advertencias?.length||
+     !r.geometria_inequivoca||r.analisis_titular?.estado!=='identificado'||r.estado_operativo!=='sin_checkin'||
+     r.reparto_grupo||r.huespedes_grupo||r.ocupacion_contradictoria||r.continuidad_mensual_por_revisar||
+     r.noches_extension_ambigua||r.tramos_mensuales?.length||r.cancelaciones_contradictorias?.length||
+     r.advertencias?.length||r.servicios?.length||r.menciones_servicio?.length||r.pagos?.length||
+     r.pagos_pendientes?.length||r.pagos_sin_asociacion?.length||item.requiereConfirmarEstadia||
+     item.requiereInformeCompleto||item.alertaCloudbeds||item.alertaMemoria||item.alertaServicio||
+     item.alertaSalida||item.alertaOcupacion||item.retirosServicios?.length||item.cambios?.length||
+     s.grupo_reserva_id||s.fullday_liberado_en||s.checkin_realizado_en||s.checkout_realizado_en||
+     !['pendiente','confirmada'].includes(s.estado_reserva)||s.estado_operativo!==s.estado_reserva||
+     !normal(s.titular)||normal(r.titular)!==normal(s.titular)||Number(r.cabana)!==Number(s.cabana)||
+     s.tipo_estadia!==(r.tipo_estadia==='full_day'?'fullday':r.tipo_estadia)||
+     r.fecha_checkin!==s.fecha_checkin||r.fecha_checkout!==s.fecha_checkout||
+     !(Number(r.cabana)>0)||r.noches!==(Date.parse(r.fecha_checkout)-Date.parse(r.fecha_checkin))/86400000||
+     !(r.tipo_estadia==='alojamiento'&&r.noches>0||r.tipo_estadia==='full_day'&&r.noches===0))return null;
+  const caso={tipo:'cancelacion_confirmada',fuente:'historial',desdeBurbuja:true,
+   anterior:structuredClone(r),evidencia:structuredClone(ev),reserva_id:s.reserva_id};
+  const tipo=r.tipo_estadia==='full_day'?'fullday':'alojamiento',anterior=s.estado_reserva;
+  const destino=Object.freeze({id:s.id,reserva_id:s.reserva_id,cabanas:Object.freeze({numero:Number(s.cabana)}),
+   reservas:Object.freeze({titular_nombre:s.titular}),fecha_ingreso:s.fecha_checkin,fecha_salida:s.fecha_checkout});
+  const version=libro.estado().version;
+  const vigenteLote=()=>{
+   permiso();vigente(generacion,libro);
+   if(cliente!==root.haikuSupabase||libro!==root.HAIKU_LIBRO_RESERVA_V1||libro.estado().version!==version||
+      cuenta!==root.haikuSesion?.auth?.id||hoy!==root.HAIKU_LIBRO_DIFERENCIAS_V1?.hoyChile?.())
+    throw Error('El Libro o la sesión cambió. Vuelve a comprobar la cancelación.');
+  };
+  const control=async(v,e)=>{
+   const sesion=await cliente.auth.getSession();
+   vigenteLote();
+   if(sesion.error||sesion.data?.session?.user?.id!==cuenta||v.grupo_reserva_id!==null||
+      v.id!==destino.reserva_id||v.estado_reserva!==anterior||v.titular_nombre!==destino.reservas.titular_nombre||
+      e.id!==destino.id||!e.cabana_id||Number(e.cabanas?.numero)!==destino.cabanas.numero||
+      e.fecha_ingreso!==destino.fecha_ingreso||e.fecha_salida!==destino.fecha_salida||
+      e.estado_estadia!==anterior||e.tipo_estadia!==tipo||e.checkin_realizado_en!==null||
+      e.checkout_realizado_en!==null||e.fullday_liberado_en!==null)
+    throw Error('La reserva cambió o tiene actividad. Revisa la cancelación.');
+  };
+  const verificar=async()=>{
+   vigenteLote();
+   const propuesta=await prepararParaLote(caso,generacion,{libro,cliente},control);
+   vigenteLote();
+   return propuesta;
+  };
+  let inicial,usada=false;
+  try{inicial=await verificar();}catch(_){return null;}
+  if(!inicial)return null;
+  const comprobarUso=()=>{if(usada)throw Error('Esta cancelación ya se procesó. Vuelve a comprobar.');};
+  return Object.freeze({estado:'cancelada',anterior,etiqueta:'Cancelar reserva',destino,async preparar(){
+   comprobarUso();
+   const actual=await verificar();
+   if(!actual||actual.firma!==inicial.firma)throw Error('La cancelación cambió. Vuelve a comprobar el Libro.');
+   return {async guardar(){
+    comprobarUso();vigenteLote();usada=true;
+    return actual.guardar();
+   }};
+  }});
  }
  // Presentación compartida: no transforma los casos ni decide acciones.
  function elemento(tag,clase,texto){const el=root.document.createElement(tag);el.className=clase;if(texto!=null)el.textContent=texto;return el;}
@@ -525,5 +603,5 @@
    reserva_id:item.sistema?.reserva_id,estado_proyecto:item.sistema?.estado_reserva};
   return adjuntarCaso(out,caso,g,alVolver,alCerrarAviso);
  }
- const api=Object.freeze({preparar,prepararParaLote,confirmar,adjuntar,detectarActual,detectarActualConSnapshot,adjuntarResueltas,adjuntarRevision,abrirRevisionHistorial});root.HAIKU_LIBRO_CANCELACIONES_V1=api;if(typeof module!=='undefined')module.exports=api;
+ const api=Object.freeze({preparar,prepararParaLote,cancelacionParaLote,confirmar,adjuntar,detectarActual,detectarActualConSnapshot,adjuntarResueltas,adjuntarRevision,abrirRevisionHistorial});root.HAIKU_LIBRO_CANCELACIONES_V1=api;if(typeof module!=='undefined')module.exports=api;
 })(typeof window!=='undefined'?window:globalThis);

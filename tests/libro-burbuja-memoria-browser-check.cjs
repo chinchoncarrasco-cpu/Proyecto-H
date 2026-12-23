@@ -27,8 +27,22 @@ async function ejemplo(){
         .filter(x=>prueba.modo==='todos'||(prueba.modo==='revision'&&x.actual.cabana===8))
         .map(x=>({...x,fuente_vigente:{estado:'verificada'}})),enriquecer:async xs=>xs};
     window.HAIKU_LIBRO_MEMORIA_CUENTA_V1={sincronizar:async()=>({estado:'cuenta',sinCoincidencia:prueba.modo==='parcial'?1:0})};
-    window.HAIKU_LIBRO_CONSULTAS={revalidarCambiosDetectados:async xs=>({
-        items:xs.map(x=>({...x,accionable:true})),resueltos:[],reservas:xs.map(x=>x.actual),comparacion:[]})};
+    window.HAIKU_LIBRO_CONSULTAS={revalidarCambiosDetectados:async xs=>{
+        const items=xs.map(x=>({...x,accionable:true}));
+        if(prueba.ingresoPDF){
+            // La estadía tiene un ingreso verificado y un servicio por resolver.
+            const actual={...alta(4).actual,titular:'Ejemplo Ingreso',fecha_checkin:'2026-12-23',
+                fecha_checkout:'2026-12-23',noches:0,tipo_estadia:'full_day'};
+            const sistema={id:'estadia-4',reserva_id:'reserva-4',estado_operativo:'sin_checkin'};
+            items.push({id:'servicio-4',tipo:'modificacion',actual,sistema,fuente_vigente:{estado:'verificada'},
+                accionable:false,cambios:[{campo:'servicios'}],
+                alertaServicio:'Tonel de madera · Confirma el día y la cantidad de personas.'});
+            items.push({id:'cancelacion-10',tipo:'cancelacion',estado:'pendiente',accionable:false,
+                anterior:{...alta(10).actual,titular:'Ejemplo Cancelación'},
+                sistema:{id:'estadia-10',reserva_id:'reserva-10',estado_operativo:'sin_checkin'}});
+        }
+        return {items,resueltos:[],reservas:items.filter(x=>x.accionable).map(x=>x.actual),comparacion:[]};
+    }};
     const cliente={auth:{getSession:async()=>({data:{session:{user:{id:'demo'}}}})},
         from:()=>({select(){return this;},gte(){return this;},lte(){return this;},in(){return this;},order(){return this;},
             range:async()=>({data:[]})})};
@@ -60,9 +74,12 @@ async function ejemplo(){
             }
             return {...datos,fuentePDF:prueba.cotejoOriginal?'Libro + PDF de hoy · 16:41':'Sin PDF de hoy en esta pestaña'};
         },
-        async incorporarDesdeAviso({incorporacion:{listos}}){
-            prueba.lotes.push(listos.map(x=>Number(x.cabana)).sort());
-            return {reservas_creadas:listos.length,confirmados:[],pendientes:[]};
+        async incorporarDesdeAviso({incorporacion:{listos,operacionesListas}}){
+            prueba.lotes.push(listos.map(x=>Number(x.cabana)).sort((a,b)=>a-b));
+            prueba.operaciones=operacionesListas;
+            prueba.ingreso=listos.find(x=>Number(x.cabana)===4)?.resumen;
+            prueba.canceladas=listos.filter(x=>x.cancelacionExplicita).map(x=>Number(x.cabana));
+            return {reservas_creadas:listos.length-2,actualizaciones:2,confirmados:[],pendientes:[]};
         }};
     await HAIKU_ASISTENTE_LIBRO_ACTUALIZACION_V1.obtenerMemoria();
     estado.generacion=2;estado.version='actual';
@@ -145,18 +162,32 @@ async function pausarLectura(p,comprobar){
 }
 
 async function comprobarNovedadesPDF(p,aviso,comprobar,conPendientes){
-    await p.evaluate(()=>{
+    await p.evaluate(conPendientes=>{
+        prueba.ingresoPDF=conPendientes;
         prueba.cotejoOriginal=window.HAIKU_CLOUDBEDS_COTEJO_V1;
+        prueba.cancelacionesOriginal=window.HAIKU_LIBRO_CANCELACIONES_V1;
         const entrada='2026-12-24',estadoAnterior='pendiente',estado='confirmada';
-        window.HAIKU_CLOUDBEDS_COTEJO_V1={...prueba.cotejoOriginal,novedadesPDF:()=>({
-            desde:Date.parse('2026-12-23T13:51:00-03:00'),hasta:Date.parse('2026-12-23T16:41:00-03:00'),
-            cambios:[
-                {titular:'Ejemplo Ingreso',cabanas:[4],entrada:'2026-12-23',estadoAnterior:'confirmada',estado:'hospedada'},
-                {titular:'Amalia Robles',cabanas:[8],entrada,estadoAnterior,estado,pago:185000,saldo:0},
-                {titular:'Ejemplo Grupo',cabanas:[5,6,7,9],entrada,estadoAnterior,estado,pago:1080000,saldo:1079988}
-            ]
+        const propuesta={estado:'hospedada',anterior:'confirmada',etiqueta:'Registrar ingreso',
+            destino:{id:'estadia-4',reserva_id:'reserva-4',cabanas:{numero:4},reservas:{titular_nombre:'Ejemplo Ingreso'},
+                fecha_ingreso:'2026-12-23',fecha_salida:'2026-12-23'}};
+        window.HAIKU_LIBRO_CANCELACIONES_V1={cancelacionParaLote:async i=>({
+            estado:'cancelada',anterior:'confirmada',etiqueta:'Cancelar reserva',
+            destino:{...i.sistema,cabanas:{numero:i.anterior.cabana},reservas:{titular_nombre:i.anterior.titular},
+                fecha_ingreso:i.anterior.fecha_checkin,fecha_salida:i.anterior.fecha_checkout}
         })};
-    });
+        window.HAIKU_CLOUDBEDS_COTEJO_V1={...prueba.cotejoOriginal,
+            estadosParaLote:()=>conPendientes?[propuesta]:[],
+            prepararEstadosLote:async()=>({vigente:()=>true,guardar:async()=>'ok'}),
+            permiteCancelacion:d=>d.id==='estadia-10',
+            novedadesPDF:()=>({
+                desde:Date.parse('2026-12-23T13:51:00-03:00'),hasta:Date.parse('2026-12-23T16:41:00-03:00'),
+                cambios:[
+                    {titular:'Ejemplo Ingreso',cabanas:[4],entrada:'2026-12-23',estadoAnterior:'confirmada',estado:'hospedada'},
+                    {titular:'Amalia Robles',cabanas:[8],entrada,estadoAnterior,estado,pago:185000,saldo:0},
+                    {titular:'Ejemplo Grupo',cabanas:[5,6,7,9],entrada,estadoAnterior,estado,pago:1080000,saldo:1079988}
+                ]
+            })};
+    },conPendientes);
     await comprobar.click();
     const bloque=aviso.locator('details.haku-libro-auto__novedades-pdf');
     await bloque.waitFor();
@@ -166,85 +197,47 @@ async function comprobarNovedadesPDF(p,aviso,comprobar,conPendientes){
     for(const dato of ['Ejemplo Ingreso','Ingreso registrado','Amalia Robles','Confirmada','Ejemplo Grupo',
         '$185.000','$1.080.000','$1.079.988'])assert.ok(texto.includes(dato),dato);
     assert.ok(await bloque.evaluate(el=>el.scrollWidth<=el.clientWidth+1));
+    assert.equal(await bloque.locator('button').count(),0,'El PDF solo informa las novedades');
     if(conPendientes){
+        const lote=aviso.getByRole('button',{name:'Incorporar (5)',exact:true});
+        assert.ok(await lote.isEnabled());
+        assert.equal(await aviso.getByRole('button',{name:/^(Incorporar|Cancelar|Registrar ingreso)/}).count(),1);
+        assert.ok(await aviso.getByText('Listos para incorporar (5)',{exact:true}).isVisible());
+        const pie=aviso.locator('.haku-libro-auto__acciones');
+        assert.equal(await pie.getByRole('note').innerText(),'Incluye 1 cancelación · CAB 10');
+        assert.ok(await pie.getByRole('note').isVisible());
+        const ingreso=aviso.locator('.haku-libro-auto__ver-detalle').filter({hasText:'Ejemplo Ingreso · CAB 4'});
+        if(!await ingreso.isVisible())await aviso.locator('summary').filter({hasText:'Ver más casos listos'}).click();
+        assert.equal(await ingreso.locator('small').innerText(),'Registrar ingreso · Cloudbeds');
+        const revision=aviso.locator('.haku-libro-auto__por-revisar');
+        assert.equal(await revision.locator('summary').innerText(),'Requieren revisión (2)');
+        assert.match(await revision.innerText(),/Amalia Robles/);
+        const servicio=revision.locator('li').filter({hasText:'Ejemplo Ingreso · CAB 4'});
+        assert.match(await servicio.innerText(),/Tonel de madera/);
+        assert.ok(await aviso.evaluate(el=>[el,...el.querySelectorAll('.haku-libro-auto__cuerpo,button')]
+            .every(e=>e.scrollWidth<=e.clientWidth+1)),'Las novedades y el lote deben caber sin desplazamiento horizontal');
         if(process.env.HAKU_BUBBLE_CAPTURAS){
             const tema=await p.locator('html').getAttribute('data-haiku-tema');
             await aviso.screenshot({path:path.join(process.env.HAKU_BUBBLE_CAPTURAS,'novedades-'+tema+'-'+p.viewportSize().width+'.png')});
+            await ingreso.evaluate(el=>el.scrollIntoView({block:'start'}));
+            await aviso.screenshot({path:path.join(process.env.HAKU_BUBBLE_CAPTURAS,'ingreso-'+tema+'-'+p.viewportSize().width+'.png')});
         }
-        await revisarDiferencia(aviso);
-        assert.ok(await aviso.getByRole('button',{name:'Incorporar (3)',exact:true}).isEnabled());
+        // Solo el doble de prueba recibe el lote. El servicio y la diferencia
+        // de huéspedes quedan afuera. Un doble clic no debe duplicar el ingreso.
+        assert.deepEqual(await p.evaluate(()=>prueba.lotes),[]);
+        await lote.click({trial:true});
+        await lote.evaluate(boton=>{boton.click();boton.click();});
+        assert.deepEqual(await p.evaluate(()=>prueba.lotes),[[1,2,3,4,10]]);
+        assert.deepEqual(await p.evaluate(()=>prueba.canceladas),[10]);
+        assert.equal(await p.evaluate(()=>prueba.ingreso.join(' · ')),'Registrar ingreso · Cloudbeds');
+        assert.deepEqual(await p.evaluate(()=>prueba.operaciones),[]);
     }else assert.equal(await aviso.getByRole('button',{name:/^Incorporar/}).count(),0);
     await p.evaluate(()=>{
         window.HAIKU_CLOUDBEDS_COTEJO_V1=prueba.cotejoOriginal;
+        window.HAIKU_LIBRO_CANCELACIONES_V1=prueba.cancelacionesOriginal;
         delete prueba.cotejoOriginal;
-    });
-}
-
-async function comprobarPropuestaPDF(p,aviso,comprobar,incorporar,tema){
-    // El ingreso pertenece a otra cabaña. Nunca debe sumarse al lote del Libro.
-    await p.evaluate(()=>{
-        prueba.cotejoOriginal=window.HAIKU_CLOUDBEDS_COTEJO_V1;
-        prueba.ingresos=0;
-        window.HAIKU_CLOUDBEDS_COTEJO_V1={...prueba.cotejoOriginal,novedadesPDF:()=>({}),
-            resumenPDF:()=>({titulo:'Novedades del PDF (1)',periodo:'13:51 → 16:41',resumen:'Sin cambios de pago',
-                filas:[{titulo:'Ejemplo Ingreso · CAB 4 · 23/12',detalle:'Ingreso registrado en Cloudbeds',
-                    accion:'Registrar ingreso',preparar:async()=>({detalle:'Confirmada → Hospedada',
-                        guardar:async()=>{
-                            prueba.ingresos++;
-                            await new Promise(ok=>{prueba.finalizarIngreso=ok;});
-                            return 'Ingreso registrado.';
-                        }})}]})};
-    });
-    await comprobar.click();
-    const bloque=aviso.locator('details.haku-libro-auto__novedades-pdf');
-    await bloque.locator('summary').filter({hasText:'Novedades del PDF (1)'}).waitFor();
-    if(!await bloque.evaluate(el=>el.open))await bloque.locator('summary').click();
-    const preparar=bloque.locator('.haku-libro-auto__preparar-pdf');
-    const confirmar=bloque.locator('.haku-libro-auto__confirmar-pdf');
-    const cancelar=bloque.locator('.haku-libro-auto__cancelar-pdf');
-    const detalle=bloque.getByText('Confirmada → Hospedada',{exact:true});
-    const verificar=async ingresos=>{
-        assert.deepEqual(await p.evaluate(()=>[prueba.ingresos,prueba.lotes]),[ingresos,[]]);
-        assert.ok(await incorporar.isVisible());
-        assert.equal(await p.locator('.haku-libro-auto').count(),1);
-        assert.ok(await p.locator('#haiku-asistente-panel').isHidden());
-        assert.ok(await aviso.evaluate(el=>[el, ...el.querySelectorAll(
-            '.haku-libro-auto__cuerpo,.haku-libro-auto__novedades-pdf,.haku-libro-auto__novedades-pdf button'
-        )].every(e=>{
-            const caja=e.getBoundingClientRect();
-            return caja.left>=0&&caja.right<=innerWidth+1&&e.scrollWidth<=e.clientWidth+1;
-        })),'La propuesta y sus controles deben caber en el ancho de la burbuja');
-    };
-    assert.equal(await preparar.innerText(),'Registrar ingreso…');
-    assert.ok(await confirmar.isHidden());
-    await preparar.click();
-    await detalle.waitFor();
-    assert.equal(await confirmar.innerText(),'Incorporar ingreso');
-    await verificar(0);
-    if(process.env.HAKU_BUBBLE_CAPTURAS)await aviso.screenshot({path:path.join(process.env.HAKU_BUBBLE_CAPTURAS,
-        'propuesta-pdf-'+tema+'-'+p.viewportSize().width+'.png')});
-    await cancelar.click();
-    await detalle.waitFor({state:'hidden'});
-    assert.ok(await confirmar.isHidden());
-    assert.ok(await incorporar.isEnabled());
-    await verificar(0);
-    await preparar.click();
-    await detalle.waitFor();
-    await verificar(0);
-    // Dos clics antes de que responda el guardado deben tener un solo efecto.
-    await confirmar.click({trial:true});
-    await confirmar.evaluate(boton=>{boton.click();boton.click();});
-    await p.waitForFunction(()=>Boolean(prueba.finalizarIngreso));
-    assert.ok(await confirmar.isDisabled());
-    await verificar(1);
-    await p.evaluate(()=>prueba.finalizarIngreso());
-    await bloque.getByText('Ingreso registrado.',{exact:true}).waitFor();
-    await incorporar.click({trial:true});
-    await verificar(1);
-    await p.evaluate(()=>{
-        window.HAIKU_CLOUDBEDS_COTEJO_V1=prueba.cotejoOriginal;
-        delete prueba.cotejoOriginal;
-        delete prueba.finalizarIngreso;
+        delete prueba.cancelacionesOriginal;
+        delete prueba.ingresoPDF;
     });
 }
 
@@ -430,16 +423,12 @@ async function comprobarContinuidad(p,aviso,comprobar,incorporar){
                 await comprobarManual(p,aviso,tema,'pendientes');
                 await comprobarContinuidad(p,aviso,comprobar,incorporar);
                 await comprobarNovedadesPDF(p,aviso,comprobar,true);
-                await comprobarPropuestaPDF(p,aviso,comprobar,incorporar,tema);
-                assert.deepEqual(await p.evaluate(()=>prueba.lotes),[]);
-
-                // Solo el doble de prueba recibe el lote. El caso de Amalia queda excluido.
-                await incorporar.click();
-                assert.deepEqual(await p.evaluate(()=>prueba.lotes),[[1,2,3]]);
                 await cerrar.click();
                 await aviso.waitFor({state:'hidden'});
 
                 await abrir.click();
+                // Volver a leer al retirar los dobles del informe y de la cancelación.
+                await comprobar.click();
                 await incorporar.waitFor();
                 await p.evaluate(()=>{prueba.modo='revision';});
                 await comprobar.click();
@@ -497,7 +486,7 @@ async function comprobarContinuidad(p,aviso,comprobar,incorporar){
                 await cerrar.click();
                 assert.equal(await p.locator('#haiku-asistente-texto').inputValue(),'Borrador de prueba');
                 assert.equal(await mensajes.textContent(),historial);
-                assert.deepEqual(await p.evaluate(()=>prueba.lotes),[[1,2,3]]);
+                assert.deepEqual(await p.evaluate(()=>prueba.lotes),[[1,2,3,4,10]]);
                 assert.deepEqual(errores,[]);
                 console.log('PASS burbuja',width,tema);
             }catch(e){console.error(errores,await p.locator('body').innerText());throw e;}
