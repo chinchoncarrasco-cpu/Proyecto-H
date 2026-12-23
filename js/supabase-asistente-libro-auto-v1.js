@@ -583,16 +583,23 @@
             const cantidad=sync.sinCoincidencia===1?'1 ficha':sync.sinCoincidencia+' fichas';
             advertencia='Revisión parcial. No pude identificar '+cantidad+' en esta copia del Libro. Actualiza el Libro y vuelve a comprobar.';
         }else if(parcial)advertencia='Revisión parcial. Quedan cambios por comprobar.';
-        if(!listos.length&&!revisar.length)return mensaje(advertencia||'Sin pendientes en la copia revisada.',fuentePDF);
+        // También al reutilizar una lectura reciente, consultar el permiso
+        // actual. Las novedades de Cloudbeds no forman parte de seleccionar().
+        const cotejo=root.HAIKU_CLOUDBEDS_COTEJO_V1;
+        const novedadesPDF=cotejo?.resumenPDF?.(cotejo.novedadesPDF?.());
+        if(!listos.length&&!revisar.length){
+            const vacio=mensaje(advertencia||'Sin pendientes en la copia revisada.',fuentePDF);
+            return {...vacio,novedadesPDF,firma:JSON.stringify([vacio.firma,novedadesPDF])};
+        }
         // Conservar la identidad del resultado, su alcance y su validación
         // de cuenta, versión y contenido. Las revisiones nunca entran al lote.
         const resultado=listos.length?datos.seleccionar(listos.map(f=>f.clave)):null;
         if(listos.length&&!resultado)return mensaje('Los cambios ya no coinciden. Vuelve a comprobar el Libro.');
         const visual=datos.vistaBurbuja?.()||resultado;
         const burbuja=visual?describirBurbuja(visual):null;
-        const firma=JSON.stringify([visual?.libro_actual?.generacion,visual?.hoy,resultado?.incorporacion,revisar,advertencia,burbuja,fuentePDF],
+        const firma=JSON.stringify([visual?.libro_actual?.generacion,visual?.hoy,resultado?.incorporacion,revisar,advertencia,burbuja,fuentePDF,novedadesPDF],
             (clave,valor)=>clave==='detectadoEn'?undefined:clave==='verReserva'?typeof valor==='function':valor);
-        return {consulta:true,burbuja,resultado,datos,firma,advertencia,fuentePDF};
+        return {consulta:true,burbuja,resultado,datos,firma,advertencia,fuentePDF,novedadesPDF};
     }
     let previsualizarMemoria,abrirBurbuja,recibirLectura;
     function instalar() {
@@ -729,6 +736,19 @@
                 const fuente=nodo(cuerpoAviso,'span','haku-libro-auto__aviso haku-libro-auto__fuente-pdf',aviso.fuentePDF);
                 fuente.id='haku-fuente-pdf-'+(++numeroAviso);
                 toast.setAttribute('aria-describedby',fuente.id);
+            }
+            if(aviso.novedadesPDF){
+                const {titulo,periodo,filas,resumen}=aviso.novedadesPDF;
+                const grupo=nodo(cuerpoAviso,'details','haku-libro-auto__desplegable haku-libro-auto__novedades-pdf');
+                nodo(grupo,'summary','',titulo+' · '+periodo);
+                const contenido=nodo(grupo,'div','haku-libro-auto__filtrado haku-libro-auto__categoria');
+                for(const fila of filas){
+                    const caso=nodo(contenido,'div','haku-libro-auto__caso');
+                    nodo(caso,'strong','',fila.titulo);
+                    nodo(caso,'span','',fila.detalle);
+                }
+                nodo(contenido,'span','haku-libro-auto__aviso',resumen);
+                grupo.open=!datos&&filas.length<=3;
             }
             let vistaLista, aperturaDetalle;
             const cancelarAperturaDetalle=boton=>{

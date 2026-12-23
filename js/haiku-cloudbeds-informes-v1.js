@@ -410,6 +410,39 @@
             codigo, referencia, descripcion, debito, credito, normalizar(nota)]);
     }
 
+    // Dos emisiones del informe por canal. Solo observaciones de lectura:
+    // los índices pertenecen al informe actual, no a una reserva de Proyecto H.
+    function cambiosEntrePDF(antes, ahora, verPagos) {
+        function indexar(filas) {
+            const indice = new Map();
+            for (const [i, f] of filas.entries()) {
+                const id = idCloudbeds(f.id);
+                if (!id) continue;
+                const segura = f.soloLectura && f.resumenReservas && f.pdfCanal?.registro &&
+                    !f.repetida && !f.conflicto && !f.identidadCompartida && f.titular && f.estado &&
+                    f.cabanas?.length && f.cabanas.length === f.cantidadCabanas;
+                indice.set(id, segura && !indice.has(id) ? {i, f} : null);
+            }
+            return indice;
+        }
+        const anterior = indexar(antes), cambios = [];
+        const cuadra = f => [f.total, f.pagado, f.saldo].every(n => Number.isSafeInteger(n) && n >= 0) &&
+            f.pagado + f.saldo === f.total;
+        for (const [id, actual] of indexar(ahora)) {
+            const a = anterior.get(id)?.f, b = actual?.f;
+            if (!a || !b || a.entrada !== b.entrada || a.salida !== b.salida ||
+                a.pdfCanal.registro !== b.pdfCanal.registro || clave(a.titular) !== clave(b.titular) ||
+                a.cabanas.length !== b.cabanas.length || !a.cabanas.every(c => b.cabanas.includes(c))) continue;
+            const cambio = {indice:actual.i, estadoAnterior:a.estado};
+            // El pagado es acumulado. Una rebaja de tarifa o una corrección
+            // del saldo por sí solas no acreditan un pago nuevo.
+            if (verPagos && cuadra(a) && cuadra(b) && a.total === b.total && b.pagado > a.pagado)
+                cambio.pago = b.pagado - a.pagado;
+            if (a.estado !== b.estado || cambio.pago) cambios.push(cambio);
+        }
+        return cambios;
+    }
+
     function unirDocumentos(documentos) {
         const registros = new Map();
         for (const documento of documentos) {
@@ -1259,7 +1292,7 @@
     }
 
     const api = Object.freeze({ parsearXLSX, parsearPDF, esPDFReservasPorCanal, esPDFNotas: paginas => paginas.some(p => cabeceraNotas(p)), esSolicitud,
-        preparar, comparar, destinosProyecto, agruparPagos, cotejarPagoAlojamiento, medioComprobante, gruposMovimiento,
+        preparar, comparar, cambiosEntrePDF, destinosProyecto, agruparPagos, cotejarPagoAlojamiento, medioComprobante, gruposMovimiento,
         titulos, dia, cab, pesos, datoEstadia, estado, normalizar, idCloudbeds });
     root.HAIKU_CLOUDBEDS_INFORMES_V1 = api;
     if (typeof module !== "undefined") module.exports = api;

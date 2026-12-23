@@ -58,7 +58,7 @@ async function ejemplo(){
                     }
                 }]};
             }
-            return {...datos,fuentePDF:'Sin PDF de hoy en esta pestaña'};
+            return {...datos,fuentePDF:prueba.cotejoOriginal?'Libro + PDF de hoy · 16:41':'Sin PDF de hoy en esta pestaña'};
         },
         async incorporarDesdeAviso({incorporacion:{listos}}){
             prueba.lotes.push(listos.map(x=>Number(x.cabana)).sort());
@@ -142,6 +142,42 @@ async function pausarLectura(p,comprobar){
     await p.evaluate(()=>{prueba.pausar=true;});
     await comprobar.click();
     await p.waitForFunction(()=>Boolean(prueba.continuar));
+}
+
+async function comprobarNovedadesPDF(p,aviso,comprobar,conPendientes){
+    await p.evaluate(()=>{
+        prueba.cotejoOriginal=window.HAIKU_CLOUDBEDS_COTEJO_V1;
+        const entrada='2026-12-24',estadoAnterior='pendiente',estado='confirmada';
+        window.HAIKU_CLOUDBEDS_COTEJO_V1={...prueba.cotejoOriginal,novedadesPDF:()=>({
+            desde:Date.parse('2026-12-23T13:51:00-03:00'),hasta:Date.parse('2026-12-23T16:41:00-03:00'),
+            cambios:[
+                {titular:'Ejemplo Ingreso',cabanas:[4],entrada:'2026-12-23',estadoAnterior:'confirmada',estado:'hospedada'},
+                {titular:'Amalia Robles',cabanas:[8],entrada,estadoAnterior,estado,pago:185000,saldo:0},
+                {titular:'Ejemplo Grupo',cabanas:[5,6,7,9],entrada,estadoAnterior,estado,pago:1080000,saldo:1079988}
+            ]
+        })};
+    });
+    await comprobar.click();
+    const bloque=aviso.locator('details.haku-libro-auto__novedades-pdf');
+    await bloque.waitFor();
+    assert.match(await bloque.locator('summary').innerText(),/Novedades del PDF \(3\)/);
+    if(!await bloque.evaluate(el=>el.open))await bloque.locator('summary').click();
+    const texto=await bloque.innerText();
+    for(const dato of ['Ejemplo Ingreso','Ingreso registrado','Amalia Robles','Confirmada','Ejemplo Grupo',
+        '$185.000','$1.080.000','$1.079.988'])assert.ok(texto.includes(dato),dato);
+    assert.ok(await bloque.evaluate(el=>el.scrollWidth<=el.clientWidth+1));
+    if(conPendientes){
+        if(process.env.HAKU_BUBBLE_CAPTURAS){
+            const tema=await p.locator('html').getAttribute('data-haiku-tema');
+            await aviso.screenshot({path:path.join(process.env.HAKU_BUBBLE_CAPTURAS,'novedades-'+tema+'-'+p.viewportSize().width+'.png')});
+        }
+        await revisarDiferencia(aviso);
+        assert.ok(await aviso.getByRole('button',{name:'Incorporar (3)',exact:true}).isEnabled());
+    }else assert.equal(await aviso.getByRole('button',{name:/^Incorporar/}).count(),0);
+    await p.evaluate(()=>{
+        window.HAIKU_CLOUDBEDS_COTEJO_V1=prueba.cotejoOriginal;
+        delete prueba.cotejoOriginal;
+    });
 }
 
 async function comprobarSalida(p,aviso,comprobar,tema){
@@ -325,6 +361,7 @@ async function comprobarContinuidad(p,aviso,comprobar,incorporar){
                 await revisarDiferencia(aviso);
                 await comprobarManual(p,aviso,tema,'pendientes');
                 await comprobarContinuidad(p,aviso,comprobar,incorporar);
+                await comprobarNovedadesPDF(p,aviso,comprobar,true);
                 assert.deepEqual(await p.evaluate(()=>prueba.lotes),[]);
 
                 // Solo el doble de prueba recibe el lote. El caso de Amalia queda excluido.
@@ -363,6 +400,7 @@ async function comprobarContinuidad(p,aviso,comprobar,incorporar){
                 await aviso.getByText(/Sin pendientes/i).waitFor();
                 assert.equal(await p.evaluate(()=>prueba.lecturas),lecturas);
                 await comprobarManual(p,aviso,tema,'sin-pendientes');
+                await comprobarNovedadesPDF(p,aviso,comprobar,false);
 
                 // Ni una sincronización incompleta ni una desconexión representan un cero.
                 await p.evaluate(()=>{prueba.modo='parcial';});

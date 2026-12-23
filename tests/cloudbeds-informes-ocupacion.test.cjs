@@ -446,6 +446,81 @@ function informeCanal({sello=emision,grupo=false,modificar=()=>{}}={}) {
     for(const p of paginas)p.items[1].str="Generated on: "+sello;
     return api.parsearPDF(paginas,"ejemplo.pdf").filas;
 }
+test("El ingreso y los abonos de dos PDF se muestran aunque el Libro mantenga una diferencia de ocupación",async()=>{
+    const reloj=relojPDF(), p=panelCotejo({fecha_ingreso_libro:registro,adultos:2},reloj);
+    p.window.haikuTienePermiso=()=>true;
+    const antes=informeCanal({modificar:(_,b)=>b[0][1]="Confirmation Pending"});
+    const despues=informeCanal({sello:"2026-12-23 16:52:00 UTC",modificar:a=>{a[0][7]="60000.0";a[0][8]="60000.0";}});
+    const primero=await p.leer(antes);
+    assert.equal(p.cotejo.novedadesPDF(),null);
+    const segundo=await p.leer(despues);
+    const datos=p.cotejo.novedadesPDF();
+    assert.deepEqual(structuredClone(datos.cambios),[{titular:nombre,cabanas:[8],entrada,
+        estadoAnterior:"pendiente",estado:"confirmada",pago:60000,saldo:60000}]);
+    assert.equal(p.cotejo.consultar(p.r).estado,"conflicto");
+    assert.ok(!JSON.stringify(p.cotejo.consultar(p.r)).includes("60000"));
+    for(const m of [primero,segundo]){
+        assert.equal(m.filas[0].propuestaReserva,null);
+        assert.equal(m.filas[0].soloLectura,true);
+    }
+    await p.leer(despues);
+    await p.leer(antes);
+    assert.deepEqual(p.cotejo.novedadesPDF(),datos);
+    const ingreso=await p.leer(informeCanal({sello:"2026-12-23 16:55:00 UTC",modificar:(a,b)=>{
+        b[0][1]="In-House";a[0][7]="120000.0";a[0][8]="0.0";
+    }}));
+    assert.equal(ingreso.filas[0].estado,"hospedada");
+    const [cambio]=p.cotejo.novedadesPDF().cambios;
+    assert.equal(cambio.pago,60000);
+    assert.equal(cambio.saldo,0);
+    assert.equal(cambio.estado,"hospedada");
+    cambiarLibroPDF(p);
+    await p.cotejo.revalidarPDF(p.cliente);
+    assert.deepEqual(p.cotejo.novedadesPDF().cambios[0],cambio);
+    p.window.haikuTienePermiso=k=>k==="reservas.ver";
+    assert.equal(p.cotejo.novedadesPDF().cambios[0].pago,undefined);
+    assert.equal(p.cotejo.novedadesPDF().cambios[0].saldo,undefined);
+    p.eventos.get("haiku:memoria-fin-sesion")();
+    assert.equal(p.cotejo.novedadesPDF(),null);
+});
+
+test("Dos adjuntos con las mismas reservas usan una sola edición activa y un solo abono por grupo",async()=>{
+    const a=informeCanal({grupo:true}),b=informeCanal({grupo:true,sello:"2026-12-23 16:55:00 UTC",
+        modificar:filas=>{filas[0][7]="30000.0";filas[0][8]="90000.0";}});
+    for(const filas of [[a,b],[b,a]]){
+        const reloj=relojPDF(),p=panelCotejo({},reloj);
+        p.window.haikuTienePermiso=()=>true;
+        p.hoja.reservas=[];
+        const m=await p.window.HAIKU_ASISTENTE_CLOUDBEDS_INFORMES_V1.analizar([],p.cliente,null,filas.map(filas=>({filas})));
+        assert.equal(m.filas.length,1);
+        assert.equal(m.filas[0].pagado,30000);
+        assert.equal(p.memoria.avisos,1);
+        const datos=p.cotejo.novedadesPDF();
+        assert.equal(datos.cambios.length,1);
+        assert.deepEqual(Array.from(datos.cambios[0].cabanas),[6,7]);
+        assert.equal(datos.cambios[0].pago,30000);
+        assert.equal(datos.cambios[0].saldo,90000);
+        reloj.instante=Date.parse("2026-12-24T03:00:01Z");
+        assert.equal(p.cotejo.novedadesPDF(),null);
+    }
+});
+
+test("No atribuir pagos por coincidencias ambiguas, saldo aislado, menor tarifa o un permiso que faltaba",async()=>{
+    const a=informeCanal()[0],b={...a,pagado:120000,saldo:0};
+    for(const filas of [[b,b],[{...b,id:"9000000000002"}],[{...b,titular:"Otro titular"}],
+        [{...b,entrada:salida}],[{...b,cabanas:[9]}],[{...b,pdfCanal:{registro:null}}],
+        [{...b,saldo:60000}],[{...b,pagado:0}],[{...b,total:60000,pagado:60000}]]){
+        assert.deepEqual(api.cambiosEntrePDF([a],filas,true),[]);
+    }
+    assert.deepEqual(api.cambiosEntrePDF([a,a],[b],true),[]);
+    const p=panelCotejo({},relojPDF());
+    const original=await p.leer([a]);
+    p.window.haikuTienePermiso=()=>true;
+    const nuevo=await p.leer([{...b,pdfCanal:{...b.pdfCanal,emitido:a.pdfCanal.emitido+60000}}]);
+    assert.ok(original.filas.length&&nuevo.filas.length);
+    assert.equal(p.cotejo.novedadesPDF().cambios.length,0);
+});
+
 test("PDF de hoy en Chile sirve como evidencia fechada, sin propuestas de escritura ni datos personales en la memoria",async()=>{
     const reloj=relojPDF(),p=panelCotejo({fecha_ingreso_libro:registro},reloj);
     const filas=informeCanal();
