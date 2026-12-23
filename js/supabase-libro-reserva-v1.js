@@ -70,7 +70,40 @@
     const cacheHuellas = new Map();
     let revisionMemoriaVisual = 0;
 
-    function copiaLocal(accion, registro) {
+    const historialVacio = () => ({version: 1, cambios: []});
+    const generacionesLeidas = new WeakMap();
+    const memoriaCambiada = () => Object.assign(new Error(
+        "El Libro o sus pendientes cambiaron durante la revisión. Vuelve a comprobarlos."
+    ), {lecturaCambiada: true});
+
+    function mismaCopiaGuardada(copia) {
+        if (!persistenciaConfirmada || !archivoBuffer || !copia?.buffer) return false;
+        if (archivoVersion && copia.version) return archivoVersion === copia.version;
+        // Las copias antiguas y los navegadores sin Web Crypto pueden no tener huella.
+        const a = new Uint8Array(copia.buffer), b = new Uint8Array(archivoBuffer);
+        return a.length === b.length && a.every((valor, i) => valor === b[i]);
+    }
+
+    async function leerCambiosDetectados({comprobarCopia = false} = {}) {
+        if (!persistenciaLocal) return null;
+        const generacion = operacionLibro;
+        const registro = await copiaLocal("leer_cambios", null, comprobarCopia ? {generacion} : null) ?? historialVacio();
+        generacionesLeidas.set(registro, generacion);
+        return registro;
+    }
+
+    async function guardarCambiosDetectados(registro, previo) {
+        if (!persistenciaLocal) return registro;
+        const generacion = generacionesLeidas.get(previo) ?? operacionLibro;
+        const control = previo === undefined ? null : {
+            generacion, esperado: JSON.stringify(previo ?? historialVacio())
+        };
+        const guardado = await copiaLocal("guardar_cambios", structuredClone(registro), control);
+        generacionesLeidas.set(guardado, generacion);
+        return guardado;
+    }
+
+    function copiaLocal(accion, registro, control = null) {
         const tarea = colaLocal.then(() => new Promise((resolve, reject) => {
             if (!window.indexedDB) return reject(new Error("Almacenamiento local no disponible"));
             const apertura = window.indexedDB.open("haiku-libro-reserva-local", 1);
@@ -91,12 +124,22 @@
                     const tx = db.transaction("libro", accion.startsWith("leer") ? "readonly" : "readwrite");
                     const almacen = tx.objectStore("libro");
                     const operacionCierre = accion === "leer_cierres_cancelacion" || accion === "cerrar_aviso_cancelacion";
+                    // La cola ordena esta pestaña. Entre pestañas, verificar ambas
+                    // lecturas y escribir en una sola transacción de IndexedDB.
+                    const actual = control && almacen.get("actual");
                     const solicitud = operacionCierre ? almacen.get(CLAVE_CIERRES_CANCELACION)
-                        : accion === "leer_cambios" ? almacen.get("cambios_detectados")
+                        : accion === "leer_cambios" || control ? almacen.get("cambios_detectados")
                         : accion.startsWith("leer") ? almacen.get(accion === "leer_anterior" ? "anterior" : "actual")
                         : accion === "guardar_cambios" ? almacen.put(registro, "cambios_detectados")
                         : accion === "borrar" ? almacen.clear() : almacen.get("actual");
-                    let actualizacion = false;
+                    let actualizacion = false, conflicto = false;
+                    if (control) solicitud.onsuccess = () => {
+                        conflicto = control.generacion !== operacionLibro || !mismaCopiaGuardada(actual.result);
+                        if (accion === "guardar_cambios") {
+                            conflicto ||= JSON.stringify(solicitud.result ?? historialVacio()) !== control.esperado;
+                            if (!conflicto) almacen.put(registro, "cambios_detectados");
+                        }
+                    };
                     if (accion === "guardar") solicitud.onsuccess = () => {
                         const anterior = solicitud.result;
                         const a = anterior?.buffer ? new Uint8Array(anterior.buffer) : null;
@@ -112,7 +155,9 @@
                         if (!firmas.includes(registro)) almacen.put([...firmas, registro], CLAVE_CIERRES_CANCELACION);
                     };
                     // A request's success alone does not guarantee that the write committed.
-                    tx.oncomplete = () => { db.close(); resolve(accion === "guardar" ? {actualizacion} :
+                    tx.oncomplete = () => { db.close();
+                        if (conflicto) return reject(memoriaCambiada());
+                        resolve(accion === "guardar" ? {actualizacion} :
                         accion === "guardar_cambios" ? registro : solicitud.result); };
                     tx.onabort = () => { db.close(); reject(tx.error || new Error("Operación local cancelada")); };
                     tx.onerror = () => {};
@@ -240,9 +285,9 @@
         if (texto) texto.textContent = detalle;
     }
 
-    function notificarVistaLibro(origen, cargado) {
+    function notificarVistaLibro(origen, cargado, restaurado = false, soloVerificacion = false) {
         window.dispatchEvent(new CustomEvent("haiku:libro-vista-actualizada", {
-            detail: { origen, cargado }
+            detail: { origen, cargado, restaurado, soloVerificacion }
         }));
     }
 
@@ -916,7 +961,7 @@
                 `${bytesLegibles(archivo.size)} · leído localmente ${fechaHoraActual()}${estadoLocal}`
             );
             void actualizarMemoriaVisual();
-            notificarVistaLibro(origen, true);
+            notificarVistaLibro(origen, true, restaurado, !avisarActualizacion);
             const mismaHoja = vista && hojaActual === vista.nombre;
             if (mismaHoja) await renderizarHoja(hojaActual, vista);
             else renderizarHoja(hojaActual);
@@ -1098,6 +1143,7 @@
         asegurarCssFidelidad();
         window.HAIKU_LIBRO_RESERVA_V1 = Object.freeze({
             version: "1.5.0",
+            memoriaPersistente: persistenciaLocal,
             modo: informeReadonly ? "informe-readonly-solo-memoria" : "archivo-local-solo-lectura-estilo-xlsx-richtext",
             limpiar: quitarLibro,
             listo: () => cargaLista,
@@ -1113,8 +1159,8 @@
             listarHojas: () => [...(libroIndice?.SheetNames || [])],
             consultarIndice: (version = "actual") => consultarHoja("", version, "indice_nombres"),
             consultarHuellas: (version = "actual", nombres = []) => consultarHoja([...nombres], version, "huellas"),
-            leerCambiosDetectados: async () => persistenciaLocal ? await copiaLocal("leer_cambios") : null,
-            guardarCambiosDetectados: async registro => persistenciaLocal ? await copiaLocal("guardar_cambios", structuredClone(registro)) : registro,
+            leerCambiosDetectados,
+            guardarCambiosDetectados,
             leerAvisosCancelacionCerrados: async () => persistenciaLocal ? await copiaLocal("leer_cierres_cancelacion") : [...cierresCancelacionSesion],
             cerrarAvisoCancelacion: informeReadonly ? undefined : async firma => {
                 if (persistenciaLocal) await copiaLocal("cerrar_aviso_cancelacion", firma);

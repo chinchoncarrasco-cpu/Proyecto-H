@@ -1,0 +1,129 @@
+'use strict';
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const { entorno } = require('./fixtures/libro-servicio-manual.cjs');
+const S = globalThis.HAIKU_LIBRO_SEMANTICA = require('../js/haiku-libro-semantica-v1.js');
+const Q = require('../js/haiku-libro-consultas-v1.js');
+
+// Todo permanece en memoria. Usamos el clasificador real con las tablas de prueba.
+function memoria(texto = '1 HORA JACUZZI CORTESIA A LAS 22:00 // DEJAR BATAS') {
+    const {state,c} = entorno(), db = c.haikuSupabase;
+    globalThis.HAIKU_LIBRO_SERVICIOS_SCOPE_V2 = c.HAIKU_LIBRO_SERVICIOS_SCOPE_V2;
+    db.auth.getSession = async () => ({data:{session:{user:{id:state.usuario}}}});
+    const llamadas = [], from = db.from;
+    db.from = tabla => {
+        llamadas.push(tabla);
+        const q = from(tabla);
+        q.order = () => q;
+        q.range = (a,b) => q.then(x=>({...x,data:x.data.slice(a,b+1)}));
+        return q;
+    };
+    const estadia = state.db.reserva_estadias[0];
+    Object.assign(estadia,{adultos:2,ninos:0,mascotas:0,reservas:state.db.reservas[0],cabanas:state.db.cabanas[0]});
+    state.db.reserva_estadias = [estadia];
+    const actual = {...state.reservas[0],id:'Oct26!C4',ninos:0,mascotas:0,texto_original:texto,
+        servicios:S.servicios(texto,{origen_campo:'notas_reserva'}),estado_operativo:'sin_checkin',
+        estado_confirmacion:'confirmada_por_color',notas_importantes:[],pagos:[],pagos_sin_asociacion:[],
+        pagos_pendientes:[],advertencias:[]};
+    const registro = {tipo:'nueva',id:'alta',detectado_en:'2026-10-05T12:00:00Z',
+        fuente_vigente:{estado:'verificada',generacion:8},actual,anterior:null,cambios:[]};
+    const revisar = async (registros = [registro]) => {
+        const copia = structuredClone(registros);
+        const resultado = await Q.revalidarCambiosDetectados(registros,db,{generacion:8});
+        assert.deepEqual(structuredClone(registros),copia);
+        assert.equal(state.escrituras.length,0);
+        return resultado;
+    };
+    return {state,estadia,registro,llamadas,revisar};
+}
+
+test('un alta cubierta por el informe mantiene el servicio pendiente sin volver a crear la reserva',async()=>{
+    const h = memoria();
+    const out = await h.revisar();
+    assert.deepEqual(out.resueltos,[]);
+    assert.equal(out.items.length,1);
+    assert.equal(out.items[0].tipo,'modificacion');
+    assert.deepEqual(out.items[0].cambios.map(c=>c.campo),['servicios']);
+    assert.equal(out.reservas.length,0);
+    assert.equal(out.revisionServicios.reservas.length,1);
+    assert.equal(out.serviciosContexto[0].estado,'faltante');
+    assert.equal(out.notasContexto[0].estado,'faltante');
+});
+
+test('el servicio guardado desaparece del aviso y se conserva la nota hasta que también exista',async()=>{
+    const h = memoria(), e=h.estadia;
+    h.state.db.servicios.push({id:'jacuzzi1',reserva_id:e.reserva_id,estadia_id:e.id,
+        fecha_servicio:e.fecha_ingreso,hora_inicio:'22:00',hora_fin:'23:00',estado_servicio:'programado',
+        total:0,precio_unitario_aplicado:0,tipo_cobro:'cortesia',cantidad:1,personas:2,
+        catalogo_servicios:{codigo:'tinajaJacuzzi',nombre:'Jacuzzi'}});
+    const parcial = await h.revisar();
+    assert.equal(parcial.serviciosContexto[0].estado,'en_sistema');
+    assert.equal(parcial.notasContexto[0].estado,'faltante');
+    assert.equal(parcial.items[0].cambios[0].proyecto,'Nota por revisar: DEJAR BATAS');
+    h.state.db.notas.push({id:'nota1',texto:'Dejar batas',reserva_id:e.reserva_id,estadia_id:e.id});
+    for(let i=0;i<2;i++){
+        const completo = await h.revisar();
+        assert.deepEqual(completo.resueltos,['alta']);
+        assert.deepEqual(completo.items,[]);
+        assert.deepEqual(completo.revisionServicios.reservas,[]);
+    }
+    assert.ok(h.llamadas.every(tabla=>['reserva_estadias','servicios','notas'].includes(tabla)));
+});
+
+test('una instrucción operativa se compara aun cuando el alta no trae servicios',async()=>{
+    const h = memoria('DEJAR BATAS');
+    assert.equal(h.registro.actual.servicios.length,0);
+    const out = await h.revisar();
+    assert.equal(out.notasContexto[0].estado,'faltante');
+    assert.equal(out.items[0].cambios[0].proyecto,'Nota por revisar: DEJAR BATAS');
+});
+
+test('un cambio de estado ya aplicado no genera una nota con el titular, PAX o Webpay',async()=>{
+    const h = memoria('Javiera Barrera // 2 PAX // Webpay');
+    h.registro.cambios=[{campo:'estado_confirmacion',antes:'pendiente_por_color',ahora:'confirmada_por_color'}];
+    const out=await h.revisar();
+    assert.deepEqual(out.resueltos,['alta']);
+    assert.deepEqual(out.items,[]);
+    assert.deepEqual(out.notasContexto,[]);
+    assert.deepEqual(h.llamadas,['reserva_estadias']);
+});
+
+test('una salida terminada no origina avisos nuevos y una fuente no vigente exige revisión',async()=>{
+    const h=memoria();
+    h.estadia.estado_estadia='checked_out';
+    const terminado=await h.revisar();
+    assert.deepEqual(terminado.resueltos,['alta']);
+    assert.deepEqual(terminado.items,[]);
+    h.registro.fuente_vigente.estado='no_disponible';
+    const sinFuente=await h.revisar();
+    assert.deepEqual(sinFuente.resueltos,[]);
+    assert.equal(sinFuente.items[0].estado,'revision');
+    assert.equal(sinFuente.items[0].accionable,false);
+    assert.deepEqual(sinFuente.revisionServicios.reservas,[]);
+});
+
+test('un registro incompleto no hereda la coincidencia del siguiente registro válido',async()=>{
+    const h=memoria('');
+    const incompleto={...h.registro,id:'incompleto',actual:{...h.registro.actual,id:'Oct26!C3',titular:''}};
+    const out=await h.revisar([incompleto,h.registro]);
+    assert.deepEqual(out.resueltos,['alta']);
+    assert.equal(out.items[0].id,'incompleto');
+    assert.equal(out.items[0].estado,'revision');
+    assert.equal(out.items[0].accionable,false);
+});
+
+test('tres adultos y un niño frente a cinco personas conserva la alerta antes de ofrecer servicios',async()=>{
+    const h=memoria();
+    Object.assign(h.registro.actual,{adultos:3,ninos:1});
+    Object.assign(h.estadia,{adultos:null,ninos:null,huespedes_total:5});
+    const pendiente=await h.revisar();
+    assert.match(pendiente.items[0].alertaOcupacion,/4 huéspedes.*5/);
+    assert.equal(pendiente.items[0].accionable,false);
+    assert.deepEqual(pendiente.resueltos,[]);
+    assert.deepEqual(pendiente.revisionServicios.reservas,[]);
+    h.estadia.huespedes_total=4;
+    const corregido=await h.revisar();
+    assert.equal(corregido.items[0].alertaOcupacion,undefined);
+    assert.equal(corregido.revisionServicios.reservas.length,1);
+    assert.equal(corregido.serviciosContexto[0].estado,'faltante');
+});

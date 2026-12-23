@@ -1,5 +1,18 @@
 # Haku: aviso automático de actualización (ETAPA 3)
 
+## Memoria de pendientes del panel web
+
+La burbuja automática sigue mostrando las novedades de una sola actualización. El acceso «Pendientes del Libro» en el encabezado de Haku consulta el historial de la copia local, también después de recargar la página. Requiere sesión activa de administrador con acceso a reservas. La cifra suma casos operativos listos y casos que requieren revisión. Una lectura incompleta se indica con «Parcial» o «+». La vista no se abre por sí sola.
+
+Cerrar una notificación deja el cambio disponible. Al volver se comprueba la fuente vigente y se contrasta con Proyecto H. La memoria distingue reserva, servicios y notas. Los abonos y el historial completo se consultan en el informe. Las discrepancias de ocupación no tienen casilla para incorporar. La selección empieza vacía y sólo permite abrir una vista previa. El envío exige la confirmación explícita habitual y una nueva validación de la selección.
+
+La memoria pertenece al navegador y al perfil donde se mantiene el Libro. Quitar el Libro o borrar el almacenamiento del sitio elimina el historial local. No hay sincronización de esta cola entre dispositivos ni lecturas en segundo plano con la página cerrada. Al reabrir se recuperan pendientes conocidos y se compara el último par de versiones disponible si hace falta. No se pueden reconstruir cambios intermedios ausentes en ambas copias.
+
+Pruebas sin credenciales ni archivos reales
+
+- `node --test tests/libro-memoria*.test.cjs`
+- `node tests/libro-memoria-browser-check.cjs` con Playwright y Chromium
+
 ## Disparador
 
 El cargador emite `haiku:libro-version-cargada` tras una carga manual válida o una sincronización confirmada desde Google cuyo guardado local terminó y reemplazó bytes distintos con una versión previa disponible. La comparación binaria se realiza en la misma transacción existente: no depende del nombre ni modifica la rotación de actual/anterior. El evento identifica el origen como `manual` o `google` y el resultado del guardado sólo añade metadata de actualización.
