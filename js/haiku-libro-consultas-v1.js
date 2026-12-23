@@ -3553,7 +3553,10 @@
             noches?.ahora!==r.noches||noches.antes!==(Date.parse(salida.antes)-Date.parse(r.fecha_checkin))/86400000)return false;
         // El análisis de glosa puede sumar el texto «2 noches → 3 noches».
         // No absorber ningún otro detalle encontrado después de sincronizar.
-        const extra=cambios.filter(c=>c!==nota&&c!==salida&&c!==noches);
+        const confirmacion=cambios.find(c=>c.campo==='estado_confirmacion');
+        if(confirmacion&&(confirmacion.antes!=='pendiente_por_color'||confirmacion.ahora!=='confirmada_por_color'||
+            confirmacion.ahora!==r.estado_confirmacion||registro.anterior&&registro.anterior.estado_confirmacion!==confirmacion.antes))return false;
+        const extra=cambios.filter(c=>c!==nota&&c!==salida&&c!==noches&&c!==confirmacion);
         const esDuracion=(xs,n)=>Array.isArray(xs)&&xs.length===1&&new RegExp('^'+n+'\\s*noches?$','i').test(xs[0]);
         if(extra.length&&(extra.length!==1||extra[0].campo!=='observaciones_libro'||
             !esDuracion(extra[0].antes,noches.antes)||!esDuracion(extra[0].ahora,noches.ahora)))return false;

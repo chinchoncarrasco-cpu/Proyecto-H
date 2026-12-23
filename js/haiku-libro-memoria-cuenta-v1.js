@@ -400,10 +400,15 @@
     // La fecha anterior permite excluir también una cancelación en H.
     function salidaConPreparacion(local,extra,S){
         const r=local.actual,a=local.anterior,cs=lista(local.cambios);
-        if(cs.length!==3||JSON.stringify(r)!==JSON.stringify(extra.actual)||r.tramos_mensuales?.length)return;
+        // El alta aún no existe en H. Solo la ficha íntegra ya validada por
+        // altaDesdeFicha y el PDF puede incluir la confirmación de la extensión.
+        const confirmacion=cs.find(c=>c.campo==='estado_confirmacion');
+        if(cs.length!==(confirmacion?4:3)||JSON.stringify(r)!==JSON.stringify(extra.actual)||r.tramos_mensuales?.length)return;
+        if(confirmacion&&(confirmacion.antes!=='pendiente_por_color'||confirmacion.ahora!=='confirmada_por_color'||
+            r.estado_confirmacion!==confirmacion.ahora||a&&a.estado_confirmacion!==confirmacion.antes))return;
         const salida=cs.find(c=>c.campo==='fecha_checkout'),noches=cs.find(c=>c.campo==='noches');
         const nota=cs.find(c=>c.campo==='notas_importantes');
-        if(!fecha(salida?.antes)||salida.ahora!==r.fecha_checkout||
+        if(!fecha(salida?.antes)||salida.ahora!==r.fecha_checkout||!noches||!Array.isArray(nota?.ahora)||
             !(r.fecha_checkin<salida.antes&&salida.antes<salida.ahora)||
             noches?.ahora!==r.noches||noches.antes!==(Date.parse(salida.antes)-Date.parse(r.fecha_checkin))/86400000||
             noches.ahora!==(Date.parse(salida.ahora)-Date.parse(r.fecha_checkin))/86400000||
@@ -412,10 +417,14 @@
         const actual=S.separarCampos(r.texto_original||'');
         const notas=nota.ahora.flatMap(x=>S.separarCampos(x));
         if(!notas.length||JSON.stringify(actual.slice(-notas.length))!==JSON.stringify(notas))return;
-        if(local.tipo==='nueva'&&!a)return salida.antes;
+        if(local.tipo==='nueva'&&!a){
+            if(local.ampliacionComprobada===true&&!local.fuente_vigente?.actualizada)return salida.antes;
+            return;
+        }
         if(local.tipo!=='modificacion'||!a||a.fecha_checkout!==salida.antes||a.noches!==noches.antes||
+            !confirmacion&&a.estado_confirmacion!==r.estado_confirmacion||
             !Array.isArray(a.notas_importantes)||a.notas_importantes.length||a.advertencias?.length||
-            !['id','cabana','fecha_checkin','titular','tipo_estadia','estado_operativo','estado_confirmacion',
+            !['id','cabana','fecha_checkin','titular','tipo_estadia','estado_operativo',
                 'adultos','ninos','huespedes_total','huespedes_grupo','rut_documento','correo','telefono',
                 'servicios','menciones_servicio','pagos_pendientes','pagos_sin_asociacion'].every(
                 k=>JSON.stringify(a[k])===JSON.stringify(r[k])))return;
@@ -426,25 +435,48 @@
         if(!anterior.length||JSON.stringify(resto(anterior,a.noches))!==JSON.stringify(resto(actual.slice(0,-notas.length),r.noches)))return;
         return salida.antes;
     }
+    // Comprobar la glosa mientras aún existen ambas versiones. Solo se guarda
+    // el resultado local. La reserva y el PDF se vuelven a verificar al leer.
+    function comprobarAmpliacion(cambio,S){
+        return Boolean(S?.separarCampos&&cambio.tipo==='modificacion'&&cambio.anterior&&cambio.actual&&
+            salidaConPreparacion(cambio,cambio,S));
+    }
     function motivoHistorialLocal(local,extra){
         if(!extra.altaDesdeFicha)return extra.alertaMemoria;
-        const campos=new Set(lista(local.cambios).map(c=>c.campo));
-        const salida=lista(local.cambios).find(c=>c.campo==='fecha_checkout');
-        if(fecha(salida?.antes)&&fecha(salida.ahora)&&salida.antes!==salida.ahora&&
-            [...campos].every(k=>['fecha_checkout','noches','notas_importantes'].includes(k))){
-            const dia=d=>d.split('-').reverse().join('/');
-            return 'El PDF coincide con la ficha actual. La salida cambió del '+dia(salida.antes)+' al '+dia(salida.ahora)+
-                (campos.has('notas_importantes')?'. Revisa también la nota de preparación.':'. Comprueba las noches en el Libro.');
+        // La burbuja se ve fuera del chat. Mostrar solo fechas y cantidades
+        // acotadas. Los textos, contactos e identificadores quedan en la ficha.
+        const campos=new Map(lista(local.cambios).map(c=>[c.campo,c]));
+        const pendientes=new Set(),dia=d=>d.split('-').reverse().join('/');
+        for(const [k,nombre] of [['fecha_checkin','la entrada'],['fecha_checkout','la salida']]){
+            const c=campos.get(k);
+            if(!c)continue;
+            const validas=typeof c.antes==='string'&&typeof c.ahora==='string'&&fecha(c.antes)&&fecha(c.ahora)&&
+                c.ahora===extra.actual[k]&&c.antes!==c.ahora;
+            pendientes.add(validas?nombre+' del '+dia(c.antes)+' al '+dia(c.ahora):nombre);
+            campos.delete(k);
         }
-        const pendientes=[
-            [['fecha_checkin','fecha_checkout','noches','cabana','tipo_estadia'],'las fechas o la cabaña'],
+        const noches=campos.get('noches');
+        if(noches){
+            const valido=n=>Number.isInteger(n)&&n>0&&n<=366;
+            pendientes.add(valido(noches.antes)&&valido(noches.ahora)&&noches.ahora===extra.actual.noches&&
+                noches.antes!==noches.ahora?'el cambio de '+noches.antes+' a '+noches.ahora+(noches.ahora===1?' noche':' noches'):'el número de noches');
+            campos.delete('noches');
+        }
+        for(const [ks,nombre] of [
+            [['cabana'],'la cabaña'],[['tipo_estadia'],'el tipo de estadía'],
+            [['estado_confirmacion'],'la confirmación'],[['estado_operativo'],'el estado de la estadía'],
             [['titular','rut_documento','correo','telefono'],'la identificación del titular'],
             [['adultos','ninos','huespedes_total','huespedes_grupo'],'la ocupación'],
-            [['pagos_pendientes'],'los pagos pendientes'],
-            [['servicios'],'los servicios'],
-            [['notas_importantes','observaciones_libro','mascotas'],'las notas de la estadía']
-        ].filter(([ks])=>ks.some(k=>campos.has(k))).map(([,nombre])=>nombre);
-        if(pendientes.length)return 'El PDF coincide. El historial de este equipo registra cambios en '+pendientes.join(' y ')+'.';
+            [['operador'],'el operador'],[['pagos_pendientes'],'los pagos pendientes'],[['servicios'],'los servicios'],
+            [['mascotas'],'las mascotas'],[['notas_importantes'],'las notas de preparación'],[['observaciones_libro'],'las observaciones']
+        ])for(const k of ks)if(campos.delete(k))pendientes.add(nombre);
+        if(campos.size)pendientes.add('un cambio sin identificar');
+        if(pendientes.size){
+            const sinBase=local.tipo==='nueva'&&!local.anterior&&local.cambios?.some(c=>c.campo==='fecha_checkout')&&
+                local.ampliacionComprobada!==true;
+            return (sinBase?'El PDF coincide. Falta comprobar la ficha anterior.':'El PDF coincide.')+
+                ' Revisa en el historial '+new Intl.ListFormat('es').format(pendientes)+'.';
+        }
         return 'El PDF coincide. Hay avisos de la misma ficha que Haku no pudo unir. Revisa el historial del Libro.';
     }
     // No persistir en IndexedDB los casos de otra sesión. Reutilizar únicamente
@@ -666,7 +698,7 @@
         return {estado:parcial?'parcial':'cuenta',sinCoincidencia:omitidas.size,
             integrar:verificadas.length||cierres.size?xs=>combinar(xs,verificadas,cierres,S):null};
     }
-    const api=Object.freeze({sincronizar,consultarRevisiones});
+    const api=Object.freeze({sincronizar,consultarRevisiones,comprobarAmpliacion});
     if(typeof module!=='undefined')module.exports=api;
     else root.HAIKU_LIBRO_MEMORIA_CUENTA_V1=api;
 })(typeof window!=='undefined'?window:globalThis);

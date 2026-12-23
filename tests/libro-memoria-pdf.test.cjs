@@ -255,10 +255,13 @@ test('Una preparación ya presente en la ficha se propone una vez aunque este PC
     }
 });
 
-function extensionConNota(r,fusion=false){
+function extensionConNota(r,fusion=false,confirmada=false){
     const anterior={...r,fecha_checkout:'2030-12-28',noches:2,noches_texto_efectivas:2,
         notas_importantes:[],mascotas:null,texto_original:'Amalia Robles // 2ADL // 2 NOCHES'};
-    const cambios=['fecha_checkout','noches','notas_importantes'].map(campo=>({campo,antes:anterior[campo],ahora:r[campo]}));
+    if(confirmada)anterior.estado_confirmacion='pendiente_por_color';
+    const campos=['fecha_checkout','noches','notas_importantes'];
+    if(confirmada)campos.push('estado_confirmacion');
+    const cambios=campos.map(campo=>({campo,antes:anterior[campo],ahora:r[campo]}));
     const previa=fusion?A.fusionarHistorialCambios(null,{nuevas:[{actual:anterior}]},1):null;
     const resultado={modificadas:[{anterior,actual:r,cambios}]};
     return {...A.fusionarHistorialCambios(previa,resultado,2).cambios[0],fuente_vigente:{estado:'verificada'}};
@@ -305,9 +308,9 @@ test('La misma alta con salida extendida y nota añadida se arma una vez, sin es
     const estadias=[];
     const db={auth:{getSession:async()=>({data:{session:{user:{id:'a'}}}})},from:tabla=>({select(){return this},lte(){return this},
         gte(){return this},in(){return this},order(){return this},range:async()=>({data:tabla==='reserva_estadias'?estadias:[]})})};
-    for(const fusion of [false,true]){
+    for(const fusion of [false,true])for(const confirmada of [false,true]){
         estadias.length=0;
-        const b=abrir(),r=b.copia[2],local=extensionConNota(r,fusion),original=structuredClone(local);
+        const b=abrir(),r=b.copia[2],local=extensionConNota(r,fusion,confirmada),original=structuredClone(local);
         const unida=(await b.leer([local])).find(x=>x.actual.cabana===3);
         assert.equal(unida.salidaAnteriorAlta,'2030-12-28');
         const revisar=()=>Q.revalidarCambiosDetectados([unida],db,{generacion:1,desdeBurbuja:true});
@@ -316,6 +319,8 @@ test('La misma alta con salida extendida y nota añadida se arma una vez, sin es
         assert.equal(alta.tipo,'nueva');
         assert.equal(alta.accionable,true);
         assert.equal(alta.actual.fecha_checkout,'2030-12-29');
+        assert.equal(alta.actual.estado_confirmacion,'confirmada_por_color');
+        assert.deepEqual(alta.cambios,[]);
         assert.equal(alta.actual.mascotas,1);
         assert.equal(alta.actual.camas_adicionales,1);
         assert.deepEqual(alta.actual.notas_importantes,r.notas_importantes);
@@ -334,6 +339,55 @@ test('La misma alta con salida extendida y nota añadida se arma una vez, sin es
             reservas:{id:'cancelada',titular_nombre:r.titular,estado_reserva:'cancelada'}});
         assert.ok(!(await revisar()).items.some(x=>x.accionable));
         assert.deepEqual(local,original);
+    }
+});
+test('El historial identifica cada campo sin sugerir un traslado ni publicar texto libre',async t=>{
+    const {abrir,refs}=await conPreparacion(t,undefined,3),inicio=structuredClone(refs);
+    for(const [campo,patron] of [['operador',/operador/],['estado_operativo',/estado de la estadía/],
+        ['observaciones_libro',/observaciones/],['mascotas',/mascotas/],['otro',/sin identificar/]]){
+        refs.splice(0,refs.length,...structuredClone(inicio));
+        const b=abrir(),local=extensionConNota(b.copia[2],false,true);
+        local.cambios.push({campo,antes:['Privado'],ahora:['Privado']});
+        const caso=(await b.leer([local])).find(x=>x.actual.cabana===3);
+        assert.ok(caso.alertaMemoria&&!caso.altaDesdeFicha&&!caso.accionable);
+        assert.match(caso.alertaMemoria,/28\/12\/2030 al 29\/12\/2030/);
+        assert.match(caso.alertaMemoria,/confirmación/);
+        assert.match(caso.alertaMemoria,patron);
+        assert.doesNotMatch(caso.alertaMemoria,/cabaña|Privado/);
+    }
+    const b=abrir(),local=extensionConNota(b.copia[2]);
+    local.cambios.shift();
+    const caso=(await b.leer([local])).find(x=>x.actual.cabana===3);
+    assert.ok(!caso.altaDesdeFicha);
+    assert.match(caso.alertaMemoria,/2 a 3 noches/);
+    assert.doesNotMatch(caso.alertaMemoria,/cabaña|salida cambió/);
+});
+test('La extensión y la nota no absorben una confirmación dudosa, duplicada o de otra versión',async t=>{
+    const {abrir,refs}=await conPreparacion(t,undefined,3),inicio=structuredClone(refs);
+    for(const mutar of [x=>x.cambios[3].antes='no_determinado',x=>x.cambios[3].ahora='pendiente_por_color',
+        x=>x.cambios.push(x.cambios[3]),x=>x.anterior.estado_confirmacion='confirmada_por_color',
+        x=>x.cambios.push({campo:'titular'}),x=>x.anterior.texto_original+=' // Aviso anterior']){
+        refs.splice(0,refs.length,...structuredClone(inicio));
+        const b=abrir(),local=extensionConNota(b.copia[2],false,true);
+        mutar(local);
+        const caso=(await b.leer([local])).find(x=>x.actual.cabana===3);
+        assert.ok(caso.alertaMemoria&&!caso.altaDesdeFicha&&!caso.accionable);
+    }
+});
+test('Al fusionar un alta se conserva el control de la observación anterior sin copiarla en el aviso',async t=>{
+    const {abrir,refs}=await conPreparacion(t,undefined,3),inicio=structuredClone(refs);
+    for(const confirmada of [false,true])for(const variante of ['retirada','antigua','releida']){
+        refs.splice(0,refs.length,...structuredClone(inicio));
+        const b=abrir(),cambio=extensionConNota(b.copia[2],false,confirmada);
+        if(variante==='retirada')cambio.anterior.texto_original+=' // Observación privada';
+        const previa=A.fusionarHistorialCambios(null,{nuevas:[{actual:cambio.anterior}]},1);
+        const [fusion]=A.fusionarHistorialCambios(previa,{modificadas:[cambio]},2).cambios;
+        assert.equal(fusion.ampliacionComprobada,variante!=='retirada');
+        if(variante==='antigua')delete fusion.ampliacionComprobada;
+        fusion.fuente_vigente={estado:'verificada',actualizada:variante==='releida'};
+        const caso=(await b.leer([fusion])).find(x=>x.actual.cabana===3);
+        assert.ok(!caso.altaDesdeFicha&&!caso.accionable&&caso.alertaMemoria);
+        assert.doesNotMatch(JSON.stringify(caso),/Observación privada/);
     }
 });
 test('Una extensión no absorbe una retirada, una glosa, otro campo, otro titular ni noches incoherentes',async t=>{
