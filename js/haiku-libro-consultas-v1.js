@@ -3509,6 +3509,33 @@
             return revisar('Compara las notas y el texto anterior de la ficha con el Libro.');
         return {conciliado:true};
     }
+    // Una salida ya ocurrida sincroniza el estado de una única estadía. No
+    // representa un check-out presencial ni acredita servicios, notas o pagos.
+    function salidaPendiente(registro,grupo,fila,comparacion,hoy){
+        const r=grupo.reserva,s=fila.sistema;
+        if(grupo.registros.length!==1||!s.id||!s.reserva_id||s.grupo_reserva_id||
+            s.estado_reserva!=='hospedada'||s.estado_operativo!=='hospedada'||
+            r.estado_operativo!=='checked_out'||r.tipo_estadia!=='alojamiento'||s.tipo_estadia!==r.tipo_estadia||
+            !r.fecha_checkin||!(r.fecha_checkin<r.fecha_checkout&&r.fecha_checkout<hoy)||
+            registro.fuente_vigente?.estado!=='verificada'||registro.fuente_vigente.motivo||
+            !r.geometria_inequivoca||r.advertencias?.length||r.continuidad_mensual_por_revisar||
+            r.noches_extension_ambigua||r.cancelaciones_contradictorias?.length||
+            r.analisis_titular?.estado!=='identificado'||!S.mismaPersona(r.titular,s.titular)||
+            !identidad(r,s).confirmable||!mismasFechas(r,s)||r.cabana!==s.cabana||
+            r.huespedes_grupo||r.reparto_grupo||r.ocupacion_contradictoria||
+            !S.totalPersonas(r)||S.totalPersonas(r)!==S.totalPersonas(s)||
+            registro.requiereConfirmarEstadia||registro.alertaCloudbeds||registro.alertaOcupacion||
+            registro.alertaServicio||registro.retirosServicios?.length||
+            (registro.alertaMemoria||registro.requiereInformeCompleto)&&!registro.salidaPorContrastar||
+            (registro.cambios||[]).some(c=>!['estado_operativo','estado_confirmacion','servicios',
+                'notas_importantes','observaciones_libro','pagos_pendientes'].includes(c.campo))||
+            comparacion.snapshot.estadias.some(e=>e.id!==s.id&&e.reserva_id===s.reserva_id))return null;
+        const cotejo=root.HAIKU_CLOUDBEDS_COTEJO_V1?.consultar(r);
+        if(cotejo&&!cotejo.salidaVerificada)return null;
+        return {...registro,tipo:'modificacion',alertaMemoria:null,requiereInformeCompleto:false,
+            salidaLibro:cotejo?.salidaVerificada?'libro_pdf':'libro',
+            cambios:[{campo:'estado_operativo',antes:'hospedada',ahora:'checked_out'}]};
+    }
     async function revalidarCambiosDetectados(registros,cliente,{generacion,desdeBurbuja=false}={}){
         let lista=(Array.isArray(registros)?registros:[]).map(r=>r.tipo==='modificacion'||r.tipo==='nueva'&&r.cambios?.length?
             {...r,cambios:cambiosGlosaHistorica(r)}:r);
@@ -3648,7 +3675,9 @@
                     const alertaSalida=libro.estado_operativo==='checked_out' && sistema.estado_operativo==='hospedada' &&
                         libro.fecha_checkout && libro.fecha_checkout<hoy ?
                         'El Libro indica salida y en Proyecto H sigue hospedado.' : null;
-                    if(alerta||alertaSalida){
+                    const salida=desdeBurbuja&&alertaSalida&&!alerta&&salidaPendiente(registro,grupo,resultado,comparacion,hoy);
+                    if(salida)registro=salida;
+                    else if(alerta||alertaSalida){
                         // Conservar el elemento y todos sus campos para revalidar tras la corrección.
                         const motivos=[alertaSalida,alerta].filter(Boolean);
                         items.push({...registro,estado:'revision',accionable:false,sistema,
@@ -3765,6 +3794,7 @@
                     continue;
                 }
                 const libro=reservaPreparacionHistorial(grupo.reserva,sistemaHistorico,new Set(pendientes.map(x=>x.campo)),pendientes,registro.anterior);
+                if(registro.salidaLibro)libro._omitirActualizacionNotas=true;
                 const fila={...resultado,estado:'asociada',sistema:sistemaHistorico,libro,diferencias:pendientes.map(x=>x.campo)};
                 const evaluacion=evaluarFilaHistorial(fila,comparacion);
                 const preparable=pendientes.every(x=>x.accionable)&&evaluacion.accionable;
@@ -6501,6 +6531,17 @@
             compararConMediosManuales(reservasOriginales,result,decisiones,aprobados,cliente,generacion),
             D?.aplicacionesLibro(result.pagoInformeCloudbeds?.pago).length ? consultarCapacidadPagosServicio(cliente) : null
         ]);
+        // Se ejecuta al preparar y otra vez al confirmar. Una coincidencia de
+        // nombres no permite cambiar el destino aceptado en la burbuja.
+        for(const {ficha,reserva,estadia} of result.salidasLibro||[]){
+            const filas=comparacion.filter(f=>f.libro?.id===ficha);
+            const s=filas[0]?.sistema;
+            if(filas.length!==1||filas[0].estado!=='asociada'||s?.id!==estadia||s.reserva_id!==reserva||
+                s.grupo_reserva_id||s.estado_operativo!=='hospedada'||s.estado_reserva!=='hospedada'||
+                comparacion.snapshot.estadias.some(e=>e.id!==estadia&&e.reserva_id===reserva)||
+                root.haikuTienePermiso?.('reservas.editar')!==true)
+                throw Object.assign(Error('Cambió la estadía o el permiso para registrar su salida.'),{haikuConflictoDatos:true});
+        }
         await acreditarNotasAbiertas(comparacion,root.HAIKU_LIBRO_RESERVA_V1);
 
         for (const decision of [...decisiones.values()].filter(d => d?.itemId)) {
@@ -7340,6 +7381,8 @@
         }
         const vigente = () => {
             if(result.generacion !== generacionConsulta) throw Error('La consulta cambió durante la confirmación. Conservé los resultados recibidos.');
+            if(result.salidasLibro?.length&&root.haikuTienePermiso?.('reservas.editar')!==true)
+                throw Object.assign(Error('Falta permiso para registrar la salida.'),{haikuConflictoDatos:true});
             if (mediosElegidos.some(i => i.medioPagoManual.version !== estadoFuente(result).version ||
                 registroMedios(decisiones).get(i.id) !== i.medioPagoManual)) {
                 delete plan.solicitudPendiente;

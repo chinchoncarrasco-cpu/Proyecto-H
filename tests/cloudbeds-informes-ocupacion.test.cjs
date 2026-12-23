@@ -576,7 +576,7 @@ test("Solo un PDF inequívoco del día sugiere un total sin edades y sin documen
     }
 });
 
-test("Salida del Libro y del PDF de hoy solo respalda una revisión. No autoriza cerrar ni crear",async()=>{
+test("El PDF solo corrobora la salida del Libro y advierte si otra fila la contradice",async()=>{
     const datos={estado_operativo:"checked_out",fecha_ingreso_libro:registro};
     const salidaPDF=(cambiar=()=>{})=>informeCanal({modificar:(a,b)=>{b[0][1]="Checked Out";cambiar(a,b);}});
     const p=panelCotejo(datos,relojPDF());
@@ -586,10 +586,15 @@ test("Salida del Libro y del PDF de hoy solo respalda una revisión. No autoriza
     assert.equal(p.cotejo.consultar(p.r)?.estado,"revisar");
     await p.leer(informeCanal({sello:"2026-12-23 16:55:00 UTC"}));
     assert.ok(!p.cotejo.consultar(p.r)?.salidaVerificada);
+    assert.equal(p.cotejo.consultar(p.r)?.salidaEnDuda,true);
     for(const cambiar of [a=>a[0][11]="5",a=>a[0][5]="Otra|Persona",(_,b)=>b[0][3]="2026-12-20 03:20:00"]){
         const otra=panelCotejo(datos,relojPDF());
-        await otra.leer(salidaPDF(cambiar));
+        const lectura=await otra.leer(salidaPDF(cambiar));
         assert.ok(!otra.cotejo.consultar(otra.r)?.salidaVerificada);
+        // El tercer archivo es inválido: la fecha de registro contradice
+        // el plazo de reserva. No sirve como cotejo en ningún sentido.
+        if(lectura.filas[0].pdfCanal)assert.equal(otra.cotejo.consultar(otra.r)?.salidaEnDuda,true);
+        else assert.equal(otra.cotejo.consultar(otra.r),null);
     }
 });
 

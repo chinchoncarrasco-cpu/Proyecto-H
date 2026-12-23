@@ -5,6 +5,7 @@ const S=require('../js/haiku-libro-semantica-v1.js');
 const ctx=require('../js/haiku-libro-contexto-v1.js');
 const {ventanaActualizacion}=require('../js/haiku-libro-diferencias-v1.js');
 const {sincronizar,consultarRevisiones}=require('../js/haiku-libro-memoria-cuenta-v1.js');
+const A=require('../js/supabase-asistente-libro-actualizacion-v1.js');
 const ahora=Date.parse('2030-12-23T17:00:00Z'), leido=ahora-60000;
 const informe=(estado='coincide',emision=leido)=>({estado,leido:emision,pdf:true});
 const item=actual=>({actual,tipo:'nueva',fuente_vigente:{estado:'verificada'}});
@@ -160,6 +161,31 @@ test('El alta se reconstruye con la ficha actual sin borrar la revisión y se vu
     refs.length=0;
     assert.equal((await alertas()).size,1);
 });
+test('Si una preparación sigue bloqueada se explica el campo del historial local sin publicar el dato anterior',async t=>{
+    const {abrir}=await conPreparacion(t);
+    const b=abrir(),r=b.copia[2];
+    const local={...item(r),tipo:'modificacion',id:'nota-local',anterior:{...r,notas_importantes:['Texto privado']},
+        cambios:[{campo:'notas_importantes',antes:['Texto privado'],ahora:r.notas_importantes}]};
+    const aviso=(await b.leer([local])).find(x=>x.actual.cabana===3);
+    assert.equal(aviso.accionable,false);
+    assert.match(aviso.alertaMemoria,/historial.*notas/);
+    assert.doesNotMatch(aviso.alertaMemoria,/Texto privado/);
+});
+test('La señal de salida viaja separada de una marca antigua y se vuelve a bloquear ante una baja',async t=>{
+    const {abrir,refs}=await entorno(t,filas=>Object.assign(filas[2],{
+        fecha_checkin:'2030-12-20',fecha_checkout:'2030-12-22',estado_operativo:'checked_out'
+    }));
+    const base=refs[2];
+    refs.splice(0,refs.length,{...base,campos:0},...([2,6].map(campos=>({...base,tipo:'cambio',campos}))));
+    const b=abrir(),[aviso]=await b.leer();
+    assert.ok(aviso.alertaMemoria&&aviso.salidaPorContrastar&&!aviso.accionable);
+    const salida={...aviso,salidaLibro:'libro',accionable:true,cambios:[{campo:'estado_operativo',ahora:'checked_out'}]};
+    const revisar=()=>consultarRevisiones(b.w,'a',[salida]);
+    assert.equal((await revisar()).size,0);
+    refs.push({...base,tipo:'retiro',campos:0});
+    assert.equal((await revisar()).size,1);
+    assert.ok(!(await b.leer())[0]?.salidaPorContrastar);
+});
 test('Otra operación en la misma ficha, un retiro o una lectura parcial impiden reconstruir un alta',async t=>{
     const {abrir,refs}=await conPreparacion(t);
     for(const cambio of [{servicios:[{}]},{advertencias:['duda']},{estado_operativo:'hospedada'},
@@ -222,5 +248,95 @@ test('La relectura de preparación no absorbe notas retiradas, otro titular, ser
         mutar(local);
         const unida=(await b.leer([local])).find(x=>x.actual.cabana===3);
         assert.ok(!unida.altaDesdeFicha&&unida.alertaMemoria,String(mutar));
+    }
+});
+
+function altasEntreLectores(r){
+    const [nota]=r.notas_importantes;
+    r.formato={notas:[nota],fragmentos:[
+        {texto:r.texto_original.slice(0,-nota.length),color:'000000'},{texto:nota,color:'FF0000'}]};
+    const anterior={...r,mascotas:null};
+    delete anterior.mascotas_por_perro;
+    delete anterior.camas_adicionales;
+    const alta=actual=>A.extraerCambiosDetectados({nuevas:[{actual}]},1)[0];
+    // El lector intermedio firmó el 1 como una cantidad explícita.
+    const intermedia=alta({...r,mascotas_por_perro:undefined});
+    intermedia.actual=structuredClone(r);
+    return [alta(anterior),intermedia];
+}
+test('La misma alta no se registra de nuevo al reconocer el perro, venga de cualquiera de los dos lectores',async t=>{
+    const {filas}=await conPreparacion(t),r=filas[2];
+    const [antes,intermedia]=altasEntreLectores(r);
+    assert.notEqual(antes.id,intermedia.id);
+    const aviso={nuevas:[{actual:r}]};
+    assert.equal(A.extraerCambiosDetectados(aviso)[0].id,antes.id);
+    for(const previa of [antes,intermedia]){
+        assert.deepEqual(A.fusionarHistorialCambios({cambios:[previa]},aviso,2).cambios,[previa]);
+    }
+    for(const cambio of [{mascotas:2},{mascotas:1,mascotas_por_perro:false},{texto_original:r.texto_original+' // Otra nota'},
+        {fecha_checkout:'2030-12-28'},{adultos:3},{titular:'Otra persona'}]){
+        const distinta={nuevas:[{actual:{...r,...cambio}}]};
+        assert.equal(A.fusionarHistorialCambios({cambios:[antes]},distinta,2).cambios.length,2);
+    }
+    for(const grupo of [{reparto_grupo:{clave:'grupo'}},{huespedes_grupo:4},{tramos_mensuales:[{hoja:'Dic30'}]}]){
+        assert.equal(A.extraerCambiosDetectados({nuevas:[{actual:{...r,...grupo}}]})[0].id,intermedia.id);
+    }
+});
+test('Dos altas puras de la misma celda conservan sus dos identificadores y los controles de la cuenta',async t=>{
+    const {abrir,filas,refs}=await conPreparacion(t);
+    const originales=altasEntreLectores(filas[2]),intactas=structuredClone(originales);
+    const b=abrir(),libro=b.w.HAIKU_LIBRO_RESERVA_V1;
+    for(const registros of [originales,originales.slice().reverse()]){
+        const vigentes=await ctx.actualizarDesdeLibro(registros,libro);
+        assert.equal(vigentes.length,1);
+        assert.deepEqual(vigentes[0].ids_origen,registros.map(x=>x.id));
+        assert.deepEqual(vigentes[0].actual,filas[2]);
+        assert.equal(vigentes[0].accionable,undefined);
+        const alta=(await b.leer(vigentes)).find(x=>x.actual.cabana===3);
+        assert.ok(alta.altaDesdeFicha&&alta.alertaMemoria);
+        assert.equal(alta.accionable,false);
+        const db={auth:{getSession:async()=>({data:{session:{user:{id:'a'}}}})},from:()=>({select(){return this},lte(){return this},
+            gte(){return this},in(){return this},order(){return this},range:async()=>({data:[]})})};
+        const Q=require('../js/haiku-libro-consultas-v1.js');
+        const out=await Q.revalidarCambiosDetectados([alta],db,{generacion:1,desdeBurbuja:true});
+        assert.equal(out.items.length,1);
+        assert.equal(out.items[0].accionable,true);
+        assert.deepEqual(out.items[0].ids_origen,vigentes[0].ids_origen);
+    }
+    delete refs[2].pdf;
+    const sinPDF=(await b.leer(await ctx.actualizarDesdeLibro(originales,libro))).find(x=>x.actual.cabana===3);
+    assert.ok(sinPDF.alertaMemoria&&!sinPDF.altaDesdeFicha);
+    assert.deepEqual(originales,intactas);
+});
+test('Al resolver una doble alta se retiran ambos avisos originales y se conserva el resto del historial',async t=>{
+    const {abrir,filas}=await conPreparacion(t);
+    const originales=altasEntreLectores(filas[2]),libro=abrir().w.HAIKU_LIBRO_RESERVA_V1;
+    const ajena={...originales[0],id:'otra',actual:filas[3]};
+    let guardado;
+    const cache=A.crearCachePendientes({memoria:true,generacion:()=>1,
+        leer:async()=>({cambios:[...originales,ajena]}),guardar:async r=>{guardado=r;},
+        contexto:{actualizarDesdeLibro:xs=>ctx.actualizarDesdeLibro(xs,libro),enriquecer:async xs=>xs},
+        revalidarCambios:async xs=>({items:[],resueltos:[xs[0].id]})});
+    const out=await cache.obtener({libro_actual:{generacion:1},hoy:'2030-12-23'});
+    assert.deepEqual(out.resueltos,originales.map(x=>x.id));
+    assert.deepEqual(guardado.cambios,[ajena]);
+});
+test('El refresco no agrupa altas distintas, grupos, avisos con alertas ni fichas sin evidencia completa',async t=>{
+    const {abrir,filas}=await conPreparacion(t);
+    const originales=altasEntreLectores(filas[2]);
+    for(const mutar of [
+        xs=>xs[0].actual.fecha_checkout='2030-12-28', xs=>xs[0].actual.adultos=3,
+        xs=>xs[0].actual.notas_importantes=[],xs=>xs[0].actual.mascotas=0,
+        xs=>xs[0].actual.formato.fragmentos[1].color='000000',xs=>xs[1].actual.camas_adicionales=2,
+        xs=>xs[1].alertaMemoria='Revisar',xs=>xs[0].requiereInformeCompleto=true,
+        xs=>xs[1].cambios.push({campo:'fecha_checkout'}),xs=>xs[0].anterior=structuredClone(xs[0].actual),
+        xs=>xs[0].ids_detectados=['otra'],xs=>xs[1].actual=structuredClone(xs[0].actual),
+        xs=>xs.push({...xs[1],id:'tercera'}),(_,r)=>r.adultos=3,
+        (xs,r)=>{for(const f of [xs[0].actual,xs[1].actual,r])f.reparto_grupo={clave:'grupo',cabanas:[3,4]};}
+    ]){
+        const b=abrir(),xs=structuredClone(originales);
+        mutar(xs,b.copia[2]);
+        const salida=await ctx.actualizarDesdeLibro(xs,b.w.HAIKU_LIBRO_RESERVA_V1);
+        assert.equal(salida.length,xs.length,String(mutar));
     }
 });

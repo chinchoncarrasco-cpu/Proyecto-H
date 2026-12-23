@@ -36,6 +36,34 @@
         const nombre=S?.mismaPersona?.(a.titular,b.titular) ?? Boolean(texto(a.titular)&&texto(a.titular)===texto(b.titular));
         return Boolean(da&&da===db||nombre);
     }
+    // El lector antiguo podía guardar otra alta de la misma celda al reconocer
+    // el perro. Comparar los originales antes de que la ficha vigente los iguale.
+    function unirAltasDeLectores(originales,actualizados,S){
+        if(!S?.consolidarEstadiasMensuales)return actualizados;
+        const indices=new Map();
+        for(const [i,x] of actualizados.entries()){
+            const id=(x.actual||x.anterior)?.id;
+            if(!id)continue;
+            if(!indices.has(id))indices.set(id,[]);
+            indices.get(id).push(i);
+        }
+        const pura=x=>x.tipo==='nueva'&&x.id&&x.anterior===null&&Array.isArray(x.cambios)&&!x.cambios.length&&
+            Object.keys(x).every(k=>['tipo','id','anterior','actual','cambios','detectado_en','detectado_generacion'].includes(k));
+        const iguales=(a,b)=>Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>
+            Object.hasOwn(b,k)&&JSON.stringify(a[k])===JSON.stringify(b[k]));
+        for(const par of indices.values()){
+            if(par.length!==2||!par.every(i=>pura(originales[i])&&actualizados[i].fuente_vigente?.estado==='verificada'))continue;
+            const [i,j]=par,[a,b]=par.map(k=>originales[k].actual);
+            const [antes,ahora]=a?.mascotas_por_perro===true?[b,a]:[a,b];
+            if(originales[i].id===originales[j].id||antes?.mascotas!==null||ahora?.mascotas_por_perro!==true||
+                ahora.reparto_grupo||ahora.huespedes_grupo||ahora.tramos_mensuales?.length)continue;
+            const [releida]=S.consolidarEstadiasMensuales([antes]);
+            if(!releida||!iguales(releida,ahora)||!par.every(k=>iguales(ahora,actualizados[k].actual)))continue;
+            actualizados[i]={...actualizados[i],ids_origen:[originales[i].id,originales[j].id]};
+            actualizados[j]=null;
+        }
+        return actualizados.filter(Boolean);
+    }
     function actualizarCambiosDelLibro(registro,actual,calendario){
         const cambios=lista(registro.cambios).map(c=>{
             let ahora=actual[c.campo];
@@ -214,7 +242,7 @@
         // Dos avisos de la misma ficha y la misma versión son un caso. Se
         // conservan todos sus campos e IDs para retirar sólo los avisos resueltos.
         const grupos=new Map(),salida=[];
-        for(const registro of actualizados){
+        for(const registro of unirAltasDeLectores(registros,actualizados,S)){
             const altaConsolidada=registro.tipo==='nueva'&&registro.actual?.tramos_mensuales?.length;
             if((registro.tipo!=='modificacion'&&!altaConsolidada)||registro.fuente_vigente?.estado!=='verificada'){salida.push(registro);continue;}
             const key=JSON.stringify([registro.tipo,hoja(registro.actual),registro.actual.id]);

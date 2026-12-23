@@ -34,7 +34,7 @@ function memoria(texto = '1 HORA JACUZZI CORTESIA A LAS 22:00 // DEJAR BATAS') {
         assert.equal(state.escrituras.length,0);
         return resultado;
     };
-    return {state,estadia,registro,llamadas,revisar};
+    return {state,db,estadia,registro,llamadas,revisar};
 }
 
 test('un alta cubierta por el informe mantiene el servicio pendiente sin volver a crear la reserva',async()=>{
@@ -183,6 +183,52 @@ test('la salida de hoy en Chile sigue su flujo habitual aunque incluya una nota'
     const out=await salida(0).revisar();
     assert.equal(out.items[0].alertaSalida,undefined);
     assert.equal(out.revisionServicios.reservas.length,1);
+});
+
+function salidaVerificada(){
+    const h=salida(-1);
+    Object.assign(h.registro.actual,{geometria_inequivoca:true,analisis_titular:{estado:'identificado'}});
+    h.burbuja=()=>Q.revalidarCambiosDetectados([h.registro],h.db,{generacion:8,desdeBurbuja:true});
+    return h;
+}
+
+test('Una salida vencida verificada se ofrece en el lote habitual sin aplicar las notas o los servicios',async t=>{
+    const previo=globalThis.HAIKU_CLOUDBEDS_COTEJO_V1;
+    t.after(()=>globalThis.HAIKU_CLOUDBEDS_COTEJO_V1=previo);
+    for(const pdf of [false,true]){
+        globalThis.HAIKU_CLOUDBEDS_COTEJO_V1=pdf?{consultar:()=>({estado:'revisar',pdf:true,salidaVerificada:true})}:undefined;
+        const h=salidaVerificada(), original=structuredClone(h.registro);
+        const out=await h.burbuja(),[item]=out.items;
+        assert.equal(item.salidaLibro,pdf?'libro_pdf':'libro');
+        assert.equal(item.accionable,true);
+        assert.deepEqual(item.cambios.map(x=>x.campo),['estado_operativo']);
+        assert.deepEqual(out.revisionServicios.reservas,[]);
+        assert.equal(out.reservas[0].estado_operativo,'checked_out');
+        for(const k of ['servicios','pagos','notas_importantes'])assert.deepEqual(out.reservas[0][k],[]);
+        assert.equal(out.reservas[0]._omitirActualizacionNotas,true);
+        assert.deepEqual(structuredClone(h.registro),original);
+        assert.equal(h.state.escrituras.length,0);
+    }
+});
+
+test('No ofrecer la salida con conflicto, grupo, fuente insegura o cambio de fechas',async t=>{
+    const previo=globalThis.HAIKU_CLOUDBEDS_COTEJO_V1;
+    t.after(()=>globalThis.HAIKU_CLOUDBEDS_COTEJO_V1=previo);
+    for(const mutar of [
+        h=>h.estadia.adultos=5,h=>h.estadia.reservas.grupo_reserva_id='grupo',
+        h=>h.registro.actual.geometria_inequivoca=false,h=>h.registro.actual.analisis_titular.estado='dudoso',
+        h=>h.registro.cambios.push({campo:'fecha_checkout',antes:'2020-10-15',ahora:h.registro.actual.fecha_checkout}),
+        h=>h.registro.fuente_vigente.estado='ambigua',h=>h.registro.actual.advertencias=['Fecha incierta'],
+        h=>h.registro.alertaMemoria='Cambio pendiente',
+        ()=>globalThis.HAIKU_CLOUDBEDS_COTEJO_V1={consultar:()=>({pdf:true,salidaEnDuda:true})}
+    ]){
+        const h=salidaVerificada();
+        mutar(h);
+        const out=await h.burbuja();
+        assert.ok(!out.items.some(i=>i.salidaLibro||i.accionable),String(mutar));
+        assert.deepEqual(out.reservas,[]);
+        assert.equal(h.state.escrituras.length,0);
+    }
 });
 
 test('una salida vencida y una ocupación contradictoria generan un solo caso con ambos motivos',async()=>{
