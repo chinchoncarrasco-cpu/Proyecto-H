@@ -10,10 +10,10 @@
     const conocido = v => v !== null && v !== undefined && v !== '' && v !== 'no_determinado';
     const copia = v => structuredClone(v);
     const campos = ['cabana', 'fecha_checkin', 'fecha_checkout', 'noches', 'tipo_estadia', 'titular',
-        'adultos', 'ninos', 'mascotas', 'estado_confirmacion', 'estado_operativo', 'operador',
+        'adultos', 'ninos', 'huespedes_total', 'huespedes_grupo', 'mascotas', 'estado_confirmacion', 'estado_operativo', 'operador',
         'rut_documento', 'correo', 'telefono', 'notas_importantes', 'pagos_pendientes', 'servicios'];
     const listas = new Set(['notas_importantes', 'pagos_pendientes', 'servicios']);
-    const numeros = new Set(['cabana', 'noches', 'adultos', 'ninos', 'mascotas']);
+    const numeros = new Set(['cabana', 'noches', 'adultos', 'ninos', 'huespedes_total', 'huespedes_grupo', 'mascotas']);
     const hoyChile = () => new Intl.DateTimeFormat('sv-SE',{timeZone:'America/Santiago',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
     const fechaValida = f => typeof f === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(f) && Number.isFinite(Date.parse(f)) && new Date(f).toISOString().slice(0,10) === f;
     const enVentana = (fecha, ventana) => fechaValida(fecha) && fecha >= ventana.desde && fecha <= ventana.hasta;
@@ -166,7 +166,12 @@
         // servicio. No perder ese cambio de texto en el historial del Libro.
         // Si hay campos tipados, su revisión incorpora también la glosa.
         if(!cambios.length&&typeof a.texto_original==='string'&&typeof b.texto_original==='string'){
-            const fragmentos=r=>semantica.separarCampos(r.texto_original);
+            // Un cambio de ortografía «3 PAX» → «3 personas» no es una nota.
+            // Sólo normalizar un campo aislado de ocupación ya interpretado.
+            const fragmentos=r=>semantica.separarCampos(r.texto_original).map(x=>{
+                const m=nombre(x).match(/^(\d+)\s*(?:pax|personas?|huesped(?:es)?)$/);
+                return m && Number(m[1])===r.huespedes_total && !r.ocupacion_contradictoria ? m[1]+' pax' : x;
+            });
             const antes=fragmentos(a),ahora=fragmentos(b),canon=xs=>[...new Set(xs.map(nombre))].sort();
             if(JSON.stringify(canon(antes))!==JSON.stringify(canon(ahora)))
                 cambios.push({campo:'observaciones_libro',antes,ahora});

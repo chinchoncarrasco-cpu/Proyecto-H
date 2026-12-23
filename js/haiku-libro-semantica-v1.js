@@ -38,26 +38,79 @@
         return protegido.split(/\s*(?:\/+\*\/+|\/+)\s*|\r?\n/).map(x => x.trim())
             .filter(Boolean).map(x => x.replace(/\uE000(\d+)\uE001/g, (_, indice) => tokens[Number(indice)]));
     }
-    // Convención del Libro: «N personas» o «N huéspedes» en el campo de
-    // ocupación equivale a N adultos. Un desglose ADL explícito tiene prioridad;
-    // nunca sumar el total otra vez ni tomar capacidades de servicios como huéspedes.
-    function adultosPorPersonas(texto) {
-        const normal = normalizar(texto);
-        if (/\b(?:adl|adlt|adult|adult[oa]s?|aldt)\b/.test(normal) ||
-            /\b(?:incluye[n]?|incluid[oa]s?|entre|de (?:ellas|ellos))\b[^/\n]*\b(?:nin[oa]s?|chld|menores?)\b/.test(normal)) return null;
-        const cantidades = new Set();
+    // PAX/personas/huéspedes expresan un total, no una categoría de edad.
+    // Un campo se acepta completo para no confundir tarifas, capacidades,
+    // horas ni cantidades de servicios con la ocupación del alojamiento.
+    const unidadOcupacion = /^(\d+)\s*(?:(adlt?|adult[oa]?s?|aldt)|(nin[oa]s?|kids?|chld|menor(?:es)?|nna)|(pax|personas?|huesped(?:es)?)|mascotas?|pets?|noches?)(?=\b|\d)/;
+    function leerCampoOcupacion(campo) {
+        let resto = campo.replace(/^(?:cantidad de )?(?:pax|personas?|huesped(?:es)?)\s*:\s*(\d+)$/, '$1 pax')
+            .replace(/^(?:ocupacion|total)\s*:\s*/, '')
+            .replace(/\s*\(([^()]*)\)$/, ' $1')
+            .replace(/\s+de \d{1,2} (?:anos?|meses?)$/, '')
+            .replace(/\.$/, '');
+        resto = resto.replace(/^(?:adl|adultos?) por confirmar\s*\+\s*/, '')
+            .replace(/^incluye[n]?\s+(?=\d+\s*(?:nin[oa]s?|kids?|chld|menor(?:es)?|nna)\b)/, '');
+        const datos = {};
+        while (resto) {
+            const m = resto.match(unidadOcupacion);
+            if (!m) return null;
+            const clave = m[2] ? 'adultos' : m[3] ? 'ninos' : m[4] ? 'total' : null;
+            const n = Number(m[1]);
+            if (clave) {
+                if (n > 32767 || (n === 0 && clave !== 'ninos')) return null;
+                if (clave in datos) return { contradictoria: true };
+                datos[clave] = n;
+            }
+            resto = resto.slice(m[0].length).trim();
+            if (!resto) break;
+            resto = resto.replace(/^(?:\+|,|y\b|incluye[n]?\b|incluid[oa]s?\b)\s*/, '');
+            if (!resto) return null;
+        }
+        if (datos.total && datos.ninos && !datos.adultos && /\+/.test(campo)) {
+            // «2 personas + 1 niño» podría significar dos o tres en total.
+            return { ninos:datos.ninos };
+        }
+        return datos;
+    }
+    function leerOcupacion(texto) {
+        const datos = { adultos:null, ninos:null, total:null, grupo:null };
+        const conflictos = new Set();
+        const registrar = (clave, n) => {
+            if (n > 32767 || (n === 0 && clave !== 'ninos') || (datos[clave] !== null && datos[clave] !== n)) {
+                conflictos.add(clave);
+            } else datos[clave] = n;
+        };
         let contextoServicio = false;
         for (const campo of separarCampos(texto).map(normalizar)) {
             if (/\b(?:tinajas?|jacuzzi|tonel|masajes?|desayunos?|cenas?)\b/.test(campo)) contextoServicio = true;
-            else if (/^(?:\d+\s*noches?\b|full\s*day\b|rut\b|tel(?:efono)?\s*:|correo\s*:)/.test(campo) || /@/.test(campo)) contextoServicio = false;
-            if (contextoServicio || !/\d\s*(?:personas?|huesped(?:es)?)\b/.test(campo)) continue;
-            const declaracion = campo.match(/^(\d+)\s*(?:personas?|huesped(?:es)?)(?:\s*(?:\+|y)\s*\d+\s*(?:nin[oa]s?|chld|mascotas?))*\.?$/);
-            if (!declaracion) return null;
-            const cantidad = Number(declaracion[1]);
-            if (!Number.isSafeInteger(cantidad) || cantidad < 1 || cantidad > 32767) return null;
-            cantidades.add(cantidad);
+            else if (/^(?:\d+\s*noches?\b|full\s*day\b|rut\b|tel(?:efono)?\s*:|correo\s*:|ocupacion\s*:)/.test(campo) || /@/.test(campo)) contextoServicio = false;
+            if (contextoServicio || !/\d/.test(campo)) continue;
+            // El reparto local tiene prioridad sobre el total repetido del grupo.
+            const reparto = campo.match(/^(?:grupo de )?(\d+)\s*(?:pax|personas?|huespedes?)\s*\(\s*(\d+)\s*(?:pax|personas?|huespedes?)?\s*(?:aca|aqui|en esta cabana)\s*\)$/);
+            if (reparto) {
+                registrar('grupo', Number(reparto[1]));
+                registrar('total', Number(reparto[2]));
+                continue;
+            }
+            const grupo = campo.match(/^grupo(?: de|:)?\s*(\d+)\s*(?:pax|personas?|huespedes?)$/)
+                || campo.match(/^(?:grupo de )?(\d+)\s*(?:pax|personas?|huespedes?) en \d+ cabanas$/);
+            if (grupo) {
+                registrar('grupo', Number(grupo[1]));
+                continue;
+            }
+            const declaracion = leerCampoOcupacion(campo);
+            if (!declaracion) continue;
+            if (declaracion.contradictoria) conflictos.add('repetida');
+            else for (const [clave, n] of Object.entries(declaracion)) registrar(clave, n);
         }
-        return cantidades.size === 1 ? [...cantidades][0] : null;
+        for (const clave of conflictos) if (clave in datos) datos[clave] = null;
+        const { adultos, ninos, total, grupo } = datos;
+        const suma = adultos === null ? null : adultos + (ninos ?? 0);
+        const local = total ?? suma;
+        const contradictoria = conflictos.size > 0 || (local !== null && (local > 32767 ||
+            (suma !== null && local !== suma) || (ninos ?? 0) > local || (grupo !== null && local > grupo)));
+        return { adultos, ninos, huespedes_total: conflictos.has('total') || local > 32767 ? null : local,
+            huespedes_grupo:grupo, ocupacion_contradictoria:contradictoria };
     }
     function documentoDelLibro(texto) {
         for (const fragmento of separarCampos(texto)) {
@@ -178,7 +231,7 @@
         // Theme colors require the workbook theme. Unknown is safer than guessing.
         return c.tint ? null : base;
     }
-    function fuente(cell, estilos = []) {
+    function fuente(cell, estilos = [], titularEstadia = null) {
         const estilo = estilos[cell?.estiloId] || {};
         const runs = cell?.runs?.length ? cell.runs : [{ texto: cell?.valor || "", font: estilo.font }];
         const fragmentos = runs.map(run => ({ texto: run.texto, color: color(run.font?.color || estilo.font?.color) }));
@@ -199,7 +252,7 @@
         if (!principales.size) motivos.push('No hay texto principal negro, blanco o azul que determine el estado.');
         // Una nota azul/blanca nunca basta: el titular también debe acreditar el
         // mismo estado. Rojo y amarillo siguen siendo notas/deuda, sin inferencias.
-        const candidatos = candidatosTitular(cell?.valor || '', true);
+        const candidatos = titularEstadia ? [{texto:titularEstadia}] : candidatosTitular(cell?.valor || '', true);
         if (candidatos.length === 1 && principales.size === 1) {
             const nombre = candidatos[0].texto, inicio = String(cell.valor).indexOf(nombre);
             let offset = 0;
@@ -371,12 +424,26 @@
             return {texto,tipo,...(rol ? {rol} : {}),...(nombreEtiquetado && texto===nombre ? {titular_explicito:true} : {})};
         });
     }
+    // Reconocer indicaciones de recepción solo al inicio de una estadía.
+    // Una palabra aislada puede ser un apellido. Exigimos la acción y su
+    // objeto, o una locución completa, y respetamos las etiquetas explícitas.
+    function esIndicacionInicial(texto) {
+        const t = normalizar(texto).replace(/[.!:,]+$/, '').replace(/^(?:por )?favor\s+/, '');
+        return /^(?:traer|llevar|dejar|enviar)\s+(?:(?:las?|los?|unas?|unos?)\s+)?(?:copas?|vasos?|platos?|toallas?|frazadas?|almohadas?|cubiertos?)\b/.test(t) ||
+            /^(?:no )?(?:tocar|presionar) (?:el )?(?:timbre|citofono)\b/.test(t) ||
+            /^(?:viaja|viajan|viajara|viajaran) con (?:(?:un|una|dos|su|sus) )?(?:mascotas?|perr(?:it)?[oa]s?|gat(?:it)?[oa]s?)\b/.test(t) ||
+            /^(?:(?:el )?porton (?:abierto|cerrado)|vista panoramica|detalles? de (?:las? )?(?:compras?|consumos?|pagos?))$/.test(t);
+    }
     function analizarTitular(texto, reservaConFormato = false, mejorado = true, {titularAlInicio = false} = {}) {
         const porNombre=new Map();
         const fragmentos=clasificarFragmentos(texto,mejorado);
         let duplicados=0;
         for (const candidato of fragmentos) {
             if (candidato.tipo!=='posible_titular') continue;
+            if (titularAlInicio && !porNombre.size && !candidato.titular_explicito && esIndicacionInicial(candidato.texto)) {
+                candidato.tipo='nota_operativa';
+                continue;
+            }
             const nombre=normalizar(candidato.texto);
             if (!porNombre.has(nombre)) porNombre.set(nombre,candidato);
             else { duplicados++; if(mejorado && candidato.titular_explicito)porNombre.set(nombre,candidato); }
@@ -388,7 +455,8 @@
             : x.tipo!=='etiqueta');
         if (reservaConFormato && primero?.tipo==='otro' && /^[\p{Lu}][\p{Ll}\p{M}]{2,}$/u.test(primero.texto)) {
             const datos=fragmentos.filter(f=>f.tipo==='dato_estructurado'&&!f.rol);
-            const ocupacion=datos.some(f=>/^\d+\s*(?:adl|adlt|adultos?|noches?)\b/.test(normalizar(f.texto)));
+            const ocupacion=datos.some(f=>/^\d+\s*(?:adl|adlt|adultos?|noches?)\b/.test(normalizar(f.texto))) ||
+                (titularAlInicio && leerOcupacion(texto).huespedes_total !== null);
             const contacto=datos.some(f=>/[\w.+-]+@[\w.-]+\.[a-z]{2,}/i.test(f.texto) ||
                 /^\+\d[\d ()-]{7,}\d$/.test(f.texto) || Boolean(documentoDelLibro(f.texto)));
             if (ocupacion && contacto) porNombre.set(normalizar(primero.texto),{...primero,titular_parcial:true});
@@ -1639,7 +1707,7 @@
                 else if (!geometriaInequivoca) dudas.push("La geometría de la reserva es incompleta o ambigua; confirmar ingreso/salida.");
                 if (extensionTexto.ambigua) notasInterpretacion.push("El texto del Libro contiene más de una extensión de noches; la duración se obtiene de la geometría del calendario.");
                 else if (nochesTextoEfectivas !== null && nochesTextoEfectivas !== noches) notasInterpretacion.push(`El texto del Libro indica ${nochesTextoEfectivas} ${nochesTextoEfectivas===1?'noche':'noches'}, pero la geometría abarca ${noches} ${noches===1?'noche':'noches'}.`);
-                const colors = fuente(data.fidelidad?.formato === false || data.fidelidad?.texto_enriquecido === false ? {...cell,formatoVerificado:false} : cell, estilos);
+                const colors = fuente(data.fidelidad?.formato === false || data.fidelidad?.texto_enriquecido === false ? {...cell,formatoVerificado:false} : cell, estilos, nombre);
                 if (colors.estado === 'no_determinado') notasInterpretacion.push(...colors.motivos_estado.map(m => `Estado del Libro no determinado: ${m}`));
                 const conceptosServicio = servicios(cell.valor, { origen_campo: "notas_reserva", coordenadas_origen: src, formato:colors });
                 const camposIdentidad=clasificarFragmentos(cell.valor).filter(f=>!f.rol&&(['posible_titular','dato_estructurado'].includes(f.tipo)||
@@ -1656,8 +1724,7 @@
                     notas_interpretacion: notasInterpretacion, advertencias_informativas: advertenciasInformativas,
                     tipo_estadia: fd ? "full_day" : "alojamiento", rut_documento: normalizarDocumento(documento), correo, telefono,
                     ...(promocionReserva(cell.valor) ? {promocion:promocionReserva(cell.valor)} : {}),
-                    adultos: cantidad(/\b(\d+)\s*a(?:dl|dlt|dult|ldt)/) ?? adultosPorPersonas(cell.valor),
-                    ninos: cantidad(/\b(\d+)\s*(?:chld|nin)/), mascotas: cantidad(/\b(\d+)\s*mascota/),
+                    ...leerOcupacion(cell.valor), mascotas: cantidad(/\b(\d+)\s*mascota/),
                     operador: partes.find(x => /^[A-Z]{2,4}$/.test(x)) || null, fecha_ingreso_libro: fechaRegistro,
                     estado_confirmacion: ["B4A7D6", "D9D2E9"].includes(colors.fondo) ? "confirmada_por_color" : ["D5A6BD", "F4CCCC", "EAD1DC"].includes(colors.fondo) ? "pendiente_por_color" : "no_determinado",
                     estado_operativo: colors.estado, notas_importantes: colors.notas, pagos_pendientes: [...new Set([...colors.pendientes, ...pendientesTexto])],
@@ -1794,7 +1861,60 @@
             if (cancelaciones.length) reserva.cancelaciones_contradictorias = cancelaciones.map(c => ({...c.origen,
                 texto_original:c.texto_original}));
         }
+        distinguirReparto(res.reservas);
         return res;
+    }
+    // Trabajar con toda la hoja, antes de que la ventana de la burbuja o un
+    // filtro de cabaña deje fuera al resto de las estadías. Nunca unir reservas.
+    function soloTotal(r) {
+        return r?.tipo_estadia==='alojamiento' && !r.ocupacion_contradictoria &&
+            r.adultos==null && r.ninos==null && Number.isInteger(r.huespedes_total) &&
+            r.huespedes_total>0 && r.huespedes_total<=32767;
+    }
+    function totalPersonas(r) {
+        if (!r) return null;
+        if (Number.isInteger(r.huespedes_total) && r.huespedes_total>0) return r.huespedes_total;
+        return Number.isInteger(r.adultos) && r.adultos>0 ? r.adultos+(r.ninos??0) : null;
+    }
+    function distinguirReparto(reservas) {
+        const bloques = new Map();
+        for (const r of reservas) {
+            if (r.tipo_estadia !== 'alojamiento' || !r.titular || !r.fecha_checkin || !r.fecha_checkout) continue;
+            const clave = JSON.stringify([normalizar(r.titular), r.fecha_checkin, r.fecha_checkout]);
+            if (!bloques.has(clave)) bloques.set(clave, []);
+            bloques.get(clave).push(r);
+        }
+        for (const filas of bloques.values()) {
+            const cabanas = [...new Set(filas.map(r => Number(r.cabana)))].sort((a,b)=>a-b);
+            if (filas.length < 2 || cabanas.length !== filas.length || cabanas.some(n=>!n)) continue;
+            const contactos = ['rut_documento','correo','telefono'].map(k => filas.map(r =>
+                k==='telefono' ? String(r[k]||'').replace(/\D/g,'') : normalizar(r[k])));
+            if (contactos.some(xs=>new Set(xs.filter(Boolean)).size>1) ||
+                !contactos.some(xs=>xs.every(Boolean))) continue;
+            const primero = filas[0];
+            // El máximo individual del catálogo es cinco. Dos cabañas con
+            // «2 PAX» cada una no son evidencia de un total compartido de dos.
+            const implicito = primero.huespedes_total > 5 && filas.every(r =>
+                !r.huespedes_grupo && r.huespedes_total===primero.huespedes_total &&
+                r.adultos===primero.adultos && r.ninos===primero.ninos && !r.ocupacion_contradictoria);
+            const explicito = filas.every(r=>r.huespedes_grupo>0);
+            if (!implicito && !explicito) continue;
+            const total = implicito ? primero.huespedes_total : primero.huespedes_grupo;
+            const locales = filas.reduce((s,r)=>s+(r.huespedes_total||0),0);
+            const conflicto = explicito && (filas.some(r=>r.huespedes_grupo!==total) ||
+                locales>total || (filas.every(r=>r.huespedes_total>0) && locales!==total));
+            const clave = JSON.stringify(filas.map(r=>r.id).sort());
+            for (const r of filas) {
+                r.reparto_grupo = { clave, cabanas, implicito, conflicto };
+                if (implicito) {
+                    r.huespedes_grupo = total;
+                    r.adultos_grupo = r.adultos;
+                    r.ninos_grupo = r.ninos;
+                    r.huespedes_total = r.adultos = r.ninos = null;
+                }
+                if (conflicto) r.ocupacion_contradictoria = true;
+            }
+        }
     }
     function asociar(reserva, candidatas) {
         const scores = candidatas.map(s => {
@@ -2197,7 +2317,8 @@
                 !declaracionesNochesReserva(r.texto_original).length &&
                 cadena.every(({reserva:t,declaradas}) => declaradas == null && t.geometria_inequivoca === true &&
                     t.fecha_ingreso_libro === r.fecha_ingreso_libro && normalizar(t.texto_original) === repetido);
-            const sinConflictos=['adultos','ninos','mascotas','estado_confirmacion'].every(campo=>
+            const sinConflictos=cadena.every(t=>!t.reserva.ocupacion_contradictoria)&&
+                ['adultos','ninos','huespedes_total','huespedes_grupo','mascotas','estado_confirmacion'].every(campo=>
                 new Set(cadena.map(t=>t.reserva[campo]).filter(v=>v!=null&&v!=='no_determinado')).size<=1);
             const documentos=new Set(cadena.map(t=>documento(t.reserva)).filter(Boolean));
             if(!sinConflictos||documentos.size>1||!cadena.every(({reserva:t,declaradas})=>(declaradas===noches||fichaRepetida)&&
@@ -2226,9 +2347,9 @@
                 'Revisa la continuidad de esta estadía entre las hojas de fin e inicio de mes.'])]}:r));
     }
 
-    root.HAIKU_LIBRO_SEMANTICA = Object.freeze({ mapearConceptoServicio, referenciaServicioLibro, fuenteServicioIncorporado, analizarTitular, normalizarHoja, normalizar, normalizarDocumento, documentoCanon, evidenciaTransferencia, separarCampos, iso, sumarDias, fechaTexto, meses, mesHoja, hojasContiguasParaReservas, consolidarEstadiasMensuales, asociar, compararVersiones, mismaPersona, reservaYCancelacionCoinciden, clavesTitular, varianteTitular, fuente, monto,
+    root.HAIKU_LIBRO_SEMANTICA = Object.freeze({ soloTotal, totalPersonas, distinguirReparto, mapearConceptoServicio, referenciaServicioLibro, fuenteServicioIncorporado, analizarTitular, normalizarHoja, normalizar, normalizarDocumento, documentoCanon, evidenciaTransferencia, separarCampos, iso, sumarDias, fechaTexto, meses, mesHoja, hojasContiguasParaReservas, consolidarEstadiasMensuales, asociar, compararVersiones, mismaPersona, reservaYCancelacionCoinciden, clavesTitular, varianteTitular, fuente, monto,
         servicios, interpretarConceptoPago, clasificarFragmentoServicio, clasificarIntencionFinanciera, promocionReserva, parsearUnidadesMasaje, horasDeServicio, esNotaPrecaucionMasaje, textoSinHorasParaFecha, SEMANTICA_SERVICIO, INTENCION_FINANCIERA,
-        evidenciaIntencionOperativaServicio, adultosPorPersonas });
+        evidenciaIntencionOperativaServicio, leerOcupacion });
     if (typeof module !== "undefined") module.exports = root.HAIKU_LIBRO_SEMANTICA;
 })(typeof self !== "undefined" ? self : globalThis);
 

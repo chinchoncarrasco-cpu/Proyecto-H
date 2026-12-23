@@ -1155,6 +1155,8 @@ async function comprobarPendientesTrasConfirmar(browser,url){
         assert.match(await reciboMixto.innerText(),/Cristian Sintético · CAB 8[\s\S]+Jacuzzi[\s\S]+Dejar batas/);
         assert.equal(await reciboMixto.getByText('Cristian Sintético · CAB 8',{exact:true}).count(),1);
         assert.equal(await pendienteMixto.count(),0);
+        assert.match(await burbuja.innerText(),/Queda 1 caso por revisar.+Ver informe/);
+        assert.equal(await page.evaluate(()=>__pendientesActual.serviciosContexto[0].servicio.concepto),'masaje');
         assert.doesNotMatch(await burbuja.innerText(),/Listos para incorporar|Masaje|Confirma la hora/);
         await encabezadoMixto.click();
         for(const tema of ['claro','oscuro']){

@@ -26,7 +26,7 @@
         if (p.fecha_comprobante) detalles.push({etiqueta:'Fecha de pago',texto:fecha(p.fecha_comprobante)});
         return {titulo,monto,reserva,detalles,fechaIngreso:destino?.fecha_checkin};
     }
-    const etiquetas = {cabana:'Cabaña',fecha_checkin:'Entrada',fecha_checkout:'Salida',noches:'Noches',titular:'Titular',adultos:'Adultos',ninos:'Niños',mascotas:'Mascotas',estado_confirmacion:'Confirmación',estado_operativo:'Estado de la estadía',operador:'Responsable de la reserva',telefono:'Teléfono',correo:'Correo',rut_documento:'RUT o documento',notas_importantes:'Notas',observaciones_libro:'Detalles del Libro',pagos_pendientes:'Pagos pendientes',servicios:'Servicios',tipo_estadia:'Tipo de estadía'};
+    const etiquetas = {cabana:'Cabaña',fecha_checkin:'Entrada',fecha_checkout:'Salida',noches:'Noches',titular:'Titular',adultos:'Adultos',ninos:'Niños',huespedes_total:'Huéspedes',huespedes_grupo:'Huéspedes del grupo',mascotas:'Mascotas',estado_confirmacion:'Confirmación',estado_operativo:'Estado de la estadía',operador:'Responsable de la reserva',telefono:'Teléfono',correo:'Correo',rut_documento:'RUT o documento',notas_importantes:'Notas',observaciones_libro:'Detalles del Libro',pagos_pendientes:'Pagos pendientes',servicios:'Servicios',tipo_estadia:'Tipo de estadía'};
     const estados = {sin_checkin:'Aún no ingresa',hospedada:'Huéspedes alojados',checked_in:'Huéspedes alojados',checked_out:'Huéspedes ya salieron',check_out:'Huéspedes ya salieron',confirmada:'Confirmada',pendiente:'Pendiente de confirmar',confirmada_por_color:'Confirmada según el color del Libro',pendiente_por_color:'Pendiente según el color del Libro',cancelada:'Cancelada',no_show:'No se presentó',alojamiento:'Alojamiento',full_day:'Full Day'};
     // Traducciones de presentación: conservar las decisiones y los motivos originales.
     const explicaciones = {
@@ -306,6 +306,7 @@
         return {encontro:(frases.slice(0,2).join(' ')||(fechasVisibles?'El Libro cambió las fechas de la estadía.':''))+(frases.length>2?` Hay ${frases.length-2} cambio${frases.length===3?'':'s'} más en el detalle.`:''),motivo,paso};
     }
     function detallePendiente(item,generacion,fechasVisibles){
+        if(item.alertaOcupacion)return '<p><strong>'+escapar(item.alertaOcupacion)+'</strong></p><p>Revisa la ocupación en la ficha y vuelve a comprobar el Libro. Los demás cambios se conservan.</p>';
         const e=explicarPendiente(item,generacion,fechasVisibles);
         const c=item.contexto,avisos=lista(c?.avisos),hechos=lista(c?.hechos);
         const pendienteFuente=avisos.find(x=>['libro_no_verificado','cancelada_en_libro'].includes(x.codigo));
@@ -397,15 +398,54 @@
     }
     const claveCaso=item=>String(item?.id||JSON.stringify([item?.tipo,item?.actual?.id,item?.actual?.titular,
         item?.actual?.cabana,item?.actual?.fecha_checkin,item?.actual?.fecha_checkout,item?.anterior?.id]));
+    // La presentación agrupa avisos, sin tocar sus índices, identidad,
+    // comprobantes ni la lista que se volverá a validar antes de confirmar.
+    function agruparRevisiones(items){
+        const grupos=new Map(), resultado=[];
+        for (const [indice,item] of items.entries()) {
+            const r=item.actual, clave=item.tipo==='nueva' && !item.accionable && !item.sistema &&
+                !item.alertaOcupacion && item.altaSinCoincidencia && !r?.huespedes_total &&
+                r?.huespedes_grupo && !r.ocupacion_contradictoria && r.reparto_grupo?.clave;
+            const bloque=clave && grupos.get(clave);
+            if(bloque)bloque.push([indice,item]);
+            else {
+                const nuevo=[[indice,item]];resultado.push(nuevo);if(clave)grupos.set(clave,nuevo);
+            }
+        }
+        return resultado;
+    }
     function renderizarPendientes(pendientes={}){
         const items=lista(pendientes.items),accionables=items.filter(x=>x.accionable).length;
+        const grupos=agruparRevisiones(items);
         let html='<section class="haku-libro-pendientes haku-pendientes-compactos haku-actualizacion-sites__historial" aria-label="Qué falta resolver en Proyecto H"><header class="haku-actualizacion-sites__historial-head"><div><span>DEL LIBRO A PROYECTO H</span><strong>Qué falta resolver en Proyecto H</strong></div><span class="haku-actualizacion-sites__chip">'+(pendientes.sinVerificar?'Por comprobar':'Revisado en Proyecto H')+'</span></header>';
         if(pendientes.sinVerificar)html+='<p class="haku-libro-pendientes-error">Conservé los pendientes. Falta comprobarlos en Proyecto H.</p>';
         if(!items.length)html+='<p class="haku-libro-sin-pendientes"><strong>No quedan cambios pendientes en este informe.</strong></p>';
         else{
-            html+=`<div class="haku-actualizacion-sites__historial-metricas"><div><span>Casos pendientes</span><strong>${items.length}</strong></div><div><span>Listos para tu revisión</span><strong>${accionables}</strong></div></div>`;
-            html+=`<p class="haku-pendientes-resumen">Hay ${items.length} caso${items.length===1?'':'s'} por resolver. ${accionables?`Puedes revisar ${accionables} con «Revisar cambios» antes de guardarlos.`:'Revisa los detalles de cada caso.'} Nada se guarda sin tu confirmación.${pendientes.revisionServicios?.reservas?.length?' Para los servicios y las notas, pulsa «Revisar servicios y notas».':''}</p>`;
-            for(const [indice,registro] of items.entries()){
+            html+=`<div class="haku-actualizacion-sites__historial-metricas"><div><span>Casos pendientes</span><strong>${grupos.length}</strong></div><div><span>Listos para tu revisión</span><strong>${accionables}</strong></div></div>`;
+            html+=`<p class="haku-pendientes-resumen">Hay ${grupos.length} caso${grupos.length===1?'':'s'} por resolver. ${accionables?`Puedes revisar ${accionables} con «Revisar cambios» antes de guardarlos.`:'Revisa los detalles de cada caso.'} Nada se guarda sin tu confirmación.${pendientes.revisionServicios?.reservas?.length?' Para los servicios y las notas, pulsa «Revisar servicios y notas».':''}</p>`;
+            // Mantener todas las acciones por índice. Los cierres no desaparecen
+            // y las diferencias que requieren una decisión se ven primero.
+            const secciones = [
+                ['Requieren revisión', []], ['Listos para revisar en conjunto', []], ['Estadías terminadas', []]
+            ];
+            for(const grupo of grupos){
+                const item=grupo[0][1];
+                const finalizada=item.sistema?.estado_operativo==='checked_out' && !item.alertaOcupacion &&
+                    !['cancelacion','retiro'].includes(item.tipo);
+                secciones[finalizada?2:item.accionable?1:0][1].push(grupo);
+            }
+            for(const [titulo,filas] of secciones){
+              if(!filas.length)continue;
+              const plegable=grupos.length>4;
+              if(plegable)html+='<details class="haiku-pendientes-seccion" '+(filas===secciones[0][1]?'open':'')+'><summary>'+titulo+' ('+filas.length+')</summary>';
+              for(const grupo of filas){
+              if(grupo.length>1){
+                const r=grupo[0][1].actual;
+                html+='<details class="haku-pendiente-item haiku-reparto-grupo" data-haku-caso="'+escapar('grupo-'+r.reparto_grupo.clave)+'"><summary>'+
+                    escapar(r.titular)+' · '+escapar(r.huespedes_grupo)+' huéspedes · Cabañas '+escapar(grupo.map(([,i])=>i.actual.cabana).join(', '))+
+                    '</summary><p>'+escapar(fecha(r.fecha_checkin))+' · Un solo grupo. Falta indicar cuántas personas van a cada cabaña.</p>';
+              }
+              for(const [indice,registro] of grupo){
                 const item=registro.tipo==='modificacion'&&registro.proyecto&&!registro.sistema?
                     {...registro,cambios:lista(registro.cambios).map(c=>({...c,proyecto:registro.proyecto}))}:registro;
                 const r=item.actual||item.anterior||{};
@@ -414,7 +454,11 @@
                 const etiqueta=item.detectado_generacion===pendientes.generacion?'DE ESTA ACTUALIZACIÓN':'PENDIENTE DE UNA ACTUALIZACIÓN ANTERIOR';
                 const comparacionEstadia=comparacionEstadiaPendiente(item);
                 const estadia=comparacionEstadia||`<p>Entrada: ${escapar(fecha(r.fecha_checkin))} · Salida: ${escapar(fecha(r.fecha_checkout))}${r.tipo_estadia==='full_day'?' · Full Day':''}</p>`;
-                html+=`<details class="haku-pendiente-item haku-actualizacion-sites__pendiente ${item.accionable?'':'haku-actualizacion-sites__pendiente--revision'}" data-haku-caso="${escapar(claveCaso(item))}"><summary><span>CAB ${escapar(r.cabana??'—')} · ${escapar(r.titular||'Nombre no indicado')}</span><span aria-hidden="true">⌄</span></summary><div class="haku-pendiente-detalle"><small>${etiqueta}</small>${estadia}${detallePendiente(item,pendientes.generacion,Boolean(comparacionEstadia))}<div class="haku-actualizacion-sites__historial-acciones" style="padding:0;border:0">${item.sistema?.reserva_id?`<button type="button" class="haku-actualizacion-sites__boton" data-haku-ver-reserva="${indice}">Ver reserva</button>`:''}${esAdministrador()&&revisionManual?`<button type="button" class="haku-actualizacion-sites__boton haiku-incorporacion-manual-accion" data-haku-aprobar-pendiente="${indice}">Aprobación manual</button>`:''}</div></div></details>`;
+                html+=`<details class="haku-pendiente-item haku-actualizacion-sites__pendiente ${item.accionable?'':'haku-actualizacion-sites__pendiente--revision'}" data-haku-caso="${escapar(claveCaso(item))}"><summary><span>CAB ${escapar(r.cabana??'—')} · ${escapar(r.titular||'Nombre no indicado')}${item.alertaOcupacion?' · Revisar huéspedes':''}</span><span aria-hidden="true">⌄</span></summary><div class="haku-pendiente-detalle"><small>${etiqueta}</small>${estadia}${detallePendiente(item,pendientes.generacion,Boolean(comparacionEstadia))}<div class="haku-actualizacion-sites__historial-acciones" style="padding:0;border:0">${item.sistema?.reserva_id?`<button type="button" class="haku-actualizacion-sites__boton" data-haku-ver-reserva="${indice}">Ver reserva</button>`:''}${esAdministrador()&&revisionManual?`<button type="button" class="haku-actualizacion-sites__boton haiku-incorporacion-manual-accion" data-haku-aprobar-pendiente="${indice}">Aprobación manual</button>`:''}</div></div></details>`;
+              }
+              if(grupo.length>1)html+='</details>';
+              }
+              if(plegable)html+='</details>';
             }
         }
         const resueltos=lista(pendientes.resueltosDetalle);
@@ -911,7 +955,7 @@
         }catch(_){return extraerCambiosDetectados(resultado,origen);}
     }
     const camposBurbuja = new Set([
-        'estado_confirmacion', 'estado_operativo', 'servicios', 'notas_importantes', 'observaciones_libro'
+        'estado_confirmacion', 'estado_operativo', 'servicios', 'notas_importantes', 'observaciones_libro', 'huespedes_total', 'huespedes_grupo'
     ]);
     const visibleEnBurbuja = cambio => camposBurbuja.has(cambio.campo);
     function hayCambiosBurbuja(resultado) {
@@ -920,6 +964,7 @@
     }
     function registrosBurbuja(registros) {
         return lista(registros).flatMap(item => {
+            if (item.alertaOcupacion) return [{...item,accionable:false,requiereInformeCompleto:true}];
             if (item.tipo !== 'modificacion') return [item];
             const originales = lista(item.cambios);
             const cambios = originales.filter(visibleEnBurbuja);
@@ -1076,14 +1121,17 @@
                     zona.querySelector('[data-haku-revalidar-proyecto]'))?.focus?.({preventScroll:true});
             };
             const renderizarConVista=(pendientes,referencia)=>{
+                const secciones=()=>new Map([...zona.querySelectorAll('.haiku-pendientes-seccion')].map(d=>[d.firstElementChild.textContent.split(' (')[0],d]));
+                const abiertas=secciones();
                 const anteriores=casos(),grupoAbierto=zona.querySelector('.haku-pendientes-resueltos')?.open;
                 const paneles=[...zona.children].filter(n=>n.matches('.haku-libro-preparacion-zona, .haku-libro-revision-servicios-zona'));
                 const foco=doc.activeElement,scroll=mensajes.scrollTop,top=referencia?.getBoundingClientRect().top;
                 zona.innerHTML=renderizarPendientes(pendientes);
                 const actuales=casos(),grupo=zona.querySelector('.haku-pendientes-resueltos');
                 if(grupo)grupo.open=Boolean(grupoAbierto);
+                for(const [titulo,seccion] of secciones())if(abiertas.has(titulo))seccion.open=abiertas.get(titulo).open;
                 for(const [clave,anterior] of anteriores){
-                    const actual=actuales.get(clave),vista=anterior.querySelector('.haku-libro-preparacion-zona');
+                    const actual=actuales.get(clave),vista=anterior.classList.contains('haiku-reparto-grupo')?null:anterior.querySelector('.haku-libro-preparacion-zona');
                     if(actual){
                         actual.open=anterior.open;
                         const detalle=actual.querySelector('.haku-pendiente-comparacion');

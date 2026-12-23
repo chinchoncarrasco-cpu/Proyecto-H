@@ -2971,36 +2971,20 @@ function abrirModalEditarReserva(
     }
 
 
-    const registro =
-        buscarDatosReservaPorId(
-            reservaId
-        );
+    const fichasReservas = JSON.parse(localStorage.getItem("haikuFichaReservas") || "{}");
+    const ficha = fichasReservas[reservaId] || {};
+    // La ficha de una reserva múltiple puede apuntar a otra estadía del
+    // mismo titular. Priorizar la que se acaba de leer por identificador.
+    const elegida = ficha.estadiaId && datosPorFecha?.[ficha.fechaIngreso]?.cabanas?.[ficha.numeroCabana];
+    const registro = elegida && elegida.estadiaId === ficha.estadiaId && elegida.reservaId === reservaId
+        ? { cabana:elegida, fecha:ficha.fechaIngreso, numeroCabana:ficha.numeroCabana }
+        : buscarDatosReservaPorId(reservaId);
 
-
-    if (!registro?.cabana) {
-
-        window.HAIKU_DIALOGOS.aviso("No se encontraron los datos de esta reserva.");
-
+    if (!registro?.cabana || (ficha.estadiaId && registro.cabana.estadiaId !== ficha.estadiaId)) {
+        window.HAIKU_DIALOGOS.aviso("No se pudo identificar la estadía. Vuelve a abrir la ficha.");
         return false;
     }
-
-
-    const cabana =
-        registro.cabana;
-
-
-    const fichasReservas =
-        JSON.parse(
-            localStorage.getItem(
-                "haikuFichaReservas"
-            ) || "{}"
-        );
-
-
-    const ficha =
-        fichasReservas[reservaId] ||
-        {};
-
+    const cabana = registro.cabana;
 
     const fechaIngreso =
         cabana.fechaOrigenReserva ||
@@ -3071,8 +3055,7 @@ function abrirModalEditarReserva(
     };
 
 
-    adultosReserva =
-        Number(cabana.adultos) || 1;
+    adultosReserva = totalSinDesgloseEdicion() ? 0 : Number(cabana.adultos) || 1;
 
     ninosReserva =
         Number(cabana.ninos) || 0;
@@ -3517,6 +3500,12 @@ function calcularNochesReserva(fechaInicio, fechaFin) {
     );
 }
 
+function totalSinDesgloseEdicion() {
+    if (modoFormularioReserva !== "editar") return 0;
+    const total = Number(reservaEditandoOriginal?.cabana?.huespedes_total);
+    return Number.isInteger(total) && total > 0 ? total : 0;
+}
+
 function mostrarSelectorOcupacionReserva(
     tarjeta,
     cabana
@@ -3529,11 +3518,12 @@ function mostrarSelectorOcupacionReserva(
         "reserva-ocupacion-panel";
 
 
+    const total = totalSinDesgloseEdicion();
+    const maximo = total || cabana.capacidad;
     const opcionesAdultos =
         Array.from(
             {
-                length:
-                    cabana.capacidad
+                length: maximo
             },
             (_, indice) =>
                 indice + 1
@@ -3556,8 +3546,7 @@ function mostrarSelectorOcupacionReserva(
     const opcionesNinos =
         Array.from(
             {
-                length:
-                    cabana.capacidad
+                length: maximo
             },
             (_, indice) => indice
         )
@@ -3579,7 +3568,7 @@ function mostrarSelectorOcupacionReserva(
     panel.innerHTML = `
         <div class="reserva-ocupacion-titulo">
 
-            <strong>Huéspedes</strong>
+            <strong>Huéspedes${total ? " · " + total : ""}</strong>
 
             <span>
                 Máximo ${cabana.capacidad}
@@ -3596,6 +3585,7 @@ function mostrarSelectorOcupacionReserva(
             Adultos
 
             <select class="reserva-ocupacion-adultos">
+                ${total ? '<option value="">Sin desglose</option>' : ""}
                 ${opcionesAdultos}
             </select>
         </label>
@@ -3604,6 +3594,7 @@ function mostrarSelectorOcupacionReserva(
             Niños
 
             <select class="reserva-ocupacion-ninos">
+                ${total ? '<option value="">Sin desglose</option>' : ""}
                 ${opcionesNinos}
             </select>
         </label>
@@ -3626,6 +3617,28 @@ function mostrarSelectorOcupacionReserva(
             ".reserva-ocupacion-ninos"
         );
 
+
+    if (total) {
+        // Las dos listas describen el mismo total. La opción vacía conserva
+        // las edades desconocidas si solo se edita otra parte de la reserva.
+        const sincronizar = () => {
+            selectorNinos.disabled = !adultosReserva;
+            selectorNinos.value = adultosReserva ? String(ninosReserva) : "";
+        };
+        selectorAdultos.addEventListener("change", () => {
+            adultosReserva = Number(selectorAdultos.value);
+            ninosReserva = adultosReserva ? total - adultosReserva : 0;
+            sincronizar();
+        });
+        selectorNinos.addEventListener("change", () => {
+            ninosReserva = Number(selectorNinos.value);
+            adultosReserva = selectorNinos.value === "" ? 0 : total - ninosReserva;
+            selectorAdultos.value = adultosReserva ? String(adultosReserva) : "";
+            sincronizar();
+        });
+        sincronizar();
+        return;
+    }
 
     selectorAdultos.addEventListener(
         "change",
@@ -4359,6 +4372,11 @@ function mostrarPasoDetallesReserva() {
     }
 
 
+    const totalEdicion = totalSinDesgloseEdicion();
+    if (totalEdicion > cabana.capacidad) {
+        window.HAIKU_DIALOGOS.aviso(`Son ${totalEdicion} huéspedes y la cabaña admite ${cabana.capacidad}.`);
+        return;
+    }
     const noches =
         calcularNochesReserva(
             fechaLlegadaReserva,
@@ -4398,8 +4416,7 @@ function mostrarPasoDetallesReserva() {
 
 for (
     let numeroAcompanante = 1;
-numeroAcompanante <
-    adultosReserva + ninosReserva;
+numeroAcompanante < (totalEdicion || adultosReserva + ninosReserva);
     numeroAcompanante++
 ) {
 

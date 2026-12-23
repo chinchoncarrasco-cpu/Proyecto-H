@@ -91,7 +91,7 @@
     function reserva(x) {
         if (!x) return null;
         return { ...campos(x, ["titular", "cabana", "fecha_checkin", "fecha_checkout", "tipo_estadia", "noches",
-            "adultos", "ninos", "mascotas", "rut_documento", "correo", "telefono", "estado_confirmacion",
+            "adultos", "ninos", "huespedes_total", "huespedes_grupo", "ocupacion_contradictoria", "mascotas", "rut_documento", "correo", "telefono", "estado_confirmacion",
             "estado_operativo", "estado_reserva", "operador", "fecha_ingreso_libro", "texto_original", "cobertura_pagos"]),
             cabanas: lista(x.cabanas).map(escalar), origen: origen(x.coordenadas_origen || x.origen),
             notasImportantes: textos(x.notas_importantes), notasInterpretacion: textos(x.notas_interpretacion),

@@ -33,8 +33,8 @@
 
         boton.classList.add("haiku-ficha-ocupacion-rapida");
         boton.dataset.haikuOcupacionRapida = "1";
-        boton.title = "Editar adultos, niños y mascotas";
-        boton.setAttribute("aria-label", "Editar adultos, niños y mascotas");
+        boton.title = "Editar ocupación y mascotas";
+        boton.setAttribute("aria-label", "Editar ocupación y mascotas");
 
         actualizarDisponibilidad();
         return boton;
@@ -49,19 +49,8 @@
             modal.dataset.reservaCancelada === "true" ||
             modal.dataset.reservaNoShow === "true";
 
-        boton.hidden = !puedeEditar() || historica;
+        boton.hidden = !puedeEditar() || historica || !modal.dataset.estadiaId;
         boton.disabled = guardando;
-    }
-
-    function ocupacionVisible() {
-        const texto = document.getElementById("ficha-reserva-ocupacion")?.textContent || "";
-        const coincidencia = texto.match(/(\d+)\s*ADL\s*·\s*(\d+)\s*NIÑ\s*·\s*(\d+)\s*MASC/i);
-        if (!coincidencia) return { adultos: 1, ninos: 0, mascotas: 0 };
-        return {
-            adultos: Number(coincidencia[1] || 1),
-            ninos: Number(coincidencia[2] || 0),
-            mascotas: Number(coincidencia[3] || 0)
-        };
     }
 
     function capacidadLocal(numeroCabana) {
@@ -73,127 +62,106 @@
         return 0;
     }
 
-    function actualizarInterfaz({ adultos, ninos, mascotas }) {
-        const resumen = document.getElementById("ficha-reserva-ocupacion");
-        if (resumen) {
-            resumen.textContent = `${adultos} ADL · ${ninos} NIÑ · ${mascotas} MASC`;
-        }
-
-        const esperados = Math.max(0, adultos + ninos - 1);
-        document.querySelectorAll("#ficha-reserva-modal .ficha-acompanante-fila")
-            .forEach(fila => {
-                const numero = Number(fila.dataset.acompananteFila || 0);
-                fila.style.display = numero <= esperados ? "" : "none";
-            });
-    }
-
-    function actualizarCacheLegacy(reservaId, numeroCabana, valores) {
+    function actualizarCache({ reservaId, numeroCabana, estadiaId }, valores) {
         try {
-            if (typeof sincronizarDatosReserva === "function") {
-                sincronizarDatosReserva(reservaId, numeroCabana, "adultos", String(valores.adultos));
-                sincronizarDatosReserva(reservaId, numeroCabana, "ninos", String(valores.ninos));
-                sincronizarDatosReserva(reservaId, numeroCabana, "mascotas", String(valores.mascotas));
-            }
-
-            if (typeof buscarDatosReservaPorId === "function") {
-                const registro = buscarDatosReservaPorId(reservaId);
-                if (registro?.cabana) {
-                    registro.cabana.adultos = String(valores.adultos);
-                    registro.cabana.ninos = String(valores.ninos);
-                    registro.cabana.mascotas = String(valores.mascotas);
+            // Una misma reserva puede contener varias cabañas o tramos.
+            if (typeof datosPorFecha !== "undefined") {
+                for (const dia of Object.values(datosPorFecha)) {
+                    const c = dia?.cabanas?.[numeroCabana];
+                    if (c?.reservaId === reservaId && c.estadiaId === estadiaId) Object.assign(c, valores);
                 }
+                if (typeof guardarDatos === "function") guardarDatos();
             }
-
             const fichas = JSON.parse(localStorage.getItem("haikuFichaReservas") || "{}");
-            fichas[reservaId] = {
-                ...(fichas[reservaId] || {}),
-                adultos: valores.adultos,
-                ninos: valores.ninos,
-                mascotas: valores.mascotas
-            };
+            if (fichas[reservaId]?.estadiaId !== estadiaId) return;
+            Object.assign(fichas[reservaId], valores);
             localStorage.setItem("haikuFichaReservas", JSON.stringify(fichas));
         } catch (error) {
-            console.warn("HAIKU · No fue posible actualizar cache de ocupación:", error);
+            console.warn("HAIKU · No fue posible actualizar la copia de ocupación.", error);
         }
+    }
+
+    function solicitarOcupacion({ antes, tipo, numeroCabana }, limite) {
+        const contexto = `Reserva · CAB ${numeroCabana}`;
+        // Las fichas con detalle lo conservan. Full Day requiere adultos.
+        if (antes.adultos || antes.ninos || tipo !== "alojamiento") {
+            return window.HAIKU_DIALOGOS.ocupacion(antes, limite, contexto);
+        }
+        const max = limite || 32767;
+        return window.HAIKU_DIALOGOS.formulario({
+            titulo:"Editar ocupación", contexto, accion:"Guardar ocupación",
+            campos:[
+                {nombre:"huespedes_total", etiqueta:"Huéspedes totales", tipo:"number", min:1, max, obligatorio:true, valor:antes.huespedes_total},
+                {nombre:"mascotas", etiqueta:"Mascotas", tipo:"number", min:0, max:32767, obligatorio:true, valor:antes.mascotas},
+                {nombre:"adultos", etiqueta:"Adultos", tipo:"number", min:1, max, placeholder:"—"},
+                {nombre:"ninos", etiqueta:"Niños", tipo:"number", min:0, max, placeholder:"—"}
+            ],
+            aviso:"Si solo conoces el total, deja adultos y niños en blanco." +
+                (limite ? ` La cabaña admite hasta ${limite} huéspedes.` : ""),
+            validar(v) {
+                if (!v.adultos && !v.ninos) return null;
+                if (!v.adultos || !v.ninos) return {
+                    campo:v.adultos ? "ninos" : "adultos",
+                    mensaje:"Completa ambos campos o deja los dos en blanco."
+                };
+                if (Number(v.adultos) + Number(v.ninos) !== Number(v.huespedes_total))
+                    return {campo:"huespedes_total", mensaje:"La suma de adultos y niños debe coincidir con el total."};
+                return null;
+            }
+        });
     }
 
     async function editarOcupacion() {
         if (guardando) return;
-        if (!puedeEditar()) {
-            window.HAIKU_DIALOGOS.aviso("Tu usuario no tiene permiso para editar reservas.");
-            return;
-        }
-
         const modal = document.getElementById("ficha-reserva-modal");
-        const reservaId = String(modal?.dataset?.reservaId || "");
-        const numeroCabana = String(modal?.dataset?.numeroCabana || "");
-        if (!reservaId || !numeroCabana) return;
-
-        const actual = ocupacionVisible();
-
-        const ocupacion = await window.HAIKU_DIALOGOS.ocupacion(actual, capacidadLocal(numeroCabana), `Reserva · CAB ${numeroCabana}`);
-        if (ocupacion === null) return;
-        const respuestaAdultos = ocupacion.adultos;
-        const respuestaNinos = ocupacion.ninos;
-        const respuestaMascotas = ocupacion.mascotas;
-
-        const valores = {
-            adultos: Number(respuestaAdultos),
-            ninos: Number(respuestaNinos),
-            mascotas: Number(respuestaMascotas)
-        };
-
-        const validos =
-            Number.isInteger(valores.adultos) &&
-            Number.isInteger(valores.ninos) &&
-            Number.isInteger(valores.mascotas) &&
-            valores.adultos >= 1 &&
-            valores.ninos >= 0 &&
-            valores.mascotas >= 0;
-
-        if (!validos) {
-            window.HAIKU_DIALOGOS.aviso("Ingresa cantidades válidas. Debe existir al menos un adulto.");
-            return;
-        }
+        const copia = modal?.dataset.ocupacionFicha;
+        if (!copia || modal.hidden) return;
+        const ficha = JSON.parse(copia);
+        const { reservaId, estadiaId, numeroCabana, antes } = ficha;
+        const vigente = () => modal.dataset.ocupacionFicha === copia && !modal.hidden &&
+            modal.dataset.reservaId === reservaId && modal.dataset.estadiaId === estadiaId &&
+            modal.dataset.numeroCabana === numeroCabana && modal.dataset.reservaCancelada !== "true" &&
+            modal.dataset.reservaNoShow !== "true" && puedeEditar();
+        if (!reservaId || !estadiaId || !vigente()) return;
 
         const capacidad = capacidadLocal(numeroCabana);
-        if (capacidad > 0 && valores.adultos + valores.ninos > capacidad) {
-            window.HAIKU_DIALOGOS.aviso(`La cabaña admite un máximo de ${capacidad} personas entre adultos y niños.`);
+        const v = await solicitarOcupacion(ficha, capacidad);
+        if (!v || !vigente() || guardando) return;
+        const sinEdades = v.adultos === "" && v.ninos === "";
+        const adultos = sinEdades ? null : Number(v.adultos);
+        const ninos = sinEdades ? null : Number(v.ninos);
+        const mascotas = Number(v.mascotas);
+        const total = Number(v.huespedes_total ?? (adultos + ninos));
+        const cantidad = n => Number.isInteger(n) && n >= 0 && n <= 32767;
+        const desgloseValido = sinEdades
+            ? ficha.tipo === "alojamiento" && !antes.adultos && !antes.ninos
+            : cantidad(adultos) && adultos >= 1 && cantidad(ninos) && adultos + ninos === total;
+        if (!desgloseValido || !cantidad(mascotas) || !cantidad(total) || total < 1 || (capacidad && total > capacidad)) {
+            window.HAIKU_DIALOGOS.aviso("Revisa las cantidades y la capacidad de la cabaña.");
             return;
         }
-
         guardando = true;
         actualizarDisponibilidad();
-
         try {
-            const { error } = await cliente.rpc("haiku_actualizar_ocupacion_reserva", {
-                p_reserva_id: reservaId,
-                p_adultos: valores.adultos,
-                p_ninos: valores.ninos,
-                p_mascotas: valores.mascotas
+            const { data, error } = await cliente.rpc("haiku_actualizar_ocupacion_estadia_v1", {
+                p_reserva_id:reservaId, p_estadia_id:estadiaId, p_antes:antes,
+                p_huespedes_total:sinEdades ? total : null,
+                p_adultos:adultos, p_ninos:ninos, p_mascotas:mascotas
             });
             if (error) throw error;
-
-            actualizarCacheLegacy(reservaId, numeroCabana, valores);
-            actualizarInterfaz(valores);
-
-            try {
-                if (typeof actualizarOcupacionFicha === "function") {
-                    actualizarOcupacionFicha(valores, true);
-                }
-            } catch {}
-
+            if (data?.estadia_id !== estadiaId || data?.reserva_id !== reservaId || data.estadias_actualizadas !== 1)
+                throw Error("No se pudo verificar el cambio. Vuelve a abrir la ficha.");
+            if (vigente()) {
+                const valores = { adultos:data.adultos ?? 0, ninos:data.ninos ?? 0, mascotas:data.mascotas,
+                    huespedes_total:data.huespedes_total };
+                actualizarCache(ficha, valores);
+                window.haikuMostrarOcupacionFichaV2(modal, { ...valores, id:estadiaId, tipo_estadia:ficha.tipo });
+            }
             try { cargarCabanasDia?.(fechaSeleccionada); } catch {}
             try { actualizarResumenDia?.(fechaSeleccionada); } catch {}
             try { generarResumenOperativo?.(fechaSeleccionada); } catch {}
-
-            Promise.resolve()
-                .then(() => window.haikuSincronizarReservasSupabase?.())
-                .catch(() => {});
-
-            console.info("HAIKU · Ocupación rápida actualizada:", reservaId, valores);
+            Promise.resolve().then(() => window.haikuSincronizarReservasSupabase?.()).catch(() => {});
         } catch (error) {
-            console.error("HAIKU · No fue posible actualizar ocupación rápida:", error);
             window.HAIKU_DIALOGOS.aviso(error?.message || "No fue posible guardar la ocupación.");
         } finally {
             guardando = false;
@@ -219,13 +187,19 @@
                 actualizarDisponibilidad();
             }).observe(modal, {
                 attributes: true,
-                attributeFilter: ["hidden", "data-reserva-id", "data-reserva-cancelada", "data-reserva-no-show"]
+                attributeFilter: ["hidden", "data-reserva-id", "data-estadia-id", "data-reserva-cancelada", "data-reserva-no-show"]
             });
         }
     }
 
     const estilo = document.createElement("style");
     estilo.textContent = `
+        @media (min-width:601px) {
+            html body .hk-dialogo-campos.varios:has(input[name="huespedes_total"]) {
+                grid-template-columns:repeat(2,minmax(0,1fr));
+            }
+        }
+        .haiku-ficha-ocupacion-rapida[hidden] {display:none}
         .haiku-ficha-ocupacion-rapida {
             width:18px;height:18px;flex:0 0 18px;
             display:inline-flex;align-items:center;justify-content:center;

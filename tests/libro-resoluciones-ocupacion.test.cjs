@@ -54,7 +54,8 @@ test('huéspedes en el Libro evitan completar ocupación; sin cantidad conserva 
   assert.equal(Boolean(h.boton('Completar ocupación')),necesita,texto);
   if(!necesita){
    const items=h.Q.serializarIncorporacion(await preparar(h,[reserva]));
-   assert.equal(items.length,1);assert.equal(items[0].estadias[0].datos.adultos,2);
+   assert.equal(items.length,1);assert.equal(items[0].estadias[0].datos.adultos,null);
+   assert.equal(items[0].estadias[0].datos.huespedes_total,2);
    assert.equal(items[0].estadias[0].datos.mascotas,1);assert.equal(h.reads(),0);
   }
   assert.equal(h.writes(),0);

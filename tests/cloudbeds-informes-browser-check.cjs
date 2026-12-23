@@ -327,6 +327,7 @@ async function prepararPagosLote(page,tema){
             const escrituras = await page.evaluate(()=>escriturasLote);
             assert.equal(escrituras.length,1);
             assert.equal(escrituras[0].nombre,"haiku_crear_lote_listado_cloudbeds_asistente_v2");
+            assert.ok(escrituras[0].args.p_reservas.every(r => r.huespedes_total===2 && r.adultos===null && r.ninos===null));
             assert.deepEqual(escrituras[0].args.p_reservas.map(r=>r.cloudbeds_id),["9000000000001","9000000000003"]);
             assert.equal(await dos.isChecked(),true,"la selección pendiente se conserva después de aplicar el resto");
             assert.equal(await uno.isChecked(),false);
@@ -458,6 +459,31 @@ async function prepararPagosLote(page,tema){
             await confirmarSeleccion.click();
             await lote.getByText(/Cambió una reserva o su respaldo/).waitFor();
             assert.equal(await page.evaluate(()=>escriturasPagos.length),0,"revalida los importes antes de escribir");
+            assert.deepEqual(errores, []);
+            await page.evaluate(async () => {
+                const entrada="2026-12-24", salida="2026-12-26", titular="Amalia Robles";
+                const filas = [5,4].map((personas,i)=>({
+                    id:String(9700000000001+i), titular, tipo:"reserva", desdeListado:true, resumenReservas:true,
+                    soloLectura:true, entrada,salida, estado:"confirmada", cabana:8+i,cabanas:[8+i],personas,
+                    origenes:[{archivo:"Reservas.pdf",pagina:2,fila:i+1}]
+                }));
+                const reservas = filas.map(f=>({cabana:f.cabana, titular, adultos:3,ninos:1,fecha_checkin:entrada,
+                    fecha_checkout:salida,geometria_inequivoca:true,estado_confirmacion:"confirmada_por_color"}));
+                const libro = {hojas:[{hoja:"Dic26",cobertura:{geometria:true},fechas:[entrada,salida],reservas}]};
+                const comparadas = HAIKU_CLOUDBEDS_INFORMES_V1.comparar(filas, {libro,proyecto:{disponible:true,reservas:[]}});
+                await HAIKU_ASISTENTE_CLOUDBEDS_INFORMES_V1.montar(document.querySelector("#informe"), {
+                    filas:comparadas, documentos:[], errores:[], hojas:["Dic26"], proyectoDisponible:true,
+                    fuenteLibro:{generacion:1}, autor:"operador"
+                });
+            });
+            await informe.getByRole("combobox", {name:"Resultado de comparación"}).selectOption("ocupacion");
+            const conflicto = informe.locator(".haku-cloudbeds-informes__fila");
+            assert.equal(await conflicto.count(),1);
+            assert.match(await conflicto.locator("summary").innerText(), /Huéspedes · Libro 4 · Cloudbeds 5/);
+            await conflicto.locator("summary").click();
+            assert.equal(await informe.getByRole("checkbox").count(),0);
+            assert.equal(await informe.getByRole("button",{name:/incorporar|confirmar/i}).count(),0);
+            assert.ok(await conflicto.evaluate(el=>el.scrollWidth<=el.clientWidth+1));
             assert.deepEqual(errores, []);
             await page.close();
             console.log("Cloudbeds · navegación comprobada a "+width+" px en tema "+tema);

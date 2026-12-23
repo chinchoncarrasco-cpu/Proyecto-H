@@ -1,0 +1,148 @@
+const { test } = require("node:test");
+const assert = require("node:assert/strict");
+require("../js/haiku-libro-semantica-v1.js");
+const api = require("../js/haiku-cloudbeds-informes-v1.js");
+
+const entrada = "2026-12-24", salida = "2026-12-26";
+const nombre = "Amalia Robles";
+const fila = {tipo:"reserva", id:"9000000000001", cabana:8, cabanas:[8], personas:5,
+    titular:nombre, entrada,salida, noches:2,estado:"confirmada", resumenReservas:true,desdeListado:true,
+    total:120000, pagado:0, saldo:120000, devolucion:0, origenes:[{archivo:"ejemplo.xlsx", fila:2}]};
+const estadia = {entrada,salida,titular:nombre,cabana:8,estado:"confirmada",estadiaId:"E",reservaId:"H"};
+const libro = {cabana:8, fecha_checkin:entrada, fecha_checkout:salida, titular:nombre,
+    estado_confirmacion:"confirmada_por_color", noches:2,geometria_inequivoca:true};
+function comparar(r, celdas, proyecto=[]) {
+    return api.comparar([r], {proyecto:{disponible:true,reservas:proyecto},
+        libro:{hojas:[{hoja:"Dic26", cobertura:{geometria:true}, fechas:[entrada,salida],
+            reservas:celdas.map(celda=>({...libro,...celda}))}]}})[0];
+}
+const ocupacion = r => r.diferencias?.find(d=>d.campo==="huéspedes");
+
+test("Un adulto y los menores cuentan en el total. Una diferencia real sigue visible con cobro de Airbnb", () => {
+    const r = comparar({...fila,canal:"Airbnb (API)",pagado:120000,saldo:0,cobraHotel:false},
+        [{adultos:3,ninos:1}], [{...estadia,huespedes_total:5,adultos:0,ninos:0}]);
+    assert.deepEqual(ocupacion(r.libro),{campo:"huéspedes",cloudbeds:"5",fuente:"4"});
+    assert.equal(r.libro.estado,"dato_distinto");
+    assert.equal(r.proyecto.estado,"coincide");
+    assert.equal(r.cobroAirbnb,true);
+    assert.equal(r.propuestaReserva,null);
+});
+
+test("Si los totales coinciden no importa que falte el detalle de edad. La creación mantiene esa distinción", () => {
+    const tres = {...fila,personas:3};
+    const r = comparar(tres,[{huespedes_total:3}],[{...estadia,adultos:2,ninos:1}]);
+    assert.equal(r.libro.estado,"coincide");
+    assert.equal(r.proyecto.estado,"coincide");
+    for(const celdas of [[],[{huespedes_total:3,adultos:null,ninos:null}]]){
+        const p = comparar(tres,celdas).propuestaReserva;
+        assert.equal(p.tipo,"crear");
+        assert.equal(p.datos.huespedes_total,3);
+        assert.equal(p.datos.adultos,null);
+        assert.equal(p.datos.ninos,null);
+    }
+    const conocida = comparar(tres,[{adultos:2,ninos:1}]).propuestaReserva;
+    assert.equal(conocida.datos.adultos,2);
+    assert.equal(conocida.datos.ninos,1);
+    assert.equal(conocida.datos.huespedes_total,undefined);
+});
+
+test("Una diferencia de ocupación impide proponer alta o confirmación sin descartar otros cambios", () => {
+    const otra = {huespedes_total:4};
+    assert.equal(comparar(fila,[otra]).propuestaReserva,null);
+    assert.equal(comparar(fila,[{huespedes_total:5,ocupacion_contradictoria:true}]).propuestaReserva,null);
+    const r = comparar(fila,[{adultos:5}],[{...estadia,estado:"pendiente",huespedes_total:4}]);
+    assert.deepEqual(r.proyecto.diferencias.map(d=>d.campo),["estado","huéspedes"]);
+    assert.equal(r.propuestaReserva,null);
+    assert.equal(comparar({...fila,fullDay:true},[{huespedes_total:5}]).propuestaReserva,null);
+});
+
+test("Identidad incierta, fechas distintas y ausencia de evidencia no se informan como discrepancias de personas", () => {
+    for (const entradaLibro of [{}, {geometria_inequivoca:false,adultos:4}, {adultos:4, titular:"Inés Vergara"},
+        {adultos:4,fecha_checkout:"2026-12-27"}, {huespedes_grupo:19}]) {
+        assert.equal(ocupacion(comparar(fila,[entradaLibro]).libro),undefined);
+    }
+});
+
+test("Un solo total de grupo, reparto local y discrepancia de la reserva completa", () => {
+    const cabanas = [7,8,9,11];
+    const grupo = {...fila,multiple:true,cabana:null,cabanas,cantidadCabanas:4,personas:19,noches:8};
+    const celdas = cabanas.map(cabana=>({cabana,huespedes_grupo:19}));
+    const ok = comparar(grupo,celdas);
+    assert.equal(ocupacion(ok.libro),undefined);
+    assert.equal(ok.libro.estado,"informativo");
+    assert.ok(!ok.propuestaReserva);
+    const revisar = comparar({...grupo,personas:18},celdas);
+    assert.deepEqual(revisar.libro.diferencias,[{campo:"huéspedes",cloudbeds:"18",fuente:"19"}]);
+    const dos = {...grupo,cabanas:[6,7],cantidadCabanas:2,personas:7,noches:4};
+    const reparto = [{cabana:6,huespedes_grupo:7,huespedes_total:2},{cabana:7,huespedes_grupo:7,huespedes_total:5}];
+    assert.equal(ocupacion(comparar(dos,reparto).libro),undefined);
+    assert.equal(ocupacion(comparar(dos,[reparto[0],{...reparto[1],huespedes_total:6}]).libro).fuente,"Cifras incompatibles");
+    const iguales = dos.cabanas.map(cabana=>({cabana,huespedes_total:2}));
+    assert.equal(ocupacion(comparar(dos,iguales).libro).fuente,"4");
+    assert.equal(ocupacion(comparar(dos,[iguales[0]]).libro),undefined);
+});
+
+const cabeceras = [
+    ["Check-In Date","Reservation Source","Reservation Origin","Reservation Number","Booked Room Types",
+        "Primary Guest Full Name","Grand Total","Reservation Paid Amount","Reservation Balance Due",
+        "Reservation Total Room Revenue","Reservation Room Nights","Reservation Guest Count"],
+    ["Check-Out Date","Reservation Status","Third Party Confirmation Number","Booking Date Time - Property",
+        "Booking Window","Hotel Collect Booking Flag","Rate Plans - Private Names","Rate Plans - Public Names",
+        "Rate Plans - Channel Names","Cancel for Any Reason (CFAR)"]
+];
+function pagina(numero,total,bloque,valores) {
+    const items = [{x:0,y:594,str:"Page "+numero+" / "+total},{x:10,y:594,str:"Generated on: test"}];
+    const nombre = "Reservations by Reservation Source and Origin";
+    if (bloque === null) items.push({x:10,y:30,str:nombre});
+    else {
+        items.push({x:10,y:62,str:nombre+" — columns "+(bloque ? "13–22" : "1–12")+" of 22"});
+        [cabeceras[bloque],...valores].forEach((celdas,i)=>celdas.forEach((v,j)=>
+            v.split("|").forEach((str,k)=>items.push({x:39+j*60,y:79+i*32+k*9,str}))));
+    }
+    return {items,height:612,width:792};
+}
+test("El PDF horizontal empareja bloques con paginaciones distintas, excluye portada y solo permite comparar", () => {
+    const cab = [entrada,"Web","-","9000000000001","Cabaña Dos|Ambientes (8)","Amalia|Robles","120000.0","0.0","120000.0","100840.0","2","5"];
+    const otra = cab.map((v,j)=>({3:"9000000000002",4:"Cabaña Deluxe",11:"3"})[j]??v);
+    const estado = [salida,"Confirmed","-","-","0","Yes","Base","Base","-","-"];
+    const paginas = [pagina(1,4,null),pagina(2,4,0,[cab]),pagina(3,4,0,[otra]),pagina(4,4,1,[estado,estado])];
+    assert.equal(api.esPDFReservasPorCanal(paginas), true);
+    assert.equal(api.esPDFReservasPorCanal([paginas[0]]), false);
+    const resultado = api.preparar([api.parsearPDF(paginas,"ejemplo.pdf")]);
+    assert.equal(resultado.length,2);
+    assert.deepEqual(resultado.map(x=>[x.cabana,x.personas,x.total]),[[8,5,120000],[5,3,120000]]);
+    assert.equal(resultado[0].titular,nombre);
+    assert.equal(resultado[0].soloLectura,true);
+    assert.deepEqual(resultado[0].origenes.map(o=>o.pagina),[2,4]);
+    assert.equal(ocupacion(comparar(resultado[0],[{adultos:3,ninos:1}]).libro).fuente,"4");
+    assert.equal(comparar({...resultado[0],devolucion:0},[{adultos:5}]).propuestaReserva,null);
+    for(const ultima of [pagina(4,4,1,[estado]),pagina(4,4,1,[[entrada,...estado.slice(1)],estado]),pagina(4,9,1,[estado,estado])]){
+        assert.throws(()=>api.parsearPDF([...paginas.slice(0,3),ultima],"cortado.pdf"),/dos secciones/);
+    }
+});
+
+test("Dos tramos con idéntica evidencia y estado distinto conservan la revisión, sin duplicar huéspedes ni unir pagos", () => {
+    const cabanas = [1,4,6], ingreso = "2026-12-31", corte = "2027-01-01", egreso = "2027-01-02";
+    const grupo = {...fila, entrada:ingreso, salida:egreso, multiple:true, cabana:null, cabanas,
+        cantidadCabanas:3, personas:9,noches:6};
+    const hojas = ["Dic26","Ene27"].map((hoja,i)=>({
+        hoja, fechas:[i ? corte : ingreso], cobertura:{geometria:true},
+        reservas:cabanas.map(cabana=>({
+            id:hoja+"!C"+cabana, tipo_estadia:"alojamiento", titular:nombre,cabana,hoja,geometria_inequivoca:true,
+            fecha_checkin:i ? corte : ingreso, fecha_checkout:i ? egreso : corte, noches:1,
+            fechas_ocupadas:[i ? corte : ingreso], fecha_ingreso_libro:"2026-12-07",
+            coordenadas_origen:{hoja,celda:"C"+cabana},texto_original:nombre+" // 7ADL 3KID",
+            huespedes_grupo:10, reparto_grupo:{cabanas,conflicto:false},
+            estado_confirmacion:i ? "pendiente_por_color" : "confirmada_por_color"
+        }))
+    }));
+    const cruzar = () => api.comparar([grupo],{libro:{hojas},proyecto:{disponible:true,reservas:[]}})[0];
+    const r = cruzar();
+    assert.equal(r.continuidadLibroPendiente,true);
+    assert.deepEqual(ocupacion(r.libro),{campo:"huéspedes",cloudbeds:"9",fuente:"10"});
+    assert.ok(!r.propuestaReserva && !r.pagoIncorporable);
+    hojas[1].reservas[1].texto_original+=" // Modificada";
+    assert.equal(ocupacion(cruzar().libro),undefined);
+    hojas[1].reservas.pop();
+    assert.equal(ocupacion(cruzar().libro),undefined);
+});

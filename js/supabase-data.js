@@ -111,7 +111,7 @@
         const { data, error } = await cliente
             .from("reserva_estadias")
             .select(
-                "id,reserva_id,fecha_ingreso,fecha_salida,adultos,ninos,mascotas,tipo_estadia,estado_estadia,hora_ingreso_prevista,checkin_realizado_en,checkout_realizado_en"
+                "id,reserva_id,fecha_ingreso,fecha_salida,adultos,ninos,huespedes_total,mascotas,tipo_estadia,estado_estadia,hora_ingreso_prevista,checkin_realizado_en,checkout_realizado_en"
             )
             .in("id", ids);
 
@@ -186,6 +186,7 @@
         tr.dataset.resumenEstadiaId = fila.estado_operativo === "sale-libre"
             ? fila.salida_estadia_id || "" : estadia?.id || "";
 
+        tr.dataset.resumenHuespedesTotal = String(estadia?.huespedes_total || "");
         const adultos = tr.querySelector('[data-campo="adultos"]');
         const ninos = tr.querySelector('[data-campo="ninos"]');
         const mascotas = tr.querySelector('[data-campo="mascotas"]');
@@ -220,6 +221,7 @@
                 ? {
                     reservaId: estadia.reserva_id || "ocupada",
                     estado: fila.estado_operativo,
+                    huespedes_total: estadia.huespedes_total,
                     adultos: estadia.adultos,
                     ninos: estadia.ninos,
                     mascotas: estadia.mascotas

@@ -60,7 +60,7 @@
                 ].filter(Boolean).join(' · ')||'Revisa el antes y el después.'};
             }
         }
-        const numeros={cabana:'Cabaña',noches:'Noches',adultos:'Adultos',ninos:'Niños',mascotas:'Mascotas'};
+        const numeros={cabana:'Cabaña',noches:'Noches',huespedes_total:'Huéspedes',huespedes_grupo:'Huéspedes del grupo',adultos:'Adultos',ninos:'Niños',mascotas:'Mascotas'};
         if (c.campo==='fecha_checkin'||c.campo==='fecha_checkout') return {etiqueta:'Fecha',texto:`${c.campo==='fecha_checkin'?'Entrada':'Salida'}: ${cambioFecha(c.antes,c.ahora)}`};
         if (numeros[c.campo]) {const numero=v=>/^\d+$/.test(String(v))?String(v):'Sin dato';return {etiqueta:numeros[c.campo],texto:`${numero(c.antes)} → ${numero(c.ahora)}`};}
         if (c.campo==='notas_importantes') {
@@ -81,6 +81,7 @@
         reservaAusente:['reserva que ya no aparece','reservas que ya no aparecen'],
         posibleRetiro:['reserva por verificar','reservas por verificar'],
         servicio:['cambio de servicio','cambios de servicio'],
+        huespedes:['diferencia de huéspedes','diferencias de huéspedes'],
         estadia:['cambio de estadía','cambios de estadía']
     };
     const fechaServicio=s=>s?.fecha_servicio||s?.fecha;
@@ -118,6 +119,9 @@
         };
         for(const x of lista(r.cancelaciones_confirmadas))agregar('cancelacion',porOrigen.get(x));
         for(const x of lista(r.ya_no_aparecen))agregar(reservaPorVerificar(r,x)?'posibleRetiro':'reservaAusente',porOrigen.get(x));
+        for(const x of [...lista(r.nuevas),...lista(r.modificadas)]){
+            if(x.alertaOcupacion)agregar('huespedes',porOrigen.get(x));
+        }
         for(const x of lista(r.modificadas)){
             const caso=porOrigen.get(x);
             for(const {tipo,titulo,detalles} of avisosDeServicios(x))agregar(tipo,{...caso,titulo,detalles});
@@ -139,6 +143,10 @@
             casos.push(caso);porOrigen.set(origen,caso);
         };
         for(const x of lista(r.nuevas)) {
+            if(x.alertaOcupacion){
+                agregar(x,'Revisar huéspedes',x.actual,[{etiqueta:'Ocupación',texto:x.alertaOcupacion}]);
+                continue;
+            }
             const abonos = lista(r.abonos).filter(a => a.nueva && a.nueva === x.actual?.id);
             const detalles = [{etiqueta:'Estadía',texto:`${fechaCorta(x.actual?.fecha_checkin,true)} → ${fechaCorta(x.actual?.fecha_checkout,true)}`}];
             const asociados = abonos.filter(a => ['reserva_nueva','asociado'].includes(a.estado)).length;
@@ -153,6 +161,7 @@
         }
         for(const x of lista(r.modificadas)) {
             const cambios=lista(x.cambios),detalles=cambios.slice(0,3).map(detalleCambio);
+            if(x.alertaOcupacion)detalles.unshift({etiqueta:'Revisar huéspedes',texto:x.alertaOcupacion});
             if(cambios.length>3)detalles.push({etiqueta:'Además',texto:`${cambios.length-3} ${cambios.length===4?'cambio':'cambios'} más en el informe.`});
             agregar(x,pendienteAnterior(x)?'Cambio pendiente':'Cambió una reserva',x.actual,
                 detalles.length?detalles:[{etiqueta:'Reserva',texto:'Cambió la información de la reserva.'}]);
@@ -180,6 +189,7 @@
         const grupos=root.HAIKU_ASISTENTE_LIBRO_PRIORIDAD_V1?.clasificar?.(r,{incluirOrigen:true,formatearAviso})?.grupos;
         const describirCaso=x=>{
             const conocido=porOrigen.get(x.origen);
+            if(conocido&&x.origen?.alertaOcupacion)return conocido;
             if(conocido)return x.tipo==='modificada'&&lista(x.origen.cambios).length
                 ? {...conocido,detalles:x.origen.cambios.map(detalleCambio)}:conocido;
             const titular=detalleTitularAmbiguo?.(x.origen);
@@ -1123,11 +1133,18 @@
                     for(const b of botonesIncorporar){b.textContent='Incorporando…';b.setAttribute('aria-busy','true');}
                     try{
                         const fin=await api.incorporarDesdeAviso(resultado,mostrarProgreso),resumen=resumenGuardado(fin);
-                        const pendientes=lista(fin?.pendientes);finalizado=true;
+                        // El recibo del aviso automático no debe volver a desplegar la
+                        // lista de ingresos. Los casos siguen disponibles en el informe.
+                        const restantes=lista(fin?.pendientes);
+                        const pendientes=resultado?.soloNovedades?[]:restantes;finalizado=true;
                         vistaCambios.hidden=true;
                         if(vistaFechas)vistaFechas.hidden=true;
                         if(resumen)mostrarRecibo(fin,resumen);
                         else estadoGuardado.textContent=pendientes.length?'Quedan cambios por revisar.':resultado?.soloNovedades?'Revisión terminada sin nuevos cambios guardados.':'Ingresos de este aviso revisados.';
+                        if(resultado?.soloNovedades&&restantes.length){
+                            const aviso=restantes.length===1?'Queda 1 caso por revisar.':`Quedan ${restantes.length} casos por revisar.`;
+                            nodo(estadoGuardado,'p','haku-libro-auto__aviso',aviso+' Abre «Ver informe» para revisarlo'+(restantes.length===1?'':'s')+'.');
+                        }
                         bloquePendientes.hidden=!pendientes.length;
                         presentarPendientes(bloquePendientes,pendientes);
                         posicionarAviso();cuerpoAviso.scrollTop=0;

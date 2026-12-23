@@ -211,9 +211,8 @@
             haikuFuente: "supabase",
             reservaId: reserva.id,
             titular: reserva.titular_nombre || "",
-            adultos: Number(estadia.adultos || 0),
-            ninos: Number(estadia.ninos || 0),
-            mascotas: Number(estadia.mascotas || 0),
+            estadiaId: estadia.id,
+            ...cantidadesEstadia(estadia),
             noches: cantidadNoches,
             fechaOrigenReserva: String(estadia.fecha_ingreso).slice(0,10),
             fechaIngresoReserva: String(estadia.fecha_ingreso).slice(0,10),
@@ -250,6 +249,8 @@
             numeroCabana: String(estadia.cabana_numero),
             fechaIngreso: base.fechaOrigenReserva,
             noches: cantidadNoches,
+            estadiaId: estadia.id,
+            huespedes_total: base.huespedes_total,
             adultos: base.adultos,
             ninos: base.ninos,
             mascotas: base.mascotas,
@@ -429,6 +430,52 @@
         });
     }
 
+    function cantidadesEstadia(estadia) {
+        return {
+            huespedes_total: estadia.huespedes_total == null ? null : Number(estadia.huespedes_total),
+            adultos: Number(estadia.adultos || 0),
+            ninos: Number(estadia.ninos || 0),
+            mascotas: Number(estadia.mascotas || 0)
+        };
+    }
+
+    function mostrarOcupacion(modal, estadia) {
+        const antes = cantidadesEstadia(estadia);
+        const { huespedes_total, adultos, ninos, mascotas } = antes;
+        const total = huespedes_total ?? (adultos + ninos);
+        // El editor conserva la identidad y el valor leído, sin extraerlos del texto.
+        if (modal) {
+            modal.dataset.estadiaId = String(estadia.id || "");
+            modal.dataset.ocupacionFicha = JSON.stringify({
+                reservaId: modal.dataset.reservaId, estadiaId: modal.dataset.estadiaId,
+                numeroCabana: modal.dataset.numeroCabana, tipo: estadia.tipo_estadia, antes
+            });
+        }
+        const resumen = document.getElementById("ficha-reserva-ocupacion");
+        if (resumen) {
+            const personas = total === 1 ? "1 huésped" : total ? `${total} huéspedes` : "Sin ocupación indicada";
+            resumen.textContent = adultos
+                ? `${adultos} ADL · ${ninos} NIÑ · ${mascotas} MASC`
+                : `${personas} · Sin desglose · ${mascotas} MASC`;
+        }
+        for (let i=1; i<=5; i++) {
+            const campo = document.getElementById(`ficha-acompanante-${i}`);
+            const fila = campo?.closest(".ficha-acompanante-fila");
+            // No esconder un nombre ya registrado si se corrige el total.
+            if (fila) fila.style.display = i < total || campo.value ? "" : "none";
+        }
+    }
+    window.haikuMostrarOcupacionFichaV2 = mostrarOcupacion;
+
+    function elegirTramo(ficha, numeroCabana, estadiaId) {
+        const candidatas = (ficha.estadias || []).filter(e =>
+            String(e.cabana_numero) === String(numeroCabana) &&
+            (!estadiaId || String(e.id) === String(estadiaId)));
+        if (candidatas.length !== 1) throw new Error("No se puede identificar una única estadía para esta cabaña.");
+        const primera = candidatas[0];
+        return { ...ficha, estadias: [primera, ...ficha.estadias.filter(e => e !== primera)] };
+    }
+
     function pintarFicha(ficha) {
         const reserva = ficha.reserva;
         const estadia = ficha.estadias?.[0];
@@ -465,17 +512,6 @@
             modal.dataset.reservaNoShow = reserva.estado_reserva === "no_show" ? "true" : "false";
         }
 
-        const ocupacion = {
-            adultos: Number(estadia.adultos || 0),
-            ninos: Number(estadia.ninos || 0),
-            mascotas: Number(estadia.mascotas || 0)
-        };
-        try {
-            if (typeof actualizarOcupacionFicha === "function") {
-                actualizarOcupacionFicha(ocupacion, false);
-            }
-        } catch {}
-
         const superior = document.getElementById("ficha-reserva-acompanante-principal");
         if (superior) {
             if (acompanantes[0]) {
@@ -489,15 +525,10 @@
 
         for (let i=1; i<=5; i++) {
             const campo = document.getElementById(`ficha-acompanante-${i}`);
-            const fila = campo?.closest(".ficha-acompanante-fila");
             const h = acompanantes[i-1];
             if (campo) campo.value = h ? nombreCompleto(h) : "";
-            if (fila) {
-                const totalHuespedes = ocupacion.adultos + ocupacion.ninos;
-                const esperados = Math.max(0, totalHuespedes - 1);
-                fila.style.display = i <= Math.max(acompanantes.length, esperados) ? "" : "none";
-            }
         }
+        mostrarOcupacion(modal, estadia);
 
         const rut = document.getElementById("ficha-reserva-rut");
         const telefono = document.getElementById("ficha-reserva-telefono");
@@ -537,15 +568,17 @@
         if (!numeroCabana || !fecha || cargando) return;
         cargando = true;
         try {
-            const { reservaId } = await resolverReserva(numeroCabana, fecha);
+            const { reservaId, fila } = await resolverReserva(numeroCabana, fecha);
             if (!reservaId) {
                 window.HAIKU_DIALOGOS.aviso(`CAB ${numeroCabana} no tiene una reserva activa para ${fecha}.`);
                 return;
             }
             const ficha = await cargarFicha(reservaId);
             if (!ficha) throw new Error("No se encontró la ficha en Supabase.");
-            prepararCacheEdicion(ficha);
-            pintarFicha(ficha);
+            const clave = { continua:"continua_estadia_id", fullday:"fullday_estadia_id" }[fila.estado_operativo] || "ingreso_estadia_id";
+            const elegida = elegirTramo(ficha, numeroCabana, fila[clave]);
+            prepararCacheEdicion(elegida);
+            pintarFicha(elegida);
         } catch (error) {
             console.error("HAIKU · No fue posible abrir Ficha V2:", error);
             window.HAIKU_DIALOGOS.aviso("No fue posible cargar la ficha desde Supabase.");
@@ -597,10 +630,12 @@
     window.haikuRefrescarFichaSupabaseV2 = async reservaId => {
         const modal = document.getElementById('ficha-reserva-modal');
         if (!reservaId || !modal || modal.hidden || modal.dataset.reservaId !== reservaId) return;
+        const { numeroCabana, estadiaId, ocupacionFicha } = modal.dataset;
         const ficha = await cargarFicha(reservaId);
-        if (ficha && !modal.hidden && modal.dataset.reservaId === reservaId) {
-            prepararCacheEdicion(ficha);
-            pintarFicha(ficha);
+        if (ficha && !modal.hidden && modal.dataset.reservaId === reservaId && modal.dataset.ocupacionFicha === ocupacionFicha) {
+            const elegida = elegirTramo(ficha, numeroCabana, estadiaId);
+            prepararCacheEdicion(elegida);
+            pintarFicha(elegida);
         }
     };
     console.info("HAIKU · Ficha Supabase V2 preparada.");

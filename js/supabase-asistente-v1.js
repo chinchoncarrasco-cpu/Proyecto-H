@@ -1780,7 +1780,7 @@
                         return { entradas: await lector.leerPDF(bytes) };
                     }
                     const paginas = await lector.leerPaginasPDF(bytes);
-                    return formatos.esPDFNotas(paginas)
+                    return formatos.esPDFNotas(paginas) || formatos.esPDFReservasPorCanal?.(paginas)
                         ? { documento: formatos.parsearPDF(paginas, archivo.name) }
                         : { entradas: lector.parsearPaginas(paginas) };
                 };
@@ -1791,7 +1791,7 @@
                 if (documento) {
                     mensajePDF.dataset.hakuInformesCloudbeds = "";
                     estadoPDF.dataset.hakuInformesCloudbeds = "";
-                    estadoPDF.textContent = "Comparando las notas con Proyecto H y el Libro…";
+                    estadoPDF.textContent = "Comparando con Proyecto H y el Libro…";
                     await informes.montar(estadoPDF, await informes.analizar([], cliente, null, [documento]));
                     return;
                 }

@@ -93,7 +93,7 @@
         return mapa;
     }
 
-    const camposEstadia = "id,reserva_id,fecha_ingreso,fecha_salida,estado_estadia,tipo_estadia,cabanas(numero)";
+    const camposEstadia = "id,reserva_id,fecha_ingreso,fecha_salida,estado_estadia,tipo_estadia,adultos,ninos,huespedes_total,cabanas(numero)";
     const camposReserva = "id,cloudbeds_id,titular_nombre,estado_reserva,observaciones";
 
     function estadiaProyecto(e, r) {
@@ -102,6 +102,7 @@
         return {
             reservaId: r.id, estadiaId: e.id, cloudbedsId: informes.idCloudbeds(r.cloudbeds_id), titular: r.titular_nombre,
             estado, confirmacion: reserva, observaciones: r.observaciones,
+            adultos:e.adultos, ninos:e.ninos, huespedes_total:e.huespedes_total,
             cabana: Number(e.cabanas?.numero) || null, entrada: e.fecha_ingreso, salida: e.fecha_salida,
             fullDay: ["full_day","fullday"].includes(e.tipo_estadia)
         };
@@ -231,7 +232,7 @@
         }
         let preparacionPagosLibro;
         for(const f of comparadas){f.pagosLibroPreparados=[];f.revisionPagosLibro=[];f.pagosLibroRegistrados=false;}
-        const conComprobantes=comparadas.filter(f=>f.resumenReservas&&!f.cobroAirbnb&&!f.multiple&&!f.conflicto&&!f.repetida&&
+        const conComprobantes=comparadas.filter(f=>f.resumenReservas&&!f.soloLectura&&!avisoHuespedes(f)&&!f.cobroAirbnb&&!f.multiple&&!f.conflicto&&!f.repetida&&
             f.comprobantesLibro?.reservaLibro&&f.proyecto.estado!=="coincide");
         if(conComprobantes.length){
             try{
@@ -318,7 +319,7 @@
             }
             cabecera.append(encabezado);
             const cuerpo = elemento("tbody");
-            const campos = {total:"Total", pagado:"Pagado", saldo:"Saldo", estado:"Estado", titular:"Titular", entrada:"Entrada", salida:"Salida", cabana:"Cabaña"};
+            const campos = {"huéspedes":"Huéspedes", total:"Total", pagado:"Pagado", saldo:"Saldo", estado:"Estado", titular:"Titular", entrada:"Entrada", salida:"Salida", cabana:"Cabaña"};
             for (const cambio of cambios) {
                 const titulo = elemento("tr", "haku-cloudbeds-informes__campo-comparado");
                 const campo = elemento("th", "", campos[cambio.campo] || cambio.campo);
@@ -381,7 +382,16 @@
         return cobro + saldo + respaldo;
     }
 
+    function avisoHuespedes(fila) {
+        const cambio = fuente => fuente.diferencias?.find(d => d.campo === "huéspedes");
+        const libro = cambio(fila.libro), proyecto = cambio(fila.proyecto);
+        if (!libro && !proyecto) return "";
+        return partes("Huéspedes", libro && `Libro ${libro.fuente}`, proyecto && `Haku ${proyecto.fuente}`,
+            `Cloudbeds ${(libro || proyecto).cloudbeds}`);
+    }
+
     function motivoRevisionReserva(fila) {
+        if (avisoHuespedes(fila)) return "Confirma cuántas personas se hospedan antes de modificar la reserva.";
         if (fila.cobroAirbnb && !fila.conflicto && !fila.repetida) return notaCobroAirbnb(fila);
         if(fila.revisionPagosLibro?.length)return unico(fila.revisionPagosLibro).join(" · ");
         if(fila.pagosLibroRegistrados&&!fila.propuestaReserva)return "Los comprobantes ya están registrados. La diferencia pendiente corresponde a " +
@@ -413,7 +423,10 @@
         const listo = propuesta && permiteAplicarReserva(propuesta);
         const bloque = elemento("span", "haku-cloudbeds-informes__cambio");
         bloque.classList.toggle("is-lista", Boolean(listo));
-        if(tienePagosPreparados(fila)){
+        const ocupacion = avisoHuespedes(fila);
+        if (ocupacion) {
+            bloque.append(elemento("strong", "", ocupacion));
+        } else if(tienePagosPreparados(fila)){
             bloque.classList.add("is-lista");
             bloque.append(elemento("span","",`${cantidad(fila.pagosLibroPreparados.length,"pago")} listo${fila.pagosLibroPreparados.length===1?"":"s"} para incorporar`));
         } else if (listo && propuesta.tipo === "tarifa") {
@@ -467,7 +480,7 @@
             if (propuesta.tipo==="tarifa") return `Tarifa de alojamiento: ${informes.pesos(propuesta.datos.total_actual_esperado)} → ${informes.pesos(propuesta.datos.total_objetivo)}.`;
             return `Cloudbeds #${propuesta.datos.cloudbeds_id} · ${fila.personas} huéspedes · ${informes.pesos(fila.total)} sin abono.` +
                 (propuesta.soloCloudbeds ? " La reserva figura en Cloudbeds y falta en el Libro." : "") +
-                (propuesta.desgloseEstimado ? " El informe sólo trae el total de huéspedes. Se registrarán provisionalmente como adultos." : "");
+                (propuesta.sinDesglose ? " Se guardará el total sin asignar edades." : "");
         };
         const mismaFila = f=>f.resumenReservas && f.id===fila.id && f.cabana===fila.cabana && f.entrada===fila.entrada;
         const leerVigente = async()=> {
@@ -795,7 +808,7 @@
         tipo === "contable" && ["cargo", "impuesto", "ajuste", "movimiento"].includes(f.tipo);
     const diferencias = f => [f.proyecto.estado, f.libro.estado].some(e => e === "falta" || e === "dato_distinto");
     const dudas = f => [f.proyecto.estado, f.libro.estado].includes("por_verificar");
-    const porEstado = (f, estado) => estado === "todos" || estado === "diferencias" && diferencias(f) ||
+    const porEstado = (f, estado) => estado === "todos" || estado === "ocupacion" && avisoHuespedes(f) || estado === "diferencias" && diferencias(f) ||
         estado === "dudas" && dudas(f) || estado === "coinciden" && f.proyecto.estado === "coincide" && f.libro.estado === "coincide";
 
     function selector(label, opciones) {
@@ -822,8 +835,9 @@
         const articulo = elemento("div", "haku-cloudbeds-informes");
         const cabecera = elemento("header", "");
         const titulo = elemento("div", "");
+        const soloLectura = filas.length && filas.every(f => f.soloLectura);
         titulo.append(elemento("h2", "", filas.some(f => f.resumenReservas) ? "Cambios en reservas" : "Informes Cloudbeds"),
-            elemento("small", "", partes(cantidad(documentos.length, "archivo"), cantidad(filas.length, "registro"))));
+            elemento("small", "", partes(cantidad(documentos.length, "archivo"), cantidad(filas.length, "registro"), soloLectura && "Solo lectura")));
         const cerrar = elemento("button", "", "×");
         cerrar.type = "button";
         cerrar.setAttribute("aria-label", "Cerrar informe Cloudbeds");
@@ -854,7 +868,10 @@
                 const total = filas.filter(f => porCategoria(f, k)).length;
                 return total ? [[k, `${label} (${formato.format(total)})`]] : [];
             })));
-            const filtros = selector("Resultado de comparación", { todos: "Todos los resultados", diferencias: "Diferencias", dudas: "Por verificar", coinciden: "Coinciden en ambas fuentes" });
+            const ocupaciones = filas.filter(avisoHuespedes).length;
+            const filtros = selector("Resultado de comparación", { todos: "Todos los resultados",
+                ...(ocupaciones ? {ocupacion:`Diferencias de huéspedes (${ocupaciones})`} : {}),
+                diferencias: "Diferencias", dudas: "Por verificar", coinciden: "Coinciden en ambas fuentes" });
             const conteo = elemento("small", "");
             conteo.setAttribute("role", "status");
             const resultados = elemento("div", "haku-cloudbeds-informes__resultados");
@@ -881,13 +898,13 @@
                 controles.classList.add("haku-cloudbeds-informes__controles--reservas");
                 articulo.classList.add("haku-cloudbeds-informes--compacto");
                 tipos.hidden = filas.every(f => f.resumenReservas);
-                controles.append(seleccionarTodas, desmarcarTodas);
+                if (!soloLectura) controles.append(seleccionarTodas, desmarcarTodas);
             }
             controles.append(tipos, filtros, conteo);
             const pieSeleccion = elemento("div", "haku-cloudbeds-informes__pie-seleccion");
             if (hayReservas) pieSeleccion.append(estadoSeleccion, incorporarTodas);
             articulo.append(controles, resultados, mas, lote);
-            if (hayReservas) articulo.append(pieSeleccion);
+            if (hayReservas && !soloLectura) articulo.append(pieSeleccion);
 
             let visibles = [], desde = 0;
             const filasDe = bloque => Array.isArray(bloque) ? bloque : [bloque];
@@ -901,7 +918,7 @@
             const porVista = f => vistaReserva === "todos" || (vistaReserva === "listas" ? elegible(f) : pendiente(f));
             const pestanas = elemento("div", "haku-cloudbeds-informes__pestanas");
             const botonesVista = new Map();
-            if (hayReservas) {
+            if (hayReservas && !soloLectura) {
                 pestanas.setAttribute("role", "group");
                 pestanas.setAttribute("aria-label", "Estado de incorporación");
                 for (const [valor, nombre] of [["todos", "Todas"], ["listas", "Listas"], ["revision", "Por revisar"]]) {
@@ -913,7 +930,7 @@
                 }
                 controles.before(pestanas);
             }
-            const seleccionable = f => Boolean(f.resumenReservas && (f.propuestaReserva || ["dato_distinto", "falta", "por_verificar"].includes(f.proyecto.estado)));
+            const seleccionable = f => Boolean(f.resumenReservas && !f.soloLectura && (f.propuestaReserva || ["dato_distinto", "falta", "por_verificar"].includes(f.proyecto.estado)));
             function actualizarSeleccion() {
                 for (const f of seleccionadas) if (!seleccionable(f)) seleccionadas.delete(f);
                 for (const [f, input] of casillas) {
@@ -987,8 +1004,11 @@
                             else seleccionadas.delete(fila);
                             cambiarSeleccion();
                         });
-                        resumen.prepend(input);
-                        casillas.set(fila, input);
+                        if (fila.soloLectura) resumen.style.paddingInlineStart = "8px";
+                        else {
+                            resumen.prepend(input);
+                            casillas.set(fila, input);
+                        }
                         actualizarSeleccion();
                     }
                     montadas.set(fila, registro);
@@ -1050,7 +1070,9 @@
                     mostradas.set(b, coinciden);
                     return true;
                 });
-                const prioridad = b => mostradas.get(b).some(f => puedeIncorporar(f) || elegible(f)) ? 0 :
+                const hoy = new Intl.DateTimeFormat("sv-SE", {timeZone:"America/Santiago"}).format(new Date());
+                const prioridad = b => mostradas.get(b).some(f => f.salida >= hoy && avisoHuespedes(f)) ? -1 :
+                    mostradas.get(b).some(f => puedeIncorporar(f) || elegible(f)) ? 0 :
                     mostradas.get(b).some(diferencias) ? 1 : mostradas.get(b).some(dudas) ? 2 : 3;
                 visibles.sort((a, b) => prioridad(a) - prioridad(b));
                 desde = 0;

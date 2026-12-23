@@ -56,6 +56,7 @@
         const codigos = unico((t.match(/\b(?:lc[1-6]|cd[5-9]|c10|c11)\b/g) || []).map(c => pdf.MAPA[c.toUpperCase()]));
         if (codigos.length) return codigos.length === 1 ? codigos[0] : null;
         if (!/\b(?:cabana|cabin|loft)\b/.test(t)) return null;
+        if (/^cabana deluxe$/.test(t)) return 5;
         const numero = t.match(/(?:\(\s*(\d{1,2})\s*\)|\s(\d{1,2}))$/);
         const cabana = Number(numero?.[1] || numero?.[2]);
         return cabana >= 1 && cabana <= 11 ? cabana : null;
@@ -94,16 +95,16 @@
         id: ["numdereserva", "numerodelareserva", "numerodereserva", "reserva", "reservationnumber", "reservationid"],
         titular: ["nombrecompleto", "titular", "guestname", "primaryguestfullname", "nombredelhuespedprincipal", "nombrecompletodelhuespedprincipal"], nombre: ["nombre", "firstname"], apellido: ["apellido", "lastname"],
         entrada: ["checkin", "fechadellegada", "arrivaldate", "checkindate", "fechadecheckin"], salida: ["checkout", "fechadesalida", "departuredate", "checkoutdate", "fechadecheckout"],
-        habitacion: ["habitacion", "numhabitacion", "room"], categoria: ["categoriadehabitacion", "roomtype", "roomtypes", "tiposdehabitacion"],
-        canceladaEn: ["fechadecancelacion", "cancellationdate"], noches: ["nochesdeestadia", "noches", "nights", "roomnights"],
+        habitacion: ["habitacion", "numhabitacion", "room"], categoria: ["categoriadehabitacion", "roomtype", "roomtypes", "tiposdehabitacion", "bookedroomtypes"],
+        canceladaEn: ["fechadecancelacion", "cancellationdate"], noches: ["nochesdeestadia", "noches", "nights", "roomnights", "reservationroomnights"],
         registradoEn: ["fechayhora", "fechadelatransaccion", "transactiondate", "datetime"],
         servicioEn: ["fechadelservicio", "servicedate"], codigo: ["codigodelatransaccion", "transactioncode"],
         referencia: ["codigo", "code"], descripcion: ["descripcion", "description"], nota: ["nota", "note"],
         estado: ["estado", "status", "reservationstatus", "estadodelareserva"],
         total: ["grandtotal", "totalgeneral"], pagado: ["reservationpaidamount", "importepagadodelareserva"],
         saldo: ["reservationbalancedue", "saldopendientedelareserva"], devolucion: ["refundissued", "reembolsoemitido"],
-        habitacionesNeto: ["roomrevenuetotal", "ingresostotalesporhabitacion"],
-        personas: ["guestcount", "numerodehuespedes", "cantidaddehuespedes"],
+        habitacionesNeto: ["roomrevenuetotal", "ingresostotalesporhabitacion", "reservationtotalroomrevenue"],
+        personas: ["guestcount", "numerodehuespedes", "cantidaddehuespedes", "reservationguestcount"],
         canal: ["reservationsource", "origendelareserva", "canaldereserva"],
         tercero: ["thirdpartyconfirmationnumber", "numerodeconfirmaciondeterceros"],
         cobraHotel: ["hotelcollectbookingflag", "cobroporelhotel"],
@@ -267,8 +268,78 @@
         return { archivo, tipos: ["notas"], filas, filtros: [] };
     }
 
+    // El informe por canal y origen se exporta también en dos bloques de
+    // columnas, con distinta paginación y sin ID en el segundo. El resumen
+    // recortado de la portada no forma parte de la tabla. Solo lectura.
+    const tituloPorCanal = /^Reservations by Reservation Source and Origin\s*[—–-]\s*columns (\d+)[–-](\d+) of (\d+)$/i;
+    const bloquePorCanal = pagina => pagina.items.map(i => texto(i.str).match(tituloPorCanal)).find(Boolean);
+    const esPDFReservasPorCanal = paginas => paginas.some(bloquePorCanal);
+    function leerReservasPorCanal(paginas, archivo) {
+        const partes = paginas.map(bloquePorCanal);
+        if (!partes.some(Boolean)) return null;
+        const verificar = condicion => {
+            if (!condicion) throw Error("No pude unir con certeza las dos secciones del PDF. Adjunta el XLSX del informe de reservas.");
+        };
+        const bloques = [[], []], encabezados = [];
+        const generado = paginas[0].items.find(i => /^Generated on:/.test(i.str))?.str;
+        for (const [i, parte] of partes.entries()) {
+            const items = paginas[i].items;
+            verificar(generado && items.some(it => it.str === generado) &&
+                items.some(it => texto(it.str) === `Page ${i+1} / ${paginas.length}`));
+            if (!parte) {
+                verificar(i === 0 || i === paginas.length-1 && items.some(it => /Ranges and Filters/i.test(it.str)));
+                continue;
+            }
+            const bloque = Number(parte[1]) === 1 ? 0 : 1;
+            verificar(parte[3] === "22" && (bloque === 0 ? parte[2] === "12" && !bloques[1].length :
+                parte[1] === "13" && parte[2] === "22" && bloques[0].length));
+            const ancla = items.find(it => clave(it.str) === (bloque ? "checkoutdate" : "checkindate"));
+            verificar(ancla);
+            const xs = items.filter(it => Math.abs(it.y - ancla.y) < 1).map(it => it.x).sort((a,b)=>a-b);
+            verificar(xs.length === (bloque ? 10 : 12));
+            const celdas = items.filter(it => it.y >= ancla.y-1 && it.y < paginas[i].height-22)
+                .sort((a,b) => a.y-b.y || a.x-b.x);
+            const filas = [];
+            for (const it of celdas) {
+                const indice = xs.findIndex(x => Math.abs(it.x-x) < 3);
+                verificar(indice >= 0);
+                if (indice === 0) {
+                    verificar(!filas.length || fecha(it.str));
+                    filas.push(xs.map(() => ""));
+                }
+                verificar(filas.length);
+                const fila = filas.at(-1);
+                fila[indice] = texto(fila[indice]+" "+it.str);
+            }
+            const encabezado = filas.shift().map(clave);
+            verificar(filas.length && (!encabezados[bloque] || encabezados[bloque].join("|") === encabezado.join("|")));
+            encabezados[bloque] = encabezado;
+            for (const c of filas) {
+                if (!bloque) for (let j=6;j<=9;j++) c[j] = c[j].replace(/^(-?\d+)\.0+$/, "$1");
+                bloques[bloque].push({ c, pagina:i+1 });
+            }
+        }
+        verificar(bloques[0].length && bloques[0].length === bloques[1].length);
+        const columnas = encabezados.flat();
+        verificar(columnas[4] === "bookedroomtypes" && columnas[11] === "reservationguestcount" &&
+            columnas[10] === "reservationroomnights" && columnas[13] === "reservationstatus");
+        const filas = bloques[0].map(({c},i) => [...c, ...bloques[1][i].c]);
+        const doc = parsearXLSX([{hoja:"Reservas", primeraFila:0, filas:[columnas,...filas]}], archivo);
+        verificar(doc.filas.length === filas.length);
+        doc.filas.forEach((fila,i) => {
+            const noches = (Date.parse(fila.salida)-Date.parse(fila.entrada))/86400000;
+            verificar(fila.id && fila.titular && fila.estado && fila.entrada && fila.salida && noches >= 0 &&
+                fila.cantidadCabanas > 0 && noches * fila.cantidadCabanas === fila.noches);
+            fila.soloLectura = true;
+            fila.origenes = bloques.map(b => ({archivo, pagina:b[i].pagina, fila:i+1}));
+        });
+        return doc;
+    }
+
     function parsearPDF(paginas, archivo) {
         if (paginas.some(p => cabeceraNotas(p))) return parsearNotas(paginas, archivo);
+        const canal = leerReservasPorCanal(paginas, archivo);
+        if (canal) return canal;
         const entradas = pdf.parsearPaginas(paginas);
         if (!entradas.some(r => r.identificador_cloudbeds && r.check_in && r.check_out && r.nombre_huesped)) {
             throw new Error("El PDF no contiene una tabla de Reservas de Cloudbeds con identificador, titular y fechas.");
@@ -279,6 +350,7 @@
             cabana: r.multihabitacion ? null : r.habitaciones[0]?.cabana || cabanaDe(null, r.categoria_habitacion),
             multiple: r.multihabitacion, cabanas: unico(r.habitaciones.map(h => h.cabana)), estado: estado(r.estado),
             noches: r.noches, total: r.precio_total, desdeListado: true,
+            personas: r.adultos != null && r.ninos != null ? r.adultos + r.ninos : null,
             origenes: [{ archivo, pagina: r.origen.pagina, fila: r.origen.fila }]
         }));
         return { archivo, tipos: ["reservas"], filas, filtros: [] };
@@ -326,6 +398,7 @@
                 const k = f + "#" + n, previa = registros.get(k);
                 if (!previa) registros.set(k, { ...fila, origenes: [...fila.origenes] });
                 else {
+                    if (fila.soloLectura) previa.soloLectura = true;
                     previa.origenes.push(...fila.origenes);
                     previa.cabana ||= fila.cabana;
                     previa.canceladaEn ||= fila.canceladaEn;
@@ -425,6 +498,42 @@
     const datoEstadia = r => [r.titular, cab(r.cabana), r.entrada && [dia(r.entrada), dia(r.salida)].filter(Boolean).join(" → "),
         r.estado && r.estado.replace("checked_out", "check-out").replace("no_show", "no se presentó")].filter(Boolean).join(" · ");
 
+    // El total del informe representa a toda la reserva. Las cantidades del
+    // Libro y del proyecto son locales, salvo un total grupal explícito.
+    const positivo = n => Number.isSafeInteger(n) && n > 0;
+    const datosOcupacion = r => r.reservaLibro || r;
+    const totalLocal = r => positivo(r.huespedes_total) ? r.huespedes_total :
+        positivo(r.adultos) ? r.adultos + (r.ninos ?? 0) : null;
+    const difiereOcupacion = r => r.diferencias?.some(d => d.campo === "huéspedes");
+    function conOcupacion(fila, base, miembros) {
+        if (!miembros.length || !positivo(fila.personas) || fila.tipo !== "reserva" || fila.estado === "no_show" ||
+            miembros.some(r => cancelada(r) || r.estado === "no_show" || r.geometriaSegura === false ||
+                r.reservaLibro?.continuidad_mensual_por_revisar)) return base;
+        const fuentes = miembros.map(datosOcupacion);
+        const locales = fuentes.map(totalLocal);
+        const suma = locales.every(positivo) ? locales.reduce((a,b) => a+b,0) : null;
+        const grupos = fila.multiple ? unico(fuentes.map(r => r.huespedes_grupo).filter(positivo)) : [];
+        const grupo = grupos.length === 1 && fuentes.every(r => r.huespedes_grupo === grupos[0] &&
+            (!r.reparto_grupo?.cabanas || r.reparto_grupo.cabanas.length === miembros.length &&
+                r.reparto_grupo.cabanas.every(c => fila.cabanas.includes(c)))) ? grupos[0] : null;
+        const discrepancia = fuentes.some(r => r.ocupacion_contradictoria) || grupos.length > 1 ||
+            grupo && suma && suma !== grupo;
+        const total = grupo ?? suma;
+        if (!discrepancia && !total) return base;
+        if (!discrepancia && total === fila.personas) {
+            // Conservar advertencias financieras o de identidad. Si solo se
+            // comparaba un total de grupo ya corroborado, basta informar.
+            if (fila.multiple && !base.diferencias?.length && miembros.every(r =>
+                (["confirmada","pendiente"].includes(fila.estado) ? r.confirmacion || r.estado : r.estado) === fila.estado)) {
+                return {...base,estado:"informativo",detalle:`Coinciden las cabañas y el total de ${total} huéspedes del grupo.`};
+            }
+            return base;
+        }
+        return {...base, estado:"dato_distinto", detalle:base.detalle + " Revisa la cantidad de huéspedes.",
+            diferencias:[...lista(base.diferencias), {campo:"huéspedes", cloudbeds:String(fila.personas),
+                fuente:discrepancia ? "Cifras incompatibles" : String(total)}]};
+    }
+
     function compararEstadia(fila, seleccion) {
         const r = seleccion.fila;
         if (!r) return null;
@@ -442,13 +551,15 @@
         }
         const estadoComparable = ["confirmada", "pendiente"].includes(fila.estado) ? r.confirmacion || r.estado : r.estado;
         if (fila.estado && estadoComparable && fila.estado !== estadoComparable) agregar("estado", fila.estado, estadoComparable);
-        if (distintos.length) return {...resultado("dato_distinto", `Difiere ${distintos.map(d => d.campo).join(", ")}.`, datoEstadia(r), r.origen), diferencias: distintos};
+        const compararOcupacion = base => mismaCabana(fila,r) && mismasFechas(fila,r) &&
+            variante(fila.titular,r.titular) ? conOcupacion(fila,base,[r]) : base;
+        if (distintos.length) return compararOcupacion({...resultado("dato_distinto", `Difiere ${distintos.map(d => d.campo).join(", ")}.`, datoEstadia(r), r.origen), diferencias: distintos});
         if (!fila.entrada || !fila.salida || !fila.titular || !fila.cabana || !fila.estado || !estadoComparable) {
-            return revision("Identifiqué la estadía. Quedan campos sin evidencia suficiente.", datoEstadia(r), r.origen);
+            return compararOcupacion(revision("Identifiqué la estadía. Quedan campos sin evidencia suficiente.", datoEstadia(r), r.origen));
         }
         const evidencia = seleccion.evidencia === "id" ? "Identificador de Cloudbeds" :
             equivalente(fila.titular, r.titular) ? "Titular, cabaña y fechas" : "Variante del titular corroborada por cabaña y fechas";
-        return resultado("coincide", evidencia + (r.fullDay ? " · Full Day." : "."), datoEstadia(r), r.origen);
+        return compararOcupacion(resultado("coincide", evidencia + (r.fullDay ? " · Full Day." : "."), datoEstadia(r), r.origen));
     }
 
     function cobertura(hojas, fecha, tipo) {
@@ -862,6 +973,44 @@
         return miembros;
     }
 
+    // El mismo bloque de grupo puede conservar su texto y cambiar de color
+    // entre meses. Cotejar el total en ambos tramos, sin unir estados, días,
+    // pagos ni reservas, y sin habilitar la incorporación.
+    function ocupacionEntreMeses(fila, reservas, hojas) {
+        if (!positivo(fila.personas) || !fila.entrada || !fila.salida || !fila.titular || fila.estado === "no_show" ||
+            fila.cabanas.length !== fila.cantidadCabanas || fila.cabanas.length < 2) return null;
+        const corte = fila.salida.slice(0,7) + "-01";
+        if (corte <= fila.entrada || corte >= fila.salida ||
+            ![fila.entrada,corte].every(fecha => cobertura(hojas,fecha,"geometria"))) return null;
+        const tramos = reservas.filter(r => fila.cabanas.includes(r.cabana) && solapan(fila,r));
+        if (!tramos.every(r => {
+            const dato = r.reservaLibro;
+            return dato.continuidad_mensual_por_revisar && dato.tipo_estadia === "alojamiento" &&
+                r.geometriaSegura && !dato.ocupacion_contradictoria && !dato.reparto_grupo?.conflicto &&
+                dato.reparto_grupo?.cabanas.length === fila.cabanas.length &&
+                fila.cabanas.every(n => dato.reparto_grupo.cabanas.includes(n)) &&
+                positivo(dato.huespedes_grupo) && dato.fecha_ingreso_libro && dato.texto_original &&
+                !dato.noches_extension_ambigua && !dato.cancelaciones_contradictorias?.length &&
+                !dato.advertencias_validacion?.length && !cancelada(r) && r.estado !== "no_show" &&
+                variante(fila.titular,r.titular);
+        })) return null;
+        for (const n of fila.cabanas) {
+            const par = tramos.filter(r => r.cabana === n).sort((a,b) => a.entrada.localeCompare(b.entrada));
+            if (par.length !== 2) return null;
+            const [a,b] = par;
+            if (a.entrada !== fila.entrada || a.salida !== corte || b.entrada !== corte || b.salida !== fila.salida ||
+                a.reservaLibro.texto_original !== b.reservaLibro.texto_original ||
+                a.reservaLibro.fecha_ingreso_libro !== b.reservaLibro.fecha_ingreso_libro ||
+                !["confirmada","pendiente"].every(e => [a.confirmacion,b.confirmacion].includes(e))) return null;
+        }
+        const totales = unico(tramos.map(r=>r.reservaLibro.huespedes_grupo));
+        if (totales.length !== 1) return null;
+        const verificar = revision("Las dos hojas repiten el mismo grupo con distinto estado. Revisa la continuidad entre meses.",
+            tramos.map(r => r.origen?.hoja && r.origen?.celda ? r.origen.hoja+"!"+r.origen.celda : "").filter(Boolean).join(" · "));
+        return totales[0] === fila.personas ? verificar : {...verificar,estado:"dato_distinto",
+            diferencias:[{campo:"huéspedes", cloudbeds:String(fila.personas), fuente:String(totales[0])}]};
+    }
+
     function conFinanzas(fila, base, fin) {
         if (!fin) return base;
         const distintos = [["total","total"],["pagado","pagado"],["saldo","saldo"]].filter(([campo]) =>
@@ -877,7 +1026,8 @@
     }
 
     function propuestaReserva(fila, p, l, ph, li, fin, libroFin) {
-        if (!fila.id || fila.multiple || fila.tipo !== "reserva" || fila.conflicto || fila.repetida ||
+        if (fila.soloLectura || difiereOcupacion(ph) || difiereOcupacion(li) ||
+            !fila.id || fila.multiple || fila.tipo !== "reserva" || fila.conflicto || fila.repetida ||
             !contextoCompleto(fila) || !["confirmada","pendiente"].includes(fila.estado)) return null;
         const r = l.fila;
         const origen = fila.origenes[0];
@@ -890,14 +1040,17 @@
             !r?.fullDay && !fila.fullDay) {
             const adultos = r?.reservaLibro.adultos;
             const ninos = r?.reservaLibro.ninos ?? 0;
-            if (adultos != null && adultos + ninos !== fila.personas) return null;
+            if (r?.reservaLibro.ocupacion_contradictoria || r?.reservaLibro.huespedes_grupo && !totalLocal(r.reservaLibro) ||
+                r?.reservaLibro.huespedes_total && r.reservaLibro.huespedes_total !== fila.personas ||
+                adultos == null && ninos > 0 || adultos != null && (!positivo(adultos) || adultos+ninos !== fila.personas)) return null;
+            const ocupacion = adultos == null ? {huespedes_total:fila.personas, adultos:null, ninos:null} : {adultos,ninos};
             const dias = (Date.parse(fila.salida) - Date.parse(fila.entrada)) / 86400000;
             if (dias < 1 || dias > 90 || fila.total < dias) return null;
             const tarifas = Object.fromEntries(Array.from({length:dias}, (_,i) => [sumarDias(fila.entrada,i),
                 Math.floor(fila.total/dias) + (i < fila.total % dias ? 1 : 0)]));
-            return {tipo:"crear", desgloseEstimado:adultos == null, soloCloudbeds:!libroCoincide, origen, datos:{
+            return {tipo:"crear", sinDesglose:adultos == null, soloCloudbeds:!libroCoincide, origen, datos:{
                 titular_nombre:fila.titular,cabana_numero:fila.cabana,fecha_ingreso:fila.entrada,fecha_salida:fila.salida,
-                adultos:adultos??fila.personas,ninos,tipo_estadia:"alojamiento",estado_reserva:fila.estado,
+                ...ocupacion,tipo_estadia:"alojamiento",estado_reserva:fila.estado,
                 cloudbeds_id:fila.id,tarifas,correo_contacto:r?.reservaLibro.correo||null,telefono_contacto:r?.reservaLibro.telefono||null
             }};
         }
@@ -945,14 +1098,19 @@
             if (!general && fila.resumenReservas && fila.multiple && fila.tipo==="reserva") {
                 const ps = proyecto?.disponible ? comparacionGrupo(fila,reservasProyecto,true) : [];
                 const ls = cobertura(hojas,fila.entrada,"geometria") ? comparacionGrupo(fila,reservasLibro,false) : [];
-                const agrupar = (miembros, importes) => miembros.length
-                    ? conFinanzas(fila, resultado("por_verificar","Estadías identificadas por cabaña y fechas. El informe trae montos del grupo completo.",
+                const agrupar = (miembros, importes) => {
+                    if (!miembros.length) return revision("No pude identificar una estadía única en cada cabaña del grupo.");
+                    const base = conFinanzas(fila, resultado("por_verificar","Estadías identificadas por cabaña y fechas. El informe trae montos del grupo completo.",
                         miembros.map(datoEstadia).join(" | ")),
-                        Object.fromEntries(["total","pagado","saldo"].map(campo=>[campo,sumarCampo(importes,campo)])))
-                    : revision("No pude identificar una estadía única en cada cabaña del grupo.");
+                        Object.fromEntries(["total","pagado","saldo"].map(campo=>[campo,sumarCampo(importes,campo)])));
+                    if (!miembros.every(r => r.cloudbedsId ? ids(fila).includes(r.cloudbedsId) : variante(fila.titular,r.titular))) return base;
+                    return conOcupacion(fila,base,miembros);
+                };
                 const reservasGrupo = [...new Map(ps.map(r => [r.reservaId, r])).values()];
+                const continuidad = !ls.length && ocupacionEntreMeses(fila,reservasLibro,hojas);
                 return {...fila,proyecto:agrupar(ps,reservasGrupo.map(r=>financieroProyecto(r,proyecto?.totales))),
-                    libro:agrupar(ls,ls.map(financieroLibro)),destino:null,cobroAirbnb};
+                    libro:continuidad || agrupar(ls,ls.map(financieroLibro)),
+                    continuidadLibroPendiente:Boolean(continuidad),destino:null,cobroAirbnb};
             }
             if (!general && ["reserva", "cancelacion"].includes(fila.tipo)) {
                 if (proyecto?.disponible) ph = compararEstadia(fila, p) || (p.duda ? revision(p.duda) :
@@ -1036,7 +1194,7 @@
         return filas.map(compararFila);
     }
 
-    const api = Object.freeze({ parsearXLSX, parsearPDF, esPDFNotas: paginas => paginas.some(p => cabeceraNotas(p)), esSolicitud,
+    const api = Object.freeze({ parsearXLSX, parsearPDF, esPDFReservasPorCanal, esPDFNotas: paginas => paginas.some(p => cabeceraNotas(p)), esSolicitud,
         preparar, comparar, destinosProyecto, agruparPagos, cotejarPagoAlojamiento, medioComprobante, gruposMovimiento,
         titulos, dia, cab, pesos, datoEstadia, estado, normalizar, idCloudbeds });
     root.HAIKU_CLOUDBEDS_INFORMES_V1 = api;

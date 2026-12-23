@@ -249,7 +249,7 @@
             item.fuente_vigente.estado==='ambigua'?'Hay varias coincidencias en el Libro actual. Falta identificar cuál corresponde.':
             'No pude leer esta reserva en el Libro actual. Conservé el pendiente anterior sin darlo por vigente.'});
         if(!s)return contexto;
-        const diferentes=lista(item.cambios).filter(c=>!['servicios','notas_importantes','pagos_pendientes','noches','operador','estado_confirmacion','estado_operativo'].includes(c.campo)&&
+        const diferentes=lista(item.cambios).filter(c=>!['servicios','notas_importantes','observaciones_libro','pagos_pendientes','noches','operador','estado_confirmacion','estado_operativo'].includes(c.campo)&&
             c.proyecto!=null&&c.antes!=null&&texto(c.proyecto)!==texto(c.antes)&&texto(c.proyecto)!==texto(c.ahora));
         if(diferentes.length)contexto.avisos.push({codigo:'cambio_en_ambas_fuentes',texto:'Proyecto H tiene otro valor, distinto de las dos versiones del Libro. Hay que decidir cuál conservar.'});
         const eventos=lista(datos.historial?.rows).filter(e=>e.reserva_id===s.reserva_id&&(!e.estadia_id||e.estadia_id===s.id));

@@ -97,3 +97,32 @@ html[data-haiku-tema="oscuro"] .haiku-ocupacion-card .haiku-ocupacion-error { co
     .haiku-ocupacion-card .haiku-ocupacion-titular { font-size: 16px; line-height: 22px; }
     .haiku-ocupacion-card .haiku-ocupacion-boton { padding-right: 10px; padding-left: 10px; }
 }
+
+.haiku-reparto-grupo {
+    margin: 8px 0;
+    padding: 8px 12px;
+    border: 1px solid var(--sites-shell-line, currentColor);
+    border-radius: 10px;
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+.haiku-reparto-grupo > summary { font-weight: 650; cursor: pointer; line-height: 1.5; }
+.haiku-reparto-grupo > p { margin: 6px 0; }
+@media (min-width: 860px) {
+    .haiku-reparto-grupo[open]:not(.haku-pendiente-item) {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(min(100%, 350px), 1fr));
+        gap: 0 12px;
+    }
+    .haiku-reparto-grupo > :is(summary, p) { grid-column: 1 / -1; }
+}
+
+.haiku-pendientes-seccion > summary {
+    cursor: pointer;
+    font-weight: 650;
+    padding: 8px 4px;
+    overflow-wrap: anywhere;
+}
+.haiku-pendientes-seccion + .haiku-pendientes-seccion {
+    border-top: 1px solid var(--sites-shell-line, #8885);
+}
