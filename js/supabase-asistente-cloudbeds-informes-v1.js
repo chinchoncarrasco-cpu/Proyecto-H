@@ -351,19 +351,18 @@
         // alerta ya existente. No genera una cancelación ni otro pendiente.
         if (pdfActual) for (const r of porCelda.values()) {
             const clave = r && claveCotejo(r);
-            if (!clave || nuevos.has(clave)) continue;
-            if (!filas.some(f => ocupa(f,r.cabana,r.fecha_checkin,r.fecha_checkout)))
-                nuevos.set(clave, {resultado:Object.freeze({estado:"sin_fila",pdf:true,leido:emision})});
-            // Una fila ahora cancelada, ambigua o sin respaldo no puede
-            // seguir usando el cotejo positivo de un PDF anterior.
-            else if (cotejos.get(clave)?.resultado?.estado === "coincide") nuevos.set(clave,null);
+            if (!clave || nuevos.get(clave)) continue;
+            // También invalidar un positivo guardado en otro dispositivo ante
+            // una fila ahora cancelada, ambigua o sin respaldo suficiente.
+            const estado = filas.some(f => ocupa(f,r.cabana,r.fecha_checkin,r.fecha_checkout)) ? "revisar" : "sin_fila";
+            nuevos.set(clave, {resultado:Object.freeze({estado,pdf:true,leido:emision})});
         }
         if (!nuevos.size) return;
         let cambio = false;
         for (const [clave, nuevo] of nuevos) {
             const previo = cotejos.get(clave);
             if (previo?.turno > turno) continue;
-            if (nuevo?.resultado.estado === "sin_fila" && previo?.resultado?.estado === "conflicto") continue;
+            if (nuevo?.resultado.pdf && nuevo.resultado.estado !== "coincide" && previo?.resultado?.estado === "conflicto") continue;
             let siguiente = nuevo;
             if (!nuevo || previo?.referencia != null && nuevo.referencia != null && previo.referencia !== nuevo.referencia) {
                 // Una referencia distinta no resuelve una advertencia. Si hay
@@ -377,7 +376,8 @@
                 siguiente = previo;
             cotejos.set(clave, {...siguiente, turno});
             if (previo?.resultado?.estado !== siguiente?.resultado.estado || previo?.resultado?.motivo !== siguiente?.resultado.motivo ||
-                siguiente?.resultado.estado === "coincide" && previo?.resultado?.leido !== siguiente.resultado.leido) cambio = true;
+                (siguiente?.resultado.pdf || siguiente?.resultado.estado === "coincide") &&
+                    previo?.resultado?.leido !== siguiente.resultado.leido) cambio = true;
         }
         alcance = {autor, generacion: fuente.generacion, version: fuente.version, cargado: true,
             ultimaEmision: pdfActual ? emision : alcance?.ultimaEmision};

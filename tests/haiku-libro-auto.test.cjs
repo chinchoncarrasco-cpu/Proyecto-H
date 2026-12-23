@@ -197,6 +197,7 @@ function interfaz(comparar,{proyectar=false}={}) {
         }
         get parentElement(){return this.parent;}
         appendChild(x){x.remove();x.parent=this;this.children.push(x);return x;}
+        contains(x){return this===x||this.children.some(h=>h.contains(x));}
         insertBefore(x,otro){x.remove();x.parent=this;this.children.splice(this.children.indexOf(otro),0,x);return x;}
         replaceChildren(...xs){for(const x of this.children)x.parent=null;this.children=[];for(const x of xs)this.appendChild(x);}
         remove(){if(this.parent)this.parent.children=this.parent.children.filter(x=>x!==this);this.parent=null;}
@@ -742,28 +743,50 @@ test('la burbuja ofrece incorporar un estado verificado y explica cuando requier
  }
 });
 
-test('El aviso automático resume pendientes anteriores sin volver a consultar ni mezclarlos con las novedades',async()=>{
+test('Pendientes anteriores conserva el aviso hasta mostrar el lote completo en Bubble y permite volver a comprobar',async()=>{
     const h=interfaz(async()=>res({libro_actual:{generacion:2},nuevas:[{actual:{...row,id:'n'}}]}),{proyectar:true});
-    let anteriores=null,abiertos=0;
-    h.window.HAIKU_LIBRO_MEMORIA_V1={anteriores:()=>anteriores,abrir:()=>{abiertos++;return true;}};
-    h.window.haikuSesion={usuario:{activo:true},roles:['administrador']};
+    const consultas=[],bubble=h.window.HAIKU_ASISTENTE_LIBRO_AUTO_V1;
+    let anteriores=null;
+    h.window.HAIKU_LIBRO_MEMORIA_V1={anteriores:()=>anteriores,abrir:()=>assert.fail('No debe abrir el panel de Haku'),
+        consultar:forzar=>consultas.push(forzar)};
+    h.window.HAIKU_LIBRO_RESERVA_V1.memoriaPersistente=true;
+    h.window.haikuSesion={auth:{id:'u'},usuario:{activo:true},roles:['administrador']};
     h.window.haikuTienePermiso=()=>true;
     h.window.HAIKU_LIBRO_CONSULTAS={revalidarCambiosDetectados:async items=>({
         items:items.map(x=>({...x,accionable:true})),resueltos:[]})};
     h.emitir('haiku:libro-version-cargada',eventoGoogle(2));await tick();
     const boton=h.nodos().find(n=>n.className==='haku-libro-auto__memoria');
     assert.equal(boton.hidden,true);
-    anteriores={revisar:2,listos:3};
+    anteriores={revisar:1,listos:1};
     h.emitir('haiku:memoria-disponible');
     assert.equal(boton.hidden,false);
-    assert.match(boton.textContent,/anteriores.*2 por revisar.*3 listos/);
+    assert.match(boton.textContent,/anteriores.*1 por revisar.*1 listo/);
     assert.ok(h.nodos().some(n=>n.textContent==='Incorporar (1)'));
-    assert.equal(h.calls(),1);
+    assert.deepEqual(consultas,[]);
     boton.dispatchEvent({type:'click'});
-    assert.equal(abiertos,1);
+    bubble.lectura({estado:'revisando'});
     h.emitir('haiku:memoria-disponible');
     boton.dispatchEvent({type:'click'});
-    assert.equal(abiertos,1);
-    assert.equal(h.document.body.children.length,0);
+    assert.deepEqual(consultas,[false]);
+    assert.ok(h.nodos().some(n=>n.textContent==='Incorporar (1)'&&n.disabled));
+    const listos=[{...row,clave:'l0'},{...row,clave:'l1',titular:'Caso anterior',cabana:3}];
+    const datos={listos,revisar:[{titular:'Por verificar',cabana:4,detalle:'Revisar ocupación'}],
+        seleccionar:claves=>{
+            assert.deepEqual(Array.from(claves),['l0','l1']);
+            return res({desdeMemoria:true,nuevas:listos.map(actual=>({actual})),incorporacion:{listos}});
+        }};
+    bubble.lectura({estado:'listo',datos});
+    const vista=h.document.body.children[0];
+    assert.equal(vista.role,'dialog');
+    assert.match(textoNodo(vista),/Persona Prueba.*Caso anterior.*Por verificar/);
+    assert.ok(h.nodos().some(n=>n.textContent==='Incorporar (2)'));
+    assert.equal(h.nodos().includes(boton),false);
+    const comprobar=h.nodos().find(n=>n.textContent==='Volver a comprobar');
+    comprobar.dispatchEvent({type:'click'});
+    bubble.lectura({estado:'listo',datos});
+    assert.deepEqual(consultas,[false,true]);
+    assert.equal(h.document.body.children[0],vista);
+    assert.equal(h.document.body.children.length,1);
+    assert.equal(h.abierto(),0);
     assert.equal(h.calls(),1);
 });

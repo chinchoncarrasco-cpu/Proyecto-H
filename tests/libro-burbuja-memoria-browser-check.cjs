@@ -136,6 +136,8 @@ async function comprobarContinuidad(p,aviso,comprobar,incorporar){
     });
     if(p.viewportSize().width<720)assert.ok(desplazamiento>0);
     const comprobarVista=async()=>{
+        assert.ok(await p.locator('#haiku-asistente-panel').isHidden());
+        assert.equal(await p.locator('#haku-memoria').count(),0);
         assert.equal(await filas.count(),3);
         assert.equal(await ficha.getAttribute('aria-expanded'),'true');
         assert.ok(await aviso.locator('.haku-libro-auto__detalle-listo:visible').isVisible());
@@ -231,6 +233,21 @@ async function comprobarContinuidad(p,aviso,comprobar,incorporar){
                 if(process.env.HAKU_BUBBLE_CAPTURAS)await aviso.screenshot({path:path.join(process.env.HAKU_BUBBLE_CAPTURAS,'burbuja-'+tema+'-'+width+'.png')});
                 await previos.click();
                 const panel=p.locator('#haku-memoria');
+                // El aviso automático añade la reserva anterior a la lista de Bubble.
+                // El chat sigue cerrado mientras se vuelve a comprobar la copia.
+                await incorporar.waitFor();
+                assert.equal(await aviso.getAttribute('role'),'dialog');
+                assert.equal(await previos.count(),0);
+                await revisarDiferencia(aviso);
+                await comprobarContinuidad(p,aviso,comprobar,incorporar);
+                await revisarDiferencia(aviso);
+                assert.deepEqual(await p.evaluate(()=>prueba.lotes),[]);
+                await cerrar.click();
+                await aviso.waitFor({state:'hidden'});
+
+                // La selección por casillas sigue disponible en el asistente grande.
+                await p.locator('#haiku-asistente-boton').click();
+                await p.locator('.haku-memoria-acceso').click();
                 await panel.getByText('Requieren revisión (1)').waitFor();
                 assert.match(await panel.innerText(),/Libro 4.*Cloudbeds 5/);
                 await panel.getByText('Listos para incorporar (3)').click();
