@@ -3373,11 +3373,15 @@
     function soloRotuloHistorico(registro,sistema,pendientes){
         const vacia=xs=>Array.isArray(xs)&&!xs.length;
         const cambios=registro.cambios||[];
-        if(cambios.every(c=>c.campo==='notas_importantes'&&vacia(c.antes)&&vacia(c.ahora)))return true;
         if(pendientes.some(c=>!['notas_importantes','observaciones_libro'].includes(c.campo)))return false;
         const {bloques,malformado}=separarObservacionesLibro(sistema.observaciones);
-        if(malformado||bloques.length!==1)return false;
-        const rotulo=x=>typeof x==='string'&&/^full?\s*day$/i.test(x.trim());
+        if(malformado||bloques.length>1)return false;
+        // El segundo equipo puede recibir sólo las referencias de cuenta.
+        // Si existe un bloque importado, cotejarlo incluso sin cambios locales.
+        if(!bloques.length)return cambios.every(c=>c.campo==='notas_importantes'&&vacia(c.antes)&&vacia(c.ahora));
+        // El color rojo puede empezar o terminar sobre el separador de
+        // campos. Admitirlo sólo en los extremos de una etiqueta completa.
+        const rotulo=x=>typeof x==='string'&&/^[\s/]*full?\s*day[\s/]*$/i.test(x);
         const partes=texto=>S.separarCampos(texto||'').map(x=>x.trim());
         const actual=partes(registro.actual.texto_original);
         const equivalentes=xs=>xs.length===actual.length&&xs.every((x,i)=>
@@ -3389,50 +3393,62 @@
         const trozos=xs=>Array.isArray(xs)&&xs.every(x=>typeof x==='string')&&
             (!xs.length||rotulo(xs.join('')));
         if(anterior?.notas_importantes&&!trozos(anterior.notas_importantes))return false;
-        const glosa=xs=>Array.isArray(xs)&&xs.every(x=>typeof x==='string')&&
-            (xs.length===1&&rotulo(xs[0])||equivalentes(xs));
+        const glosa=xs=>Array.isArray(xs)&&xs.length>0&&xs.every(x=>typeof x==='string')&&
+            (trozos(xs)||equivalentes(xs));
         return cambios.every(c=>{
             if(c.campo==='notas_importantes')return trozos(c.antes)&&vacia(c.ahora);
             if(c.campo==='observaciones_libro'){
                 // La nota anterior puede haber absorbido el rótulo completo.
                 const yaEnNotas=vacia(c.antes)&&c.ahora?.length===1&&rotulo(c.ahora[0])&&
-                    cambios.some(x=>x.campo==='notas_importantes'&&x.antes?.length===1&&rotulo(x.antes[0]));
+                    cambios.some(x=>x.campo==='notas_importantes'&&x.antes?.length&&trozos(x.antes));
                 // La fusión del historial puede repetir la etiqueta con sus
                 // mismos tramos de color, por ejemplo FULDAY, F, ULDAY.
-                const repetida=Array.isArray(c.antes)&&rotulo(c.antes[0])&&
-                    c.antes.slice(1).join('')===c.antes[0]&&
+                const repetida=Array.isArray(c.antes)&&c.antes.length>1&&rotulo(c.antes[0])&&
+                    trozos(c.antes.slice(1))&&
                     JSON.stringify(c.antes.slice(1))===JSON.stringify(anterior?.notas_importantes);
                 return yaEnNotas||(glosa(c.antes)||repetida)&&glosa(c.ahora);
             }
-            // FULDAY podía leerse como una noche. Cualquier diferencia
-            // pendiente en estadía o servicios ya se descartó más arriba.
+            // Una edición de la celda también puede cambiar el color o la
+            // ocupación. Estos campos ya pasaron la comparación individual y
+            // la comprobación de la ficha completa. Ninguno queda pendiente.
             if(c.campo==='servicios')return c.operacionesAlta===true&&vacia(c.antes)&&vacia(c.ahora);
-            return ['fecha_checkout','noches','tipo_estadia'].includes(c.campo);
+            return ['fecha_checkout','noches','tipo_estadia','estado_confirmacion',
+                'adultos','ninos','huespedes_total','mascotas'].includes(c.campo);
         });
     }
-    // Omitir este aviso no elimina notas de H ni habilita una incorporación.
-    function rotuloFullDayConciliado(registro,fila,comparacion,pendientes){
+    // Sólo se evalúa tras acreditar las dos lecturas del rótulo. No escribir
+    // en H ni enviar texto de la ficha al explicar qué impide la conciliación.
+    function revisarRotuloFullDay(registro,fila,comparacion,pendientes){
         if(registro.rotuloFullDayVerificado!==true||!registro.alertaMemoria||registro.tipo!=='modificacion'||
-            registro.fuente_vigente?.estado!=='verificada'||
-            registro.fuente_vigente.actualizada||registro.alertaCloudbeds||registro.retirosServicios?.length||
-            registro.requiereConfirmarEstadia||registro.alertaSalida||registro.alertaOcupacion||registro.alertaServicio||
-            fila?.estado!=='asociada'||fila.categoria!=='coincide'||fila.diferencias.length)return false;
+            registro.alertaCloudbeds||registro.alertaSalida||registro.alertaOcupacion||registro.alertaServicio)return null;
+        const revisar=motivo=>({conciliado:false,motivo:'Full Day · '+motivo});
+        if(registro.fuente_vigente?.estado!=='verificada'||registro.fuente_vigente.actualizada)
+            return revisar('La ficha cambió desde la última lectura. Vuelve a comprobarla.');
+        if(registro.requiereConfirmarEstadia||fila?.estado!=='asociada')
+            return revisar('Verifica a qué estadía corresponde el cambio.');
         const r=registro.actual,s=fila.sistema;
         if(!s?.id||!s.reserva_id||r?.tipo_estadia!=='full_day'||r.fecha_checkin!==r.fecha_checkout||
             !['fullday','full_day'].includes(s.tipo_estadia)||s.fullday_liberado_en||
             !mismasFechas(r,s)||Number(r.cabana)!==Number(s.cabana)||!identidad(r,s).confirmable||
             S.normalizar(r.titular)!==S.normalizar(s.titular)||r.geometria_inequivoca!==true||
-            r.advertencias?.length||r.ocupacion_contradictoria||r.huespedes_grupo||
-            r.estado_operativo!=='sin_checkin'||r.estado_confirmacion!=='confirmada_por_color'||
-            s.estado_reserva!=='confirmada'||s.estado_operativo!=='confirmada')return false;
-        if(!(r.adultos>0)||r.adultos!==s.adultos||(r.ninos??0)!==(s.ninos??0)||
+            r.advertencias?.length)return revisar('Comprueba la estadía y su fecha en Proyecto H.');
+        if(r.estado_operativo!=='sin_checkin'||r.estado_confirmacion!=='confirmada_por_color'||
+            s.estado_reserva!=='confirmada'||s.estado_operativo!=='confirmada')
+            return revisar('Revisa la confirmación y el estado de la estadía.');
+        if(r.ocupacion_contradictoria||r.huespedes_grupo||!(r.adultos>0)||r.adultos!==s.adultos||(r.ninos??0)!==(s.ninos??0)||
             (r.mascotas??0)!==(s.mascotas??0)||S.totalPersonas(r)!==S.totalPersonas(s)||
-            S.totalPersonas(r)!==r.adultos+(r.ninos??0))return false;
-        return [r.notas_importantes,r.pagos_pendientes,r.servicios,r.menciones_servicio]
-            .every(xs=>Array.isArray(xs)&&!xs.length)&&!r.pagos_sin_asociacion?.length&&
-            !fila.notasComparacion.length&&!fila.serviciosComparacion.length&&
-            !comparacion.snapshot.servicios.some(x=>x.reserva_id===s.reserva_id)&&
-            soloRotuloHistorico(registro,s,pendientes);
+            S.totalPersonas(r)!==r.adultos+(r.ninos??0))return revisar('Verifica la ocupación de la cabaña.');
+        if(registro.retirosServicios?.length||r.servicios?.length||r.menciones_servicio?.length||
+            fila.serviciosComparacion.length||comparacion.snapshot.servicios.some(x=>x.reserva_id===s.reserva_id))
+            return revisar('Compara los servicios de esta reserva con el Libro.');
+        if(r.pagos_pendientes?.length||r.pagos_sin_asociacion?.length)return revisar('Hay pagos por revisar.');
+        if(fila.categoria!=='coincide'||fila.diferencias.length)
+            return revisar('Compara los datos de la ficha con Proyecto H.');
+        if(![r.notas_importantes,r.pagos_pendientes,r.servicios,r.menciones_servicio].every(Array.isArray))
+            return revisar('Faltan datos en la lectura de la ficha.');
+        if(r.notas_importantes.length||fila.notasComparacion.length||!soloRotuloHistorico(registro,s,pendientes))
+            return revisar('Compara las notas y el texto anterior de la ficha con el Libro.');
+        return {conciliado:true};
     }
     async function revalidarCambiosDetectados(registros,cliente,{generacion}={}){
         let lista=(Array.isArray(registros)?registros:[]).map(r=>r.tipo==='modificacion'||r.tipo==='nueva'&&r.cambios?.length?
@@ -3643,15 +3659,17 @@
                     if(detalle.pendiente)pendientes.push({...cambio,proyecto:detalle.proyecto,accionable:detalle.accionable,
                         ...(detalle.serviciosRetirados?{serviciosRetirados:detalle.serviciosRetirados}:{})});
                 }
-                if(rotuloFullDayConciliado(registro,resultado,comparacion,pendientes)){
+                const rotulo=revisarRotuloFullDay(registro,resultado,comparacion,pendientes);
+                if(rotulo?.conciliado){
                     resueltos.push(registro.id);
                     resueltosDetalle.push({...registro,sistema:sistemaHistorico,motivo:'rotulo_full_day_verificado'});
                     continue;
                 }
                 if(registro.alertaMemoria&&sistemaHistorico.estado_operativo!=='checked_out'&&
-                    (pendientes.length||!registro.cambios?.length)){
+                    (rotulo?.motivo||pendientes.length||!registro.cambios?.length)){
+                    const alertaMemoria=rotulo?.motivo||registro.alertaMemoria;
                     items.push({...registro,estado:'revision',accionable:false,sistema:sistemaHistorico,
-                        cambios:pendientes,revision:{motivos:[registro.alertaMemoria]}});
+                        cambios:pendientes,alertaMemoria,revision:{motivos:[alertaMemoria]}});
                     continue;
                 }
                 if(!pendientes.length||registro.alertaMemoria&&sistemaHistorico.estado_operativo==='checked_out'){
