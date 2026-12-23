@@ -3368,6 +3368,31 @@
             r?.estado_operativo!=='checked_out' && Boolean(r?.servicios?.length || r?.menciones_servicio?.length ||
                 (r?.texto_original && typeof root.HAIKU_LIBRO_SERVICIOS_SCOPE_V2?.compararReservas==='function'));
     }
+    // La cuenta comprobó que las dos versiones sólo difieren en el rótulo
+    // rojo partido. La estadía sigue necesitando una asociación exacta en H.
+    // Omitir este aviso no elimina notas de H ni habilita una incorporación.
+    function rotuloFullDayConciliado(registro,fila,comparacion){
+        if(registro.rotuloFullDayVerificado!==true||!registro.alertaMemoria||registro.tipo!=='modificacion'||
+            registro.cambios?.length||registro.fuente_vigente?.estado!=='verificada'||
+            registro.fuente_vigente.actualizada||registro.alertaCloudbeds||registro.retirosServicios?.length||
+            registro.requiereConfirmarEstadia||registro.alertaSalida||registro.alertaOcupacion||registro.alertaServicio||
+            fila?.estado!=='asociada'||fila.categoria!=='coincide'||fila.diferencias.length)return false;
+        const r=registro.actual,s=fila.sistema;
+        if(!s?.id||!s.reserva_id||r?.tipo_estadia!=='full_day'||r.fecha_checkin!==r.fecha_checkout||
+            !['fullday','full_day'].includes(s.tipo_estadia)||s.fullday_liberado_en||
+            !mismasFechas(r,s)||Number(r.cabana)!==Number(s.cabana)||!identidad(r,s).confirmable||
+            S.normalizar(r.titular)!==S.normalizar(s.titular)||r.geometria_inequivoca!==true||
+            r.advertencias?.length||r.ocupacion_contradictoria||r.huespedes_grupo||
+            r.estado_operativo!=='sin_checkin'||r.estado_confirmacion!=='confirmada_por_color'||
+            s.estado_reserva!=='confirmada'||s.estado_operativo!=='confirmada')return false;
+        if(!(r.adultos>0)||r.adultos!==s.adultos||(r.ninos??0)!==(s.ninos??0)||
+            (r.mascotas??0)!==(s.mascotas??0)||S.totalPersonas(r)!==S.totalPersonas(s)||
+            S.totalPersonas(r)!==r.adultos+(r.ninos??0))return false;
+        return [r.notas_importantes,r.pagos_pendientes,r.servicios,r.menciones_servicio]
+            .every(xs=>Array.isArray(xs)&&!xs.length)&&!r.pagos_sin_asociacion?.length&&
+            !fila.notasComparacion.length&&!fila.serviciosComparacion.length&&
+            !comparacion.snapshot.servicios.some(x=>x.reserva_id===s.reserva_id);
+    }
     async function revalidarCambiosDetectados(registros,cliente,{generacion}={}){
         let lista=(Array.isArray(registros)?registros:[]).map(r=>r.tipo==='modificacion'||r.tipo==='nueva'&&r.cambios?.length?
             {...r,cambios:cambiosGlosaHistorica(r)}:r);
@@ -3424,7 +3449,8 @@
         const fechas=lista.flatMap(x=>[x.anterior?.fecha_checkin,x.anterior?.fecha_checkout,x.actual?.fecha_checkin,x.actual?.fecha_checkout]).filter(Boolean).sort();
         const incluyeServicios=lista.some(x=>(x.cambios||[]).some(c=>c.campo==='servicios'));
         const q={desde:fechas[0],hasta:fechas.at(-1),focal:true,incluirFinanzas:false,
-            incluirServicios:incluyeServicios,serviciosOperativos:incluyeServicios||lista.some(operacionesAltaVerificada)};
+            incluirServicios:incluyeServicios||lista.some(r=>r.rotuloFullDayVerificado),
+            serviciosOperativos:incluyeServicios||lista.some(operacionesAltaVerificada)};
         const comparacion=await compararSistema(reservas,cliente,q);
         const conRetirosNotas=new Set(entradas.filter(g=>g.registros.some(r=>(r.cambios||[]).some(c=>
             ['notas_importantes','pagos_pendientes','observaciones_libro'].includes(c.campo)&&c.antes?.length))).map(g=>firmaReservaHistorial(g.reserva)));
@@ -3575,6 +3601,11 @@
                     const detalle=detalleCambioHistorico(cambio,grupo.reserva,sistemaHistorico,comparacion,registro.cambios||[],registro.anterior);
                     if(detalle.pendiente)pendientes.push({...cambio,proyecto:detalle.proyecto,accionable:detalle.accionable,
                         ...(detalle.serviciosRetirados?{serviciosRetirados:detalle.serviciosRetirados}:{})});
+                }
+                if(rotuloFullDayConciliado(registro,resultado,comparacion)){
+                    resueltos.push(registro.id);
+                    resueltosDetalle.push({...registro,sistema:sistemaHistorico,motivo:'rotulo_full_day_verificado'});
+                    continue;
                 }
                 if(registro.alertaMemoria&&sistemaHistorico.estado_operativo!=='checked_out'&&
                     (pendientes.length||!registro.cambios?.length)){

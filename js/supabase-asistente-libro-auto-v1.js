@@ -1007,10 +1007,16 @@
             }
             const vistaCambios=nodo(cuerpoAviso,'div','haku-libro-auto__cambios');
             let vistaFechas;
-            const revisiones=datos?lista(datos.revisar):listos.length?alertas.map(x=>({
+            const soloAlertas=alertas.length===novedades.length&&!lista(resultado?.cancelaciones_confirmadas).length&&
+                !lista(resultado?.ya_no_aparecen).length&&!lista(resultado?.abonos).length;
+            const revisionesAviso=alertas.map(x=>({
+                item:x,
                 titular:x.actual.titular,cabana:x.actual.cabana,entrada:x.actual.fecha_checkin,salida:x.actual.fecha_checkout,
                 detalle:x.motivoBurbuja||x.alertaOcupacion||x.alertaSalida||x.alertaCloudbeds||x.alertaMemoria||x.alertaServicio
-            })):[];
+            }));
+            const visibles=api?.agruparConfirmaciones?.(revisionesAviso)??revisionesAviso;
+            const explicarAlertas=soloAlertas&&(visibles.length<alertas.length||alertas.some(x=>x.alertaServicio));
+            const revisiones=datos?lista(datos.revisar):(listos.length||explicarAlertas)?visibles:[];
             if (burbuja) {
                 const resumido=listos.length||pendientesIniciales.length||revisiones.length;
                 const resumen=nodo(vistaCambios,'div','haku-libro-auto__resumen');

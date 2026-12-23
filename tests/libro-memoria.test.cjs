@@ -668,3 +668,86 @@ test('La revisión sin detalle muestra el conflicto comprobado al adjuntar el in
     assert.match(sinDetalle.revisar[0].detalle,/detalle del cambio/);
     assert.deepEqual(b.escritos,[]);
 });
+
+test('Cambiar una nota mantiene la diferencia de ocupación en la burbuja y en otro equipo, incluso después de cinco días',async()=>{
+    const {abrir}=dosEquipos();
+    const a=abrir([1]);
+    a.w.HAIKU_CLOUDBEDS_COTEJO_V1={consultar:()=>({estado:'conflicto',motivo:'Huéspedes distintos. Libro 3 · Cloudbeds 4'})};
+    assert.equal((await a.api.obtenerMemoria()).revisar.length,1);
+    for(const ids of [[],[1]]) {
+        const b=abrir(ids);
+        b.hoy='2026-12-27';
+        b.filas[0].texto_original+=' // Dejar toallas';
+        b.filas[0].notas_importantes=['Dejar toallas'];
+        const m=await b.api.obtenerMemoria();
+        assert.equal(m.revisar.length,1);
+        assert.equal(m.listos.length,0);
+        assert.match(m.revisar[0].detalle,/informe anterior/);
+        assert.equal(m.seleccionar(['l0']),null);
+        if(ids.length)assert.equal(b.api.puedeIncorporar(await b.api.obtenerResultadoAviso({soloBurbuja:true})),false);
+        assert.deepEqual(b.escritos,[]);
+    }
+});
+test('La alerta recibida después de seleccionar se exige también en la última comprobación con otra nota',async()=>{
+    const {abrir}=dosEquipos(),b=abrir([1]);
+    b.filas[0].texto_original+=' // Dejar toallas';
+    const m=await b.api.obtenerMemoria(), seleccion=m.seleccionar(['l0']);
+    const a=abrir([1]);
+    a.w.HAIKU_CLOUDBEDS_COTEJO_V1={consultar:()=>({estado:'conflicto',motivo:'Huéspedes distintos. Libro 3 · Cloudbeds 4'})};
+    assert.equal((await a.api.obtenerMemoria()).revisar.length,1);
+    await assert.rejects(b.api.incorporarDesdeAviso(seleccion),e=>e.haikuConflictoDatos===true);
+    assert.deepEqual(b.escritos,[]);
+});
+
+test('El detalle mínimo cruza de PC a móvil sin el informe, sobrevive a la edición de una nota y exige una comprobación nueva',async()=>{
+    const {abrir,datos,envios}=dosEquipos(),pc=abrir([1,2]);
+    const aviso={estado:'conflicto',motivo:'Huéspedes distintos. Libro 3 · Cloudbeds 4',
+        detalle:{fuente:'pdf',personas:[3,4],archivo:'reserva-privada.pdf',texto:'No transmitir'}};
+    pc.w.HAIKU_CLOUDBEDS_COTEJO_V1={consultar:r=>r.cabana===1?aviso:null};
+    const inicial=await pc.api.obtenerMemoria();
+    assert.deepEqual(cabanas(inicial),[2]);
+    const guardado=[...datos.get('u').values()].find(x=>x.campos===128);
+    assert.deepEqual(guardado.detalle,{fuente:'pdf',personas:[3,4]});
+    assert.doesNotMatch(JSON.stringify(envios),/privada|transmitir|Prueba|Documento|PAX|Huéspedes/);
+    guardado.detectado_en='2026-12-23T06:20:00Z';
+    const app=abrir();
+    Object.assign(app.w.HAIKU_LIBRO_RESERVA_V1,{memoriaPersistente:false,memoriaDeSesion:true});
+    app.hoy='2026-12-27';app.filas[0].texto_original+=' // Otra instrucción';
+    let m=await app.api.obtenerMemoria();
+    assert.deepEqual(cabanas(m),[2]);
+    assert.match(m.revisar[0].detalle,/Libro 3 · Cloudbeds 4 · Detectado el 23\/12\/2026 a las 03:20 \(Cloudbeds PDF\)/);
+    assert.doesNotMatch(m.revisar[0].detalle,/Libro actual/);
+    assert.equal(m.seleccionar(['l1']),null);
+    const otro=abrir([1]);otro.filas[0].huespedes_total=4;
+    otro.w.HAIKU_CLOUDBEDS_COTEJO_V1={consultar:()=>({estado:'coincide',leido:Date.parse('2026-12-20T06:20:00Z')})};
+    m=await otro.api.obtenerMemoria();
+    assert.deepEqual(cabanas(m),[2]);
+    assert.match(m.revisar[0].detalle,/Libro actual 4 huéspedes/);
+    assert.equal((await abrir([],'otra').api.obtenerMemoria()).revisar.length,0);
+    assert.deepEqual(otro.escritos,[]);
+});
+test('La fecha específica de una revisión antigua viaja a otro PC y ninguna coincidencia parcial permite crear',async()=>{
+    const {abrir}=dosEquipos(),a=abrir([1]);
+    a.ajuste=x=>({...x,requiereInformeCompleto:true,accionable:false});
+    await a.api.obtenerMemoria();
+    const b=abrir();
+    b.w.HAIKU_CLOUDBEDS_COTEJO_V1={consultar:()=>({estado:'conflicto',motivo:'Fechas distintas',
+        detalle:{fuente:'listado',fechas:['2026-12-30','2027-01-02']}})};
+    await b.api.obtenerMemoria();
+    const m=await abrir().api.obtenerMemoria();
+    assert.match(m.revisar[0].detalle,/Libro 30-12-2026 → 31-12-2026 · Cloudbeds 30-12-2026 → 02-01-2027/);
+    assert.equal(m.listos.length,0);
+    assert.equal(m.seleccionar(['l0']),null);
+});
+test('Un valor inesperado conserva el bloqueo sin guardar fragmentos de la celda',async()=>{
+    for(const detalle of [{fuente:'pdf',personas:[2,'texto sensible']},{fuente:'texto sensible',confirmacion:['pendiente','confirmada']},
+        {fuente:'pdf',fechas:['2026-02-30','2026-03-02']},{fuente:'pdf',confirmacion:['confirmada','texto sensible']},
+        {fuente:'resumen',grupo:[2,2],personas:[1,3]}]){
+        const {abrir,envios}=dosEquipos(),a=abrir([1]);
+        a.w.HAIKU_CLOUDBEDS_COTEJO_V1={consultar:()=>({estado:'conflicto',motivo:'texto sensible',detalle})};
+        await a.api.obtenerMemoria();
+        const m=await abrir().api.obtenerMemoria();
+        assert.equal(m.listos.length,0);assert.match(m.revisar[0].detalle,/informe anterior/);
+        assert.doesNotMatch(JSON.stringify(envios),/sensible|detalle/);
+    }
+});

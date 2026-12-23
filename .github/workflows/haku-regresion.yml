@@ -6,6 +6,7 @@ on:
       - "panel.html"
       - "tests/**"
       - "supabase/migrations/**"
+      - "supabase/preparadas/haiku_libro_memoria_detalle.sql"
       - ".github/workflows/haku-regresion.yml"
   workflow_dispatch:
 
@@ -29,3 +30,7 @@ jobs:
             tests/libro-banco-ocupacion.test.cjs tests/libro-fullday-formato.test.cjs \
             tests/libro-identidad-rut-mayusculas.test.cjs tests/libro-memoria*.test.cjs \
             tests/cloudbeds-informes-ocupacion.test.cjs tests/haiku-libro-auto.test.cjs
+      - name: Permisos y compatibilidad de la memoria en PostgreSQL aislado
+        run: |
+          npm install --prefix "$RUNNER_TEMP/haku-memoria" --no-save --ignore-scripts --no-audit --no-fund @electric-sql/pglite@0.5.14
+          NODE_PATH="$RUNNER_TEMP/haku-memoria/node_modules" node tests/haku-memoria-postgres.cjs

@@ -419,3 +419,13 @@ test("El apellido duplicado en el informe del grupo solo permite advertir, nunca
     await ambigua.leer([repetido,{...ambigua.grupo,estado:"confirmada",id:"9000000000002"}]);
     for(const r of ambigua.hoja.reservas)assert.equal(ambigua.cotejo.consultar(r),null);
 });
+
+test("Sólo viajan a la memoria valores verificados por el comparador de informes",async()=>{
+    const p=panelCotejo();
+    await p.leer([{...fila,soloLectura:true,estado:'pendiente'}]);
+    const d=p.cotejo.consultar(p.r);
+    assert.deepEqual(structuredClone(d.detalle),{fuente:'pdf',personas:[4,5],confirmacion:['confirmada','pendiente']});
+    const b=panelCotejo({fecha_checkout:'2026-12-27',noches:3});
+    await b.leer([fila]);
+    assert.deepEqual(structuredClone(b.cotejo.consultar(b.r).detalle),{fuente:'resumen',fechas:[entrada,salida]});
+});
