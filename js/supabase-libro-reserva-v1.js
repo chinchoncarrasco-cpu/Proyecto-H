@@ -71,10 +71,41 @@
     let revisionMemoriaVisual = 0;
 
     const historialVacio = () => ({version: 1, cambios: []});
-    const generacionesLeidas = new WeakMap();
+    const historialesLeidos = new WeakMap();
+    const CLAVE_CAMBIOS = "cambios_detectados";
+    const CLAVE_LEGADO = "propietario_historial_v1";
+    let legadoComprobado = false;
+    let panelConSesion = false;
     const memoriaCambiada = () => Object.assign(new Error(
         "El Libro o sus pendientes cambiaron durante la revisión. Vuelve a comprobarlos."
     ), {lecturaCambiada: true});
+
+    function cuentaHistorial() {
+        // El lector autónomo no instala los módulos de sesión del panel.
+        panelConSesion ||= "haikuSesion" in window || "haikuSupabase" in window || "haikuTienePermiso" in window;
+        if (!panelConSesion) return "";
+        const sesion = window.haikuSesion, id = sesion?.auth?.id;
+        if (typeof id !== "string" || !/^[a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12}$/i.test(id) ||
+            sesion.usuario?.activo !== true || !Array.isArray(sesion.roles) ||
+            !sesion.roles.some(r => /^(administrador|admin)$/i.test(String(typeof r === "string" ? r : r?.codigo || r?.nombre).trim())) ||
+            window.haikuTienePermiso?.("reservas.ver") !== true) return null;
+        return id.toLowerCase();
+    }
+
+    async function historialLocal(accion, registro, control, cuenta = cuentaHistorial()) {
+        if (cuenta === null && accion !== "borrar") {
+            if (accion === "cerrar_aviso_cancelacion") throw memoriaCambiada();
+            return accion === "leer_cierres_cancelacion" ? [] : registro;
+        }
+        if (cuenta && !legadoComprobado) {
+            await copiaLocal("migrar_historial", null, null, cuenta);
+            if (cuenta !== cuentaHistorial()) throw memoriaCambiada();
+            legadoComprobado = true;
+        }
+        const resultado = await copiaLocal(accion, registro, control, cuenta);
+        if (cuenta !== cuentaHistorial()) throw memoriaCambiada();
+        return resultado;
+    }
 
     function mismaCopiaGuardada(copia) {
         if (!persistenciaConfirmada || !archivoBuffer || !copia?.buffer) return false;
@@ -86,24 +117,33 @@
 
     async function leerCambiosDetectados({comprobarCopia = false} = {}) {
         if (!persistenciaLocal) return null;
-        const generacion = operacionLibro;
-        const registro = await copiaLocal("leer_cambios", null, comprobarCopia ? {generacion} : null) ?? historialVacio();
-        generacionesLeidas.set(registro, generacion);
+        const generacion = operacionLibro, cuenta = cuentaHistorial();
+        const registro = await historialLocal("leer_cambios", null, comprobarCopia ? {generacion} : null, cuenta) ?? historialVacio();
+        if (cuenta !== cuentaHistorial()) throw memoriaCambiada();
+        historialesLeidos.set(registro, {generacion, cuenta});
         return registro;
     }
 
     async function guardarCambiosDetectados(registro, previo) {
         if (!persistenciaLocal) return registro;
-        const generacion = generacionesLeidas.get(previo) ?? operacionLibro;
+        const cuenta = cuentaHistorial();
+        const lectura = historialesLeidos.get(previo);
+        const origen = historialesLeidos.get(registro);
+        if ((lectura && lectura.cuenta !== cuenta) || (origen && origen.cuenta !== cuenta)) throw memoriaCambiada();
+        const generacion = lectura?.generacion ?? operacionLibro;
         const control = previo === undefined ? null : {
             generacion, esperado: JSON.stringify(previo ?? historialVacio())
         };
-        const guardado = await copiaLocal("guardar_cambios", structuredClone(registro), control);
-        generacionesLeidas.set(guardado, generacion);
+        const guardado = await historialLocal("guardar_cambios", structuredClone(registro), control, cuenta);
+        if (cuenta !== cuentaHistorial()) throw memoriaCambiada();
+        historialesLeidos.set(registro, {generacion, cuenta});
+        historialesLeidos.set(guardado, {generacion, cuenta});
         return guardado;
     }
 
-    function copiaLocal(accion, registro, control = null) {
+    function copiaLocal(accion, registro, control = null, cuenta) {
+        const vigente = () => cuenta === undefined || cuenta === cuentaHistorial();
+        const clave = nombre => cuenta ? nombre + ":" + cuenta : nombre;
         const tarea = colaLocal.then(() => new Promise((resolve, reject) => {
             if (!window.indexedDB) return reject(new Error("Almacenamiento local no disponible"));
             const apertura = window.indexedDB.open("haiku-libro-reserva-local", 1);
@@ -121,23 +161,49 @@
                 if (terminada) { db.close(); return; }
                 db.onversionchange = () => db.close();
                 try {
+                    if (!vigente()) throw memoriaCambiada();
                     const tx = db.transaction("libro", accion.startsWith("leer") ? "readonly" : "readwrite");
                     const almacen = tx.objectStore("libro");
                     const operacionCierre = accion === "leer_cierres_cancelacion" || accion === "cerrar_aviso_cancelacion";
                     // La cola ordena esta pestaña. Entre pestañas, verificar ambas
                     // lecturas y escribir en una sola transacción de IndexedDB.
                     const actual = control && almacen.get("actual");
-                    const solicitud = operacionCierre ? almacen.get(CLAVE_CIERRES_CANCELACION)
-                        : accion === "leer_cambios" || control ? almacen.get("cambios_detectados")
+                    const solicitud = operacionCierre ? almacen.get(clave(CLAVE_CIERRES_CANCELACION))
+                        : accion === "migrar_historial" ? almacen.get(CLAVE_LEGADO)
+                        : accion === "leer_cambios" || control ? almacen.get(clave(CLAVE_CAMBIOS))
                         : accion.startsWith("leer") ? almacen.get(accion === "leer_anterior" ? "anterior" : "actual")
-                        : accion === "guardar_cambios" ? almacen.put(registro, "cambios_detectados")
-                        : accion === "borrar" ? almacen.clear() : almacen.get("actual");
+                        : accion === "guardar_cambios" ? almacen.put(registro, clave(CLAVE_CAMBIOS))
+                        : accion === "borrar" ? (cuenta === "" ? almacen.clear() : almacen.delete("actual")) : almacen.get("actual");
                     let actualizacion = false, conflicto = false;
+                    if (accion === "migrar_historial") solicitud.onsuccess = () => {
+                        if (solicitud.result !== undefined || !vigente()) return;
+                        // Este turno de escritura abarca las dos claves y la marca.
+                        // Ninguna otra cuenta puede reclamar el mismo historial.
+                        const copias = [CLAVE_CAMBIOS, CLAVE_CIERRES_CANCELACION].map(nombre => ({
+                            nombre, legado: almacen.get(nombre), propia: almacen.get(clave(nombre))
+                        }));
+                        copias[1].propia.onsuccess = () => {
+                            if (!vigente()) { conflicto = true; return; }
+                            for (const {nombre, legado, propia} of copias) {
+                                if (legado.result === undefined || propia.result !== undefined) continue;
+                                almacen.put(legado.result, clave(nombre));
+                                almacen.delete(nombre);
+                            }
+                            almacen.put(cuenta, CLAVE_LEGADO);
+                        };
+                    };
+                    if (accion === "borrar" && cuenta !== "") {
+                        almacen.delete("anterior");
+                        if (cuenta) {
+                            almacen.delete(clave(CLAVE_CAMBIOS));
+                            almacen.delete(clave(CLAVE_CIERRES_CANCELACION));
+                        }
+                    }
                     if (control) solicitud.onsuccess = () => {
-                        conflicto = control.generacion !== operacionLibro || !mismaCopiaGuardada(actual.result);
+                        conflicto = !vigente() || control.generacion !== operacionLibro || !mismaCopiaGuardada(actual.result);
                         if (accion === "guardar_cambios") {
                             conflicto ||= JSON.stringify(solicitud.result ?? historialVacio()) !== control.esperado;
-                            if (!conflicto) almacen.put(registro, "cambios_detectados");
+                            if (!conflicto) almacen.put(registro, clave(CLAVE_CAMBIOS));
                         }
                     };
                     if (accion === "guardar") solicitud.onsuccess = () => {
@@ -152,11 +218,11 @@
                     };
                     if (accion === "cerrar_aviso_cancelacion") solicitud.onsuccess = () => {
                         const firmas = Array.isArray(solicitud.result) ? solicitud.result : [];
-                        if (!firmas.includes(registro)) almacen.put([...firmas, registro], CLAVE_CIERRES_CANCELACION);
+                        if (vigente() && !firmas.includes(registro)) almacen.put([...firmas, registro], clave(CLAVE_CIERRES_CANCELACION));
                     };
                     // A request's success alone does not guarantee that the write committed.
                     tx.oncomplete = () => { db.close();
-                        if (conflicto) return reject(memoriaCambiada());
+                        if (conflicto || !vigente()) return reject(memoriaCambiada());
                         resolve(accion === "guardar" ? {actualizacion} :
                         accion === "guardar_cambios" ? registro : solicitud.result); };
                     tx.onabort = () => { db.close(); reject(tx.error || new Error("Operación local cancelada")); };
@@ -179,7 +245,7 @@
         }
         actualizarEstado("Quitando libro…", "Borrando la copia de este navegador.");
         try {
-            await copiaLocal("borrar");
+            await historialLocal("borrar");
             if (id === operacionLibro) {
                 const googleConectado = window.HAIKU_LIBRO_GOOGLE_V1?.estado?.().conectado === true;
                 actualizarEstado("Sin archivo cargado", googleConectado
@@ -1161,9 +1227,9 @@
             consultarHuellas: (version = "actual", nombres = []) => consultarHoja([...nombres], version, "huellas"),
             leerCambiosDetectados,
             guardarCambiosDetectados,
-            leerAvisosCancelacionCerrados: async () => persistenciaLocal ? await copiaLocal("leer_cierres_cancelacion") : [...cierresCancelacionSesion],
+            leerAvisosCancelacionCerrados: async () => persistenciaLocal ? await historialLocal("leer_cierres_cancelacion") : [...cierresCancelacionSesion],
             cerrarAvisoCancelacion: informeReadonly ? undefined : async firma => {
-                if (persistenciaLocal) await copiaLocal("cerrar_aviso_cancelacion", firma);
+                if (persistenciaLocal) await historialLocal("cerrar_aviso_cancelacion", firma);
                 else cierresCancelacionSesion.add(firma);
             },
             consultarHoja,

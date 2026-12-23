@@ -53,6 +53,7 @@ const estilos = ['styles','haiku-paleta-v1','supabase-asistente-v1','supabase-ha
             const flotante = pagina.locator('#haiku-asistente-boton');
             const vista = pagina.locator('#haku-memoria');
             const insignia = pagina.locator('.haku-memoria-insignia');
+            const sinc = vista.locator('.hm-sinc');
             const seleccion = vista.getByRole('button',{name:/Ver selección/});
             const volver = vista.getByRole('button',{name:/Volver/});
             const rect = await insignia.boundingBox();
@@ -64,6 +65,16 @@ const estilos = ['styles','haiku-paleta-v1','supabase-asistente-v1','supabase-ha
             assert.ok(await acceso.evaluate(n=>n.offsetHeight>15 && n.getBoundingClientRect().bottom<=n.closest('header').getBoundingClientRect().bottom+1));
             await acceso.click();
             assert.ok(await vista.isVisible());
+            assert.equal(await sinc.count(),0);
+            await pagina.evaluate(()=>m.mostrar({...muestras,sincronizacion:{estado:'cuenta'}}));
+            assert.equal(await sinc.getAttribute('role'),'status');
+            const hora = new Date(await sinc.locator('time').getAttribute('datetime'));
+            const chile = hora.toLocaleTimeString('es-CL',{
+                timeZone:'America/Santiago',hour:'2-digit',minute:'2-digit',hourCycle:'h23'
+            });
+            assert.equal(await sinc.innerText(),'Sincronizado con tu cuenta · '+chile+' en Chile');
+            assert.ok(await sinc.evaluate(n=>n.parentElement.firstElementChild===n &&
+                n.nextElementSibling.matches('details') && n.offsetHeight<36));
             assert.ok(await vista.evaluate(n=>n.scrollWidth<=n.clientWidth+1 &&
                 n.querySelector('.hm-lista').scrollWidth<=n.querySelector('.hm-lista').clientWidth+1 &&
                 n.querySelector('.hm-pie').getBoundingClientRect().bottom<=innerHeight+1 &&
@@ -107,6 +118,23 @@ const estilos = ['styles','haiku-paleta-v1','supabase-asistente-v1','supabase-ha
             assert.equal(await insignia.count(),0);
             assert.match(await vista.innerText(),/No quedan cambios/);
             assert.equal(await acceso.innerText(),'Pendientes del Libro · 0');
+            for (const [estado, sinCoincidencia, texto] of [
+                ['local',0,/siguen en este equipo.*al abrir la lista/],
+                ['parcial',0,/Quedan casos por comprobar/],
+                ['cuenta',14,/otra copia.*actualizado en ambos equipos/]
+            ]) {
+                await pagina.evaluate(sincronizacion=>m.mostrar({sincronizacion}),{estado,sinCoincidencia});
+                assert.match(await sinc.innerText(),texto);
+                assert.doesNotMatch(await vista.innerText(),/No quedan cambios|14 cambios|Persona/);
+                assert.equal(await vista.locator('details,input,.hm-vacio').count(),0);
+                assert.equal(await insignia.count(),0);
+                assert.ok(await sinc.evaluate(n=>n.scrollWidth<=n.clientWidth+1 && n.offsetHeight<95));
+                assert.ok(await vista.getByRole('button',{name:'Ver informe'}).isVisible());
+            }
+            await pagina.evaluate(()=>m.mostrar({...muestras,sincronizacion:{estado:'cuenta',sinCoincidencia:1}}));
+            assert.equal(await casillas.count(),13);
+            assert.equal(await vista.locator('input:checked').count(),0);
+            assert.match(await sinc.innerText(),/ambos equipos/);
             await pagina.locator('#haiku-asistente-cerrar').click();
             assert.equal(await vista.count(),0);
             await flotante.click();

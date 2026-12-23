@@ -37,8 +37,21 @@
         return Boolean(da&&da===db||nombre);
     }
     function actualizarCambiosDelLibro(registro,actual,calendario){
-        const cambios=lista(registro.cambios).map(c=>({...c,ahora:structuredClone(c.campo==='observaciones_libro'?
-            root.HAIKU_LIBRO_SEMANTICA.separarCampos(actual.texto_original||''):actual[c.campo])}));
+        const cambios=lista(registro.cambios).map(c=>{
+            let ahora=actual[c.campo];
+            if(c.campo==='observaciones_libro'){
+                const separar=root.HAIKU_LIBRO_SEMANTICA.separarCampos;
+                ahora=separar(actual.texto_original||'');
+                if(c.fragmentosCuenta){
+                    // La referencia identifica fragmentos concretos de la celda.
+                    // Releerlos sin ampliar una nota al nombre, PAX u otros datos.
+                    const vigentes=new Set([...ahora,...lista(actual.notas_importantes).flatMap(separar),
+                        ...lista(actual.servicios).flatMap(s=>separar(s.texto_original||''))]);
+                    ahora=lista(c.ahora).filter(x=>vigentes.has(x));
+                }
+            }
+            return {...c,ahora:structuredClone(ahora)};
+        });
         const anterior=registro.anterior;
         const nochesAnteriores=calendario?.noches.indexOf(anterior?.fecha_checkout);
         // Si ya existía un aviso por otra edición, conservar también la

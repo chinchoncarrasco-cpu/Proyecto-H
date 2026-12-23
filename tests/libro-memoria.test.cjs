@@ -218,3 +218,124 @@ test('Ver informe desde una selección conserva la comparación completa y respe
     assert.equal(aviso.nuevas.length,1);
     assert.deepEqual(s.escritos,[]);
 });
+
+// Dos navegadores con perfiles independientes, mismo contenido del Libro y RPC en memoria.
+// No se comparte el registro de IndexedDB ni un objeto de sesión.
+function dosEquipos(){
+    const datos=new Map(),envios=[],existentes=new Set();
+    const S=globalThis.HAIKU_LIBRO_SEMANTICA=require('../js/haiku-libro-semantica-v1.js');
+    const contexto=require('../js/haiku-libro-contexto-v1.js');
+    const filas=[1,2,3].map(n=>({...alta(n).actual,id:'Dic26!C'+n,hoja:'Dic26',
+        titular:'Prueba Sintética '+n,texto_original:'Prueba Sintética '+n+' // 3 PAX // Dejar batas',
+        huespedes_total:3,telefono:'000000000',rut_documento:'Documento ficticio '+n,
+        fecha_checkout:'2026-12-31',tipo_estadia:'alojamiento',estado_confirmacion:'confirmada_por_color'}));
+    function abrir(nuevas=[],cuenta='u'){
+        const e=entorno();
+        e.filas=structuredClone(filas);
+        e.cambios={nuevas:nuevas.map(n=>({actual:e.filas[n-1]}))};
+        e.existentes=existentes;e.api=e.abrir();
+        const w=e.w;
+        w.haikuSesion.auth.id=cuenta;
+        w.crypto=require('node:crypto').webcrypto;
+        w.HAIKU_LIBRO_MEMORIA_CUENTA_V1=require('../js/haiku-libro-memoria-cuenta-v1.js');
+        w.HAIKU_LIBRO_SEMANTICA=S;
+        const libro=w.HAIKU_LIBRO_RESERVA_V1;
+        libro.leerAvisosCancelacionCerrados=async()=>e.cierres||[];
+        libro.crearLectura=async()=>({
+            estado:libro.estado,listarHojas:()=>['Dic26'],consultarHojas:async nombres=>
+                nombres.map(hoja=>({hoja,cobertura:{geometria:true},reservas:structuredClone(e.filas)}))
+        });
+        w.HAIKU_LIBRO_CONTEXTO_V1.actualizarDesdeLibro=(xs,_,params)=>contexto.actualizarDesdeLibro(xs,libro,params);
+        w.haikuSupabase.rpc=async(nombre,{p_cuenta,p_enviar})=>{
+            assert.equal(nombre,'haiku_libro_memoria_cuenta_v1');
+            assert.equal(p_cuenta,cuenta);
+            if(e.caida)return {error:{message:'sin conexión'}};
+            envios.push(structuredClone(p_enviar));
+            if(!datos.has(cuenta))datos.set(cuenta,new Map());
+            for(const r of p_enviar)datos.get(cuenta).set(JSON.stringify(r),structuredClone(r));
+            return {data:{referencias:[...datos.get(cuenta).values()],parcial:!!e.parcial}};
+        };
+        return e;
+    }
+    return {abrir,datos,envios,existentes};
+}
+test('Los dos equipos aportan casos, recuperan el otro y no envían los datos de la celda',async()=>{
+    const {abrir,envios,datos}=dosEquipos(),a=abrir([1]),b=abrir([2]);
+    assert.deepEqual(cabanas(await a.api.obtenerMemoria()),[1]);
+    const m=await b.api.obtenerMemoria();
+    assert.equal(m.sincronizacion.estado,'cuenta');
+    assert.deepEqual(cabanas(m),[1,2]);
+    assert.deepEqual(cabanas(await a.api.obtenerMemoria()),[1,2]);
+    assert.equal(datos.get('u').size,2);
+    assert.equal(a.registro.cambios.length,1);assert.equal(b.registro.cambios.length,1);
+    assert.deepEqual(a.escritos,[]);assert.deepEqual(b.escritos,[]);
+    for(const x of envios.flat()){
+        assert.deepEqual(Object.keys(x).sort(),['campos','clave','desde','hasta','huella','tipo']);
+        assert.match(x.clave,/^[0-9a-f]{64}$/);assert.match(x.huella,/^[0-9a-f]{64}$/);
+    }
+    assert.doesNotMatch(JSON.stringify(envios),/PAX|Prueba|batas|Documento|Dic26|telefono/);
+    const c=abrir([],'otra');
+    assert.deepEqual(cabanas(await c.api.obtenerMemoria()),[]);
+});
+test('Una reserva resuelta por informe desaparece en ambos. Un remoto requiere confirmación local',async()=>{
+    const {abrir,existentes}=dosEquipos(),a=abrir([1,2]),b=abrir();
+    await a.api.obtenerMemoria();existentes.add('Dic26!C1');
+    const m=await b.api.obtenerMemoria();
+    assert.deepEqual(cabanas(m),[2]);assert.deepEqual(b.escritos,[]);
+    const aviso=m.seleccionar([m.listos[0].clave]);
+    await b.api.incorporarDesdeAviso(aviso);
+    assert.deepEqual(b.escritos,['Dic26!C2']);
+    assert.deepEqual(cabanas(await a.api.obtenerMemoria()),[]);
+    assert.deepEqual(cabanas(await b.api.obtenerMemoria()),[]);
+});
+test('Una ficha distinta, reutilizada o duplicada en el otro equipo no se ofrece para guardar',async()=>{
+    const {abrir}=dosEquipos(),a=abrir([1]);
+    await a.api.obtenerMemoria();
+    for(const modo of ['nombre','contenido','duplicada','ausente']){
+        const b=abrir();
+        if(modo==='nombre')b.filas[0].titular='Otra persona';
+        if(modo==='contenido')b.filas[0].texto_original+=' // Modificación';
+        if(modo==='duplicada')b.filas.push({...b.filas[0],id:'Dic26!Z1'});
+        if(modo==='ausente')b.filas.shift();
+        const m=await b.api.obtenerMemoria();
+        assert.equal(m.sincronizacion.sinCoincidencia,1,modo);
+        assert.equal(m.listos.length+m.revisar.length,0);
+        assert.equal(m.seleccionar(['l0']),null);
+    }
+});
+test('La caída del intercambio preserva la cola de este equipo y se recupera sin duplicar',async()=>{
+    const {abrir}=dosEquipos(),a=abrir([1]),b=abrir([1,2]);
+    a.caida=true;
+    const local=await a.api.obtenerMemoria();assert.equal(local.sincronizacion.estado,'local');
+    assert.deepEqual(cabanas(local),[1]);
+    await b.api.obtenerMemoria();
+    a.caida=false;a.parcial=true;const m=await a.api.obtenerMemoria();
+    assert.equal(m.sincronizacion.estado,'parcial');assert.deepEqual(cabanas(m),[1,2]);
+    assert.equal(m.revisar.length,0);
+});
+test('Sólo se recupera la nota añadida sin convertir el titular ni los PAX en notas',async()=>{
+    const {abrir}=dosEquipos(),a=abrir(),b=abrir();
+    const actual=a.filas[0];
+    a.cambios={nuevas:[{actual}]};
+    a.ajuste=x=>({...x,tipo:'modificacion',cambios:[{campo:'observaciones_libro',antes:[],ahora:['Dejar batas']}]});
+    await a.api.obtenerMemoria();
+    const m=await b.api.obtenerMemoria();
+    assert.deepEqual(cabanas(m),[1]);
+    const aviso=m.seleccionar(['l0']);
+    assert.deepEqual(Array.from(aviso.modificadas[0].cambios[0].ahora),['Dejar batas']);
+    assert.equal(aviso.nuevas.length,0);
+});
+test('Una discrepancia de ocupación recuperada sólo permite revisión en ambos equipos',async()=>{
+    const {abrir}=dosEquipos(),a=abrir([1]),b=abrir();
+    a.ajuste=b.ajuste=x=>({...x,alertaOcupacion:'Libro 4, Proyecto H 5'});
+    await a.api.obtenerMemoria();
+    const m=await b.api.obtenerMemoria();
+    assert.equal(m.revisar.length,1);assert.equal(m.listos.length,0);
+    assert.equal(m.seleccionar(['l0']),null);
+});
+test('Una cuenta que cambia mientras se cargan referencias no ve la memoria anterior',async()=>{
+    const {abrir}=dosEquipos(),a=abrir([1]);
+    const rpc=a.w.haikuSupabase.rpc;
+    a.w.haikuSupabase.rpc=(...args)=>{const r=rpc(...args);a.w.haikuSesion.auth.id='otra';return r;};
+    await assert.rejects(a.api.obtenerMemoria(),/Cambi/);
+});

@@ -1484,6 +1484,9 @@ async function comprobarPendientesTrasConfirmar(browser,url){
         const cargarLectorCierres=async target=>{
             await target.setViewportSize({width:1100,height:900});
             await target.evaluate(()=>{
+                // El historial persistente se consulta con la misma cuenta en las dos pestañas.
+                window.haikuSesion={auth:{id:'00000000-0000-4000-8000-000000000111'},usuario:{activo:true},roles:['administrador']};
+                window.haikuTienePermiso=permiso=>['reservas.ver','reservas.cancelar'].includes(permiso);
                 const seccion=document.createElement('section');seccion.id='seccion-libro-reserva';seccion.hidden=true;
                 document.body.append(seccion);
             });
@@ -1530,10 +1533,8 @@ async function comprobarPendientesTrasConfirmar(browser,url){
                 return {items:registros.filter(x=>!resueltos.includes(x.id)).map(x=>({...x,estado:'revision',accionable:false,
                     proyecto:'No se pudo asociar de forma única'})),resueltos,reservas:[],comparacion:[]};
             };
-            window.haikuSesion={usuario:{activo:true},roles:['administrador']};
-            window.haikuTienePermiso=permiso=>permiso==='reservas.cancelar';
             window.haikuSupabase={
-                auth:{getSession:async()=>({data:{session:{user:{id:'admin-prueba'}}}})},
+                auth:{getSession:async()=>({data:{session:{user:{id:window.haikuSesion.auth.id}}}})},
                 from(tabla){
                     const copia={...proyecto,id:'otra-reserva-prueba'};
                     const q={select:()=>q,eq:()=>q,in:()=>q,order:()=>q,range:async()=>({data:tabla==='reservas'

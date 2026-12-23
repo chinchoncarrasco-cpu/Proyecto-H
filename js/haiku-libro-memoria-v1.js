@@ -1,5 +1,5 @@
 // Pendientes del Libro. El historial se guarda junto a la copia local.
-// Este controlador no escribe en Proyecto H ni inicia descargas de Drive.
+// El intercambio de referencias de la cuenta no incorpora reservas ni solicita Drive.
 (function(root){
     'use strict';
     function instalar(w){
@@ -48,7 +48,8 @@
                 ultima={g,dia:w.HAIKU_LIBRO_DIFERENCIAS_V1.hoyChile()};
                 ultimaVista=Date.now();
                 const total=datos.listos.length+datos.revisar.length;
-                vista.estado({estado:'listo',total,incompleto:datos.incompleto});
+                const limitada=datos.sincronizacion&&datos.sincronizacion.estado!=='cuenta';
+                vista.estado({estado:'listo',total,incompleto:datos.incompleto||limitada});
                 if(abrir||abierta())vista.mostrar(datos);
             }catch(error){
                 if(vigente()){
@@ -75,8 +76,10 @@
         }
         function alVolver(){
             if(!permitido()||doc.visibilityState==='hidden'||programada!==undefined)return;
-            if(ultima?.g!==libro().estado().generacion||ultima?.dia!==w.HAIKU_LIBRO_DIFERENCIAS_V1?.hoyChile?.()||
-                Date.now()-ultimaVista>60000)programar(260);
+            const cambio=ultima?.g!==libro().estado().generacion||ultima?.dia!==w.HAIKU_LIBRO_DIFERENCIAS_V1?.hoyChile?.();
+            // Otra pestaña o PC puede haber guardado mientras trabajábamos fuera.
+            // No desmontar una selección en curso al recuperar el foco.
+            if(cambio||(!doc.getElementById('haku-memoria')&&Date.now()-ultimaVista>8000))programar(260);
         }
         function salir(){
             desconectada=true;cuenta=null;
@@ -110,6 +113,7 @@
             alVolver();
         });
         doc.addEventListener('visibilitychange',alVolver);
+        w.addEventListener('focus',alVolver);
         w.addEventListener('pageshow',alVolver);
         w.addEventListener('offline',()=>{
             if(!permitido())return;

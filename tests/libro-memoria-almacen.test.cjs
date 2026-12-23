@@ -21,6 +21,7 @@ function almacenamiento() {
                 tareas.push(() => {
                     if (metodo === 'get') solicitud.result = structuredClone(datos.get(clave));
                     if (metodo === 'put') datos.set(clave, structuredClone(valor));
+                    if (metodo === 'delete') datos.delete(clave);
                     if (metodo === 'clear') datos.clear();
                     solicitud.onsuccess?.();
                 });
@@ -28,7 +29,7 @@ function almacenamiento() {
             };
             const tx = {objectStore: () => ({
                 get: clave => agregar('get', clave), put: (valor, clave) => agregar('put', clave, valor),
-                clear: () => agregar('clear')
+                clear: () => agregar('clear'), delete: clave => agregar('delete', clave)
             })};
             queueMicrotask(() => {
                 for (const tarea of tareas) tarea();
@@ -60,7 +61,11 @@ async function panel(base, {readonly = false, nativo = false, sinHuella = false}
     await libro.listo();
     const cargar = n => libro.cargarDesdeGoogle({name: 'Prueba.xlsx', size: 1,
         arrayBuffer: async () => Uint8Array.of(n).buffer});
-    return {libro, eventos, cargar};
+    const sesion = (id, {activo=true, rol='administrador', permiso=true}={}) => {
+        ctx.haikuSesion = id ? {auth:{id}, usuario:{activo}, roles:[{codigo:rol}]} : null;
+        ctx.haikuTienePermiso = p => permiso && p === 'reservas.ver';
+    };
+    return {libro, eventos, cargar, sesion};
 }
 const historial = id => ({version: 1, cambios: [{id}]});
 const conflicto = error => error.lecturaCambiada === true;
@@ -134,4 +139,72 @@ test('el informe de lectura y la WebView nativa siguen aislados del historial de
         assert.equal(await a.libro.leerCambiosDetectados(), null);
     }
     assert.equal(base.transacciones.length, 0);
+});
+
+const primera = '10000000-1111-4000-8000-000000000001';
+const segunda = '10000000-1111-4000-8000-000000000002';
+const vacio = {version:1, cambios:[]};
+test('el primer administrador autorizado recibe ambas claves antiguas una sola vez y sin tocar el XLSX', async () => {
+    const base = almacenamiento(), p = await panel(base);
+    await p.cargar(1); await p.cargar(2);
+    const actual = base.datos.get('actual'), anterior = base.datos.get('anterior');
+    base.datos.set('cambios_detectados', historial('heredado'));
+    base.datos.set('avisos_cancelacion_cerrados', ['firma']);
+    for (const [id, opciones] of [[null],['invalido'],[primera,{activo:false}],
+            [primera,{rol:'recepcion'}],[primera,{permiso:false}]]) {
+        p.sesion(id, opciones);
+        assert.deepEqual(structuredClone(await p.libro.leerCambiosDetectados()), vacio);
+        assert.deepEqual(structuredClone(await p.libro.leerAvisosCancelacionCerrados()), []);
+        await p.libro.guardarCambiosDetectados(historial('ajeno'));
+        assert.deepEqual(base.datos.get('cambios_detectados'), historial('heredado'));
+    }
+    p.sesion(primera);
+    assert.deepEqual(await p.libro.leerAvisosCancelacionCerrados(), ['firma']);
+    assert.deepEqual(await p.libro.leerCambiosDetectados(), historial('heredado'));
+    assert.equal(base.datos.has('cambios_detectados'), false);
+    assert.equal(base.datos.has('avisos_cancelacion_cerrados'), false);
+    const b = await panel(base); b.sesion(segunda);
+    assert.deepEqual(structuredClone(await b.libro.leerCambiosDetectados()), vacio);
+    assert.deepEqual((await b.libro.leerAvisosCancelacionCerrados()) ?? [], []);
+    await b.libro.guardarCambiosDetectados(historial('otra'));
+    await b.libro.cerrarAvisoCancelacion('otra firma');
+    assert.deepEqual(await p.libro.leerCambiosDetectados(), historial('heredado'));
+    assert.deepEqual(await p.libro.leerAvisosCancelacionCerrados(), ['firma']);
+    assert.equal(base.datos.get('actual'), actual);
+    assert.equal(base.datos.get('anterior'), anterior);
+    p.sesion(segunda);
+    assert.deepEqual(await p.libro.leerCambiosDetectados(), historial('otra'));
+    assert.deepEqual(await p.libro.leerAvisosCancelacionCerrados(), ['otra firma']);
+    await b.libro.limpiar();
+    p.sesion(primera);
+    assert.deepEqual(await p.libro.leerCambiosDetectados(), historial('heredado'));
+    assert.deepEqual(await p.libro.leerAvisosCancelacionCerrados(), ['firma']);
+});
+
+test('un cambio de cuenta durante la lectura o el guardado impide divulgar o sustituir pendientes', async () => {
+    const base = almacenamiento(), p = await panel(base);
+    await p.cargar(1);
+    p.sesion(primera);
+    const lectura = p.libro.leerCambiosDetectados();
+    p.sesion(segunda);
+    await assert.rejects(lectura, conflicto);
+    p.sesion(primera);
+    const previo = await p.libro.leerCambiosDetectados();
+    const escritura = p.libro.guardarCambiosDetectados(historial('solo A'), previo);
+    p.sesion(segunda);
+    await assert.rejects(escritura, conflicto);
+    await assert.rejects(p.libro.guardarCambiosDetectados(historial('solo A'), previo), conflicto);
+    assert.deepEqual(structuredClone(await p.libro.leerCambiosDetectados()), vacio);
+    const cierre = p.libro.cerrarAvisoCancelacion('solo B');
+    p.sesion(primera);
+    await assert.rejects(cierre, conflicto);
+    assert.deepEqual((await p.libro.leerAvisosCancelacionCerrados()) ?? [], []);
+    const lista = historial('lista A');
+    await p.libro.guardarCambiosDetectados(lista, previo);
+    await assert.rejects(p.libro.guardarCambiosDetectados(historial('obsoleta'), previo), conflicto);
+    const leida = await p.libro.leerCambiosDetectados();
+    p.sesion(segunda);
+    await assert.rejects(p.libro.guardarCambiosDetectados(lista), conflicto);
+    await assert.rejects(p.libro.guardarCambiosDetectados(leida), conflicto);
+    assert.deepEqual(structuredClone(await p.libro.leerCambiosDetectados()), vacio);
 });

@@ -6,12 +6,21 @@ La burbuja automática sigue mostrando las novedades de una sola actualización.
 
 Cerrar una notificación deja el cambio disponible. Al volver se comprueba la fuente vigente y se contrasta con Proyecto H. La memoria distingue reserva, servicios y notas. Los abonos y el historial completo se consultan en el informe. Las discrepancias de ocupación no tienen casilla para incorporar. La selección empieza vacía y sólo permite abrir una vista previa. El envío exige la confirmación explícita habitual y una nueva validación de la selección.
 
-La memoria pertenece al navegador y al perfil donde se mantiene el Libro. Quitar el Libro o borrar el almacenamiento del sitio elimina el historial local. No hay sincronización de esta cola entre dispositivos ni lecturas en segundo plano con la página cerrada. Al reabrir se recuperan pendientes conocidos y se compara el último par de versiones disponible si hace falta. No se pueden reconstruir cambios intermedios ausentes en ambas copias.
+### Primera sincronización de dos equipos
+
+En el navegador habitual de cada equipo, abrir Proyecto H con la misma cuenta de administrador, esperar a que el Libro esté actualizado y abrir Haku → Pendientes del Libro. Comprobar «Sincronizado con tu cuenta» y la hora de Chile. Al terminar en el segundo equipo, volver a abrir la lista en el primero. Los dos equipos pueden hacerlo en momentos distintos.
+
+- El primer administrador autorizado de cada perfil recibe el historial local previo. En adelante el historial y los cierres se separan por cuenta. Las copias del Libro son las del navegador.
+- La cuenta reúne referencias de los pendientes con fechas de entrada y salida, tipo de cambio, indicadores de campos y huellas. La tabla privada no recibe el archivo, contenido de las celdas, contactos, nombres, servicios en texto, importes ni aprobaciones. La función exige identidad, administrador activo y permiso para ver reservas. No hay acceso directo a la tabla desde la aplicación.
+- Si el equipo encuentra una sola ficha coincidente, Haku comprueba el caso con su copia del Libro y el estado actual en Proyecto H. Una referencia por sí sola no permite incorporar. Los cambios mixtos, las bajas y las retiradas que requieren comparación con el texto previo se revisan en el equipo que conserva esa evidencia. Una referencia que no se puede verificar no aumenta el contador.
+- La sincronización se intenta al recuperar la copia, abrir la lista, recuperar la conexión o volver a la ventana y tras los guardados. Si no está disponible se conserva el historial local. Cerrar la página interrumpe las consultas. Al regresar se compara el último par disponible cuando hace falta. No se pueden reconstruir ediciones ausentes en ambas copias.
+- Quitar el Libro elimina las copias y el historial local de la cuenta actual. Las referencias compartidas quedan sujetas a la ventana del informe. En el siguiente envío se retiran las que llevan más de 30 días desde la salida.
 
 Pruebas sin credenciales ni archivos reales
 
 - `node --test tests/libro-memoria*.test.cjs`
 - `node tests/libro-memoria-browser-check.cjs` con Playwright y Chromium
+- `psql -v ON_ERROR_STOP=1 -f tests/libro-memoria-cuenta.sql` exclusivamente en una base local de pruebas vacía
 
 ## Disparador
 
