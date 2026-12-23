@@ -566,7 +566,7 @@
         panel.appendChild(contenido);
         return {adaptar,abrir:()=>cambiarVista(true)};
     }
-    let previsualizarMemoria;
+    let previsualizarMemoria,abrirResumen;
     function instalar() {
         let actualizarResumen,actualizarInforme;
         let toast, estadoConsulta, acciones=[],avisoProtegido=false,avisoDiferido,numeroAviso=0,adaptarPendientes,cerrarVistaLista;
@@ -606,9 +606,19 @@
             } else delete toast.dataset.juntoHaku;
             adaptarPendientes?.();
         }
-        root.addEventListener('haiku:panel-estado',posicionarAviso);
+        const esResumen=()=>toast?.id==='haku-bubble-manual';
+        root.addEventListener('haiku:panel-estado',e=>{
+            if(e.detail?.abierto&&esResumen())cerrarAviso();
+            else posicionarAviso();
+        });
         root.addEventListener('resize',posicionarAviso);
         root.addEventListener('keydown',e=>{
+            if(e.key==='Escape'&&esResumen()){
+                e.preventDefault();
+                cerrarAviso();
+                root.document.getElementById('haku-bubble-abrir')?.focus({preventScroll:true});
+                return;
+            }
             if(e.key==='Escape'&&cerrarVistaLista?.())e.preventDefault();
         },true);
         function limpiar() {
@@ -652,6 +662,19 @@
             }
             cerrarVistaLista?.();
             toast?.remove();adaptarPendientes=null;toast=doc.createElement('aside');toast.className='haku-libro-auto'+(revision?' haku-libro-auto--revision':'');toast.setAttribute('role','status');toast.setAttribute('aria-live','polite');
+            // Una consulta manual comparte la burbuja, sin generar una novedad
+            // ni escribir en el chat. Un aviso entrante puede sustituirla.
+            if(aviso.montarResumen){
+                const resumen=toast;
+                resumen.id='haku-bubble-manual';
+                resumen.setAttribute('role','dialog');
+                resumen.setAttribute('aria-label','Haku Bubble · Pendientes del Libro');
+                resumen.removeAttribute('aria-live');
+                doc.body.appendChild(resumen);
+                aviso.montarResumen(resumen,()=>{if(toast===resumen)cerrarAviso();});
+                posicionarAviso();
+                return;
+            }
             const nodo=(padre,tag,clase,contenido)=>{const el=doc.createElement(tag);el.className=clase;if(contenido)el.textContent=contenido;padre?.appendChild(el);return el;};
             const api=root.HAIKU_ASISTENTE_LIBRO_ACTUALIZACION_V1;
             const incorporacion=resultado?.incorporacion;
@@ -1302,6 +1325,15 @@
                 return api.obtenerResultadoAviso?.(opciones) ?? api.obtenerResultado(opciones);
             },mostrar,limpiar});
         root.addEventListener('haiku:libro-version-cargada',e=>{void control.cargar(e.detail);});
+        abrirResumen=montarResumen=>{
+            if(esResumen()){cerrarAviso();return;}
+            // Nunca reemplazar el aviso real ni interrumpir una confirmación.
+            if(toast||avisoProtegido){
+                if(toast){toast.tabIndex=-1;toast.focus({preventScroll:true});}
+                return;
+            }
+            mostrar({montarResumen});
+        };
         previsualizarMemoria=resultado=>{
             if(avisoProtegido||consultando()||!resultado?.desdeMemoria||!resultado.incorporacion?.listos?.length)return false;
             mostrar({...resumir(resultado),resultado});
@@ -1314,6 +1346,7 @@
             else limpiar();
         });
         root.addEventListener('haiku:memoria-actualizada',()=>{
+            if(esResumen()&&root.navigator?.onLine===false)return;
             if(toast&&!avisoProtegido)limpiar();
         });
         root.addEventListener('haiku:memoria-fin-sesion',()=>{
@@ -1322,7 +1355,8 @@
         // Las novedades solo se muestran al recibir una actualización real.
         root.addEventListener('haiku:libro-cambio',()=>control.invalidar());
     }
-    root.HAIKU_ASISTENTE_LIBRO_AUTO_V1=Object.freeze({resumir,crearControlador,previsualizar:aviso=>previsualizarMemoria?.(aviso)===true});
+    root.HAIKU_ASISTENTE_LIBRO_AUTO_V1=Object.freeze({resumir,crearControlador,
+        abrirResumen:montar=>abrirResumen?.(montar),previsualizar:aviso=>previsualizarMemoria?.(aviso)===true});
     if (typeof module!=='undefined') module.exports=root.HAIKU_ASISTENTE_LIBRO_AUTO_V1;
     if (root.document) instalar();
 })(typeof window!=='undefined'?window:globalThis);
