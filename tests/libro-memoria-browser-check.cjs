@@ -148,6 +148,55 @@ const estilos = ['styles','haiku-paleta-v1','supabase-asistente-v1','supabase-ha
             assert.equal(await pagina.locator('#haiku-asistente-texto').inputValue(),'Mi consulta original');
             assert.equal(await pagina.locator('#haiku-asistente-mensajes').textContent(),'Respuesta actual');
             assert.equal(await pagina.locator('.haiku-asistente-panel [inert]').count(),0);
+            // Controlador y vista reales. Retener la respuesta del clic hasta
+            // que otra lectura complete el contador, sin escribir en el Libro.
+            await pagina.evaluate(()=>{
+                window.haikuSesion={auth:{id:'prueba'}};
+                window.HAIKU_LIBRO_RESERVA_V1={listo:async()=>{},estado:()=>({cargado:true,generacion:1})};
+                window.HAIKU_LIBRO_DIFERENCIAS_V1={hoyChile:()=>'2026-12-23'};
+                window.llamadas=0;
+                window.HAIKU_ASISTENTE_LIBRO_ACTUALIZACION_V1={
+                    permisoMemoria:()=>true,
+                    obtenerMemoria:async()=>{
+                        llamadas++;
+                        if(window.pausar) {
+                            window.pausar=false;
+                            await new Promise(r=>{window.terminar=r;});
+                            return {listos:[],revisar:[]};
+                        }
+                        return {...muestras,revisar:[...muestras.revisar,{titular:'Otra revisión'}],
+                            sincronizacion:{estado:'cuenta'}};
+                    }
+                };
+            });
+            await pagina.addScriptTag({content:leer('js/haiku-libro-memoria-v1.js')});
+            await pagina.getByRole('button',{name:'Pendientes del Libro · 14'}).waitFor();
+            await pagina.evaluate(()=>{
+                const antes=Date.now;
+                Date.now=()=>antes()+9500;
+                window.pausar=true;
+            });
+            await acceso.click();
+            assert.equal(await vista.getAttribute('aria-busy'),'true');
+            assert.equal(await vista.locator('input').count(),0);
+            await pagina.evaluate(()=>{
+                window.dispatchEvent(new Event('focus'));
+                window.dispatchEvent(new CustomEvent('haiku:libro-cambio'));
+                window.dispatchEvent(new CustomEvent('haiku:libro-vista-actualizada',{detail:{cargado:true,restaurado:true}}));
+            });
+            await sinc.waitFor();
+            await pagina.evaluate(async()=>{terminar();await new Promise(r=>setTimeout(r,0));});
+            assert.equal(await vista.locator('.hm-datos').count(),14);
+            assert.equal(await vista.locator('input:checked').count(),0);
+            assert.equal(await vista.getAttribute('aria-busy'),'false');
+            await volver.click();
+            await pagina.evaluate(()=>{window.pausar=true;});
+            await acceso.click();
+            await volver.click();
+            await pagina.evaluate(async()=>{terminar();await new Promise(r=>setTimeout(r,0));});
+            assert.equal(await vista.count(),0);
+            assert.equal(await pagina.locator('.haiku-asistente-panel [inert]').count(),0);
+            assert.equal(await pagina.locator('#haiku-asistente-texto').inputValue(),'Mi consulta original');
             assert.deepEqual(errores,[]);
             console.log('PASS memoria',width,tema);
             await pagina.close();

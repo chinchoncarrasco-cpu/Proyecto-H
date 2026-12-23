@@ -121,7 +121,8 @@
             for (const elemento of activos) elemento.inert = false;
             activos = [];
             acceso.setAttribute('aria-expanded','false');
-            if (restaurar && !panel.hidden && !acceso.disabled) acceso.focus({preventScroll:true});
+            acceso.disabled = false;
+            if (restaurar && !panel.hidden) acceso.focus({preventScroll:true});
         }
         function iniciar() {
             if (acceso?.isConnected) return true;
@@ -150,7 +151,12 @@
             }
         }
         async function solicitar() {
-            if (fase==='oculto' || fase==='revisando') return;
+            if (fase==='oculto') return;
+            // Una revisión en segundo plano ya tiene una consulta en curso.
+            if (fase==='revisando') {
+                if (!vista) estado({estado:'revisando',abrir:true});
+                return;
+            }
             if (vista && fase==='listo') { cerrar(); return; }
             const id = revision;
             try { await abrir(); }
@@ -182,7 +188,7 @@
             const lista = elemento(vista,'div','hm-lista');
             return {lista,volver};
         }
-        function estado({estado: valor,total = 0,incompleto = false,copiaObsoleta = false}) {
+        function estado({estado: valor,total = 0,incompleto = false,copiaObsoleta = false,abrir = false}) {
             fase = valor;
             if (fase === 'oculto') {
                 cerrar();
@@ -194,21 +200,26 @@
             }
             if (!iniciar()) return;
             const listo = fase === 'listo';
-            acceso.disabled = fase === 'revisando';
+            const abrirAhora = abrir && !panel.hidden;
+            acceso.disabled = fase === 'revisando' && Boolean(vista || abrirAhora);
             acceso.textContent = listo ? 'Pendientes del Libro · ' + (incompleto ? (total ? total + '+' : 'Parcial') : total) :
                 copiaObsoleta ? 'Recarga para ver pendientes' : fase === 'error' ? 'Reintentar pendientes' : 'Revisando el Libro…';
             rotulo(listo ? total : 0);
-            if (vista && !listo) {
-                const {lista} = marco();
+            if ((vista || abrirAhora) && !listo) {
                 const error = fase === 'error';
+                if (!error && vista?.getAttribute('aria-busy') === 'true') return;
+                const {lista,volver} = marco();
+                vista.setAttribute('aria-busy',String(!error));
                 elemento(lista,'p',error ? 'hm-aviso' : 'hm-vacio',
                     error ? 'No se pudo comprobar qué queda pendiente. Inténtalo de nuevo.' : 'Comprobando pendientes…').setAttribute('role','status');
                 if (error) boton(lista,'Reintentar',solicitar);
+                if (abrirAhora) volver.focus({preventScroll:true});
             }
         }
         function mostrar({listos = [], revisar = [], incompleto = false, sincronizacion}) {
             if (fase!=='listo' || !acceso?.isConnected || panel.hidden) return;
             const {lista,volver} = marco();
+            vista.setAttribute('aria-busy','false');
             const id = revision;
             const seleccion = [];
             let todos;

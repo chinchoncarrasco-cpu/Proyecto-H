@@ -134,7 +134,7 @@ function panel(){
     const eventos=new EventTarget(),doc=new EventTarget(),reloj=new Map();
     const s={lecturas:0,estados:[],hoy:'2026-12-22'};
     const w=Object.assign(eventos,{
-        document:Object.assign(doc,{getElementById:()=>null}),CustomEvent,navigator:{onLine:true},
+        document:Object.assign(doc,{getElementById:id=>id==='haku-memoria'?s.vista:null}),CustomEvent,navigator:{onLine:true},
         setTimeout:f=>{reloj.set(f,f);return f;},clearTimeout:id=>reloj.delete(id),
         haikuSesion:{auth:{id:'u'}},haikuSupabase:{auth:{onAuthStateChange:f=>s.auth=f}},
         HAIKU_LIBRO_DIFERENCIAS_V1:{hoyChile:()=>s.hoy},
@@ -145,7 +145,11 @@ function panel(){
         }},
         HAIKU_LIBRO_MEMORIA_VISTA_V1:{crear:acciones=>{
             s.acciones=acciones;
-            return {estado:e=>s.estados.push(e.estado),mostrar:()=>s.estados.push('abierta')};
+            return {estado:e=>{
+                if(e.estado==='oculto')s.vista=null;
+                if(e.abrir)s.vista={};
+                s.estados.push(e.estado);
+            },mostrar:()=>s.estados.push('abierta')};
         }}
     });
     s.emitir=(nombre,detail)=>w.dispatchEvent(new CustomEvent(nombre,{detail}));
@@ -158,6 +162,41 @@ function panel(){
     s.control=instalar(w);
     return s;
 }
+test('La lista solicitada sobrevive a una nueva lectura sin aceptar la respuesta antigua',async()=>{
+    for(const evento of ['online','haiku:libro-vista-actualizada','reemplazo']){
+        const s=panel();
+        s.emitir('haiku:auth-ready');await s.avanzar();
+        const pausa=Promise.withResolvers();
+        s.espera=pausa.promise;
+        const clic=s.acciones.abrir();
+        assert.ok(s.vista);
+        if(evento==='reemplazo')s.emitir('haiku:libro-cambio');
+        s.espera=null;
+        s.emitir(evento==='reemplazo'?'haiku:libro-vista-actualizada':evento,{cargado:true});
+        await s.avanzar();
+        assert.equal(s.estados.at(-1),'abierta',evento);
+        pausa.resolve();await clic;
+        assert.equal(s.estados.filter(e=>e==='abierta').length,1);
+    }
+});
+test('Volver, quitar el Libro o salir mientras se comprueban pendientes impide reabrir la lista',async()=>{
+    for(const accion of ['volver','quitar','salir']){
+        const s=panel();
+        s.emitir('haiku:auth-ready');await s.avanzar();
+        const pausa=Promise.withResolvers();
+        s.espera=pausa.promise;
+        const clic=s.acciones.abrir();
+        if(accion==='volver')s.vista=null;
+        if(accion==='quitar'){
+            s.emitir('haiku:libro-cambio');
+            s.emitir('haiku:libro-vista-actualizada',{cargado:false,origen:'eliminado'});
+        }
+        if(accion==='salir')s.auth('SIGNED_OUT');
+        pausa.resolve();await clic;
+        assert.equal(s.estados.includes('abierta'),false,accion);
+        assert.equal(s.vista,null,accion);
+    }
+});
 test('Agrupa los guardados y no abre la lista al recuperar la copia, volver al panel o recuperar la conexión',async()=>{
     const s=panel();
     s.emitir('haiku:auth-ready');
