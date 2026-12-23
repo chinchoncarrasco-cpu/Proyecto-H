@@ -450,18 +450,44 @@
         (!x.fuente_vigente?.actualizada||x.fuente_vigente.mismaFichaReleida===true)&&
         x.fuente_vigente?.estado==='verificada'&&!x.requiereConfirmarEstadia&&!x.requiereInformeCompleto&&
         !x.retirosServicios?.length&&!x.alertaMemoria&&!x.alertaServicio&&!x.alertaOcupacion&&!x.alertaCloudbeds&&!x.alertaSalida;
+    // Dos lectores intermedios incluían en el id la cantidad de perros
+    // inferida del texto. Reconocer ese formato solo para revisión manual.
+    // Conservar siempre el id original para revalidar y cerrar el mismo aviso.
+    function idAnteriorConPerro(extraer,r,cambios,id,S){
+        if(r.mascotas_por_perro!==true||!(r.mascotas>0)||
+            S.preparacionAlojamiento(S.separarCampos(r.texto_original)).mascotas!==r.mascotas)return false;
+        const copia={...r,mascotas_por_perro:false};
+        return extraer({nuevas:[{actual:copia,cambios}]})[0].id===id;
+    }
+    const firmaAlta=x=>JSON.stringify([x.id,x.ids_detectados,x.cambios]);
     async function contrastarAnteriores(w,libro,items,extras,S,comprobar){
         const controles=new Map(),hojas=new Map();
         const extraer=w.HAIKU_ASISTENTE_LIBRO_ACTUALIZACION_V1?.extraerCambiosDetectados;
-        if(!extraer||!libro.consultarHoja)return controles;
         for(const extra of extras){
             if(!extra.altaDesdeFicha)continue;
             const r=extra.actual,coinciden=items.filter(x=>x.actual?.id===r.id);
             const [x]=coinciden;
-            if(coinciden.length!==1||!antigua(x)||!r.hoja||!salidaConPreparacion(x,extra,S,true))continue;
+            if(!x)continue;
+            const aviso=motivo=>controles.set(r.id,{motivo});
+            if(coinciden.length!==1){aviso('Hay varios avisos para la misma ficha. Comprueba si corresponden a una sola estadía.');continue;}
+            if(!antigua(x)){
+                aviso(x.ampliacionComprobada===false?'La ampliación anterior no pasó la comprobación. Compara ambas versiones de la reserva.':
+                    x.fuente_vigente?.actualizada&&!x.fuente_vigente.mismaFichaReleida?'La ficha guardada en este equipo difiere de la actual. Compara las dos fichas del Libro.':
+                    'El historial de este equipo está incompleto o tiene otra alerta. Revisa la ampliación en el Libro.');
+                continue;
+            }
+            if(!salidaConPreparacion(x,extra,S,true)){
+                aviso(x.cambios?.some(c=>c.campo==='notas_importantes'&&c.antes?.length)?
+                    'Había notas antes de la ampliación. Comprueba qué indicaciones deben conservarse.':
+                    'No se pudo verificar la ampliación completa. Compara las fechas, la confirmación y las notas del Libro.');
+                continue;
+            }
+            if(!extraer||!libro.consultarHoja||!r.hoja){aviso('No se pudo abrir el historial del Libro. Vuelve a comprobar.');continue;}
             const ids=x.ids_detectados,cambios=x.cambios;
             const id=extraer({nuevas:[{actual:r,cambios}]})[0].id;
-            if(x.id!==id)continue;
+            if(x.id!==id&&!idAnteriorConPerro(extraer,r,cambios,x.id,S)){
+                aviso('No se pudo vincular el aviso guardado con esta ficha. Comprueba la ampliación en el Libro.');continue;
+            }
             if(!hojas.has(r.hoja)){
                 let hoja;
                 try{hoja=await libro.consultarHoja(r.hoja,'anterior','semantica');}
@@ -472,27 +498,32 @@
                 hojas.set(r.hoja,hoja);
             }
             const hoja=hojas.get(r.hoja);
-            if(hoja!==null&&(!hoja?.cobertura?.geometria||!Array.isArray(hoja.reservas)))continue;
+            if(hoja!==null&&(!hoja?.cobertura?.geometria||!Array.isArray(hoja.reservas))){
+                aviso('La copia anterior no se pudo leer completa. Vuelve a comprobar.');continue;
+            }
             const previas=lista(hoja?.reservas).filter(a=>a.id===r.id||
                 Number(a.cabana)===Number(r.cabana)&&a.fecha_checkin===r.fecha_checkin);
             const [a]=previas;
-            if(previas.length>1||a&&a.id!==r.id)continue;
-            const firma=JSON.stringify([id,ids,cambios]);
-            if(!a||fila(a)===fila(r)&&a.texto_original===r.texto_original&&a.estado_confirmacion===r.estado_confirmacion&&
-                a.estado_operativo===r.estado_operativo&&JSON.stringify(a.notas_importantes)===JSON.stringify(r.notas_importantes)){
+            if(previas.length>1||a&&a.id!==r.id){aviso('La copia anterior no identifica una única ficha para esa cabaña y fecha. Comprueba el titular.');continue;}
+            const firma=firmaAlta(x);
+            const misma=w.HAIKU_LIBRO_CONTEXTO_V1?.mismaFichaDeAlta;
+            if(!a||misma?.(a,r)||misma?.(S.consolidarEstadiasMensuales?.([a])?.[0],r)){
                 // El archivo anterior ya puede contener la ampliación.
                 // Solo ofrecer la ficha para una decisión explícita en la burbuja.
-                controles.set(firma,'elegir');
+                controles.set(r.id,{firma,accion:'elegir'});
                 continue;
             }
             const cambio={tipo:'modificacion',actual:r,anterior:a,cambios};
-            if(ids.length!==2||!comprobarAmpliacion(cambio,S))continue;
+            if(ids.length!==2||!comprobarAmpliacion(cambio,S)){
+                aviso('La copia anterior contiene diferencias adicionales. Compara las dos fichas del Libro.');continue;
+            }
             const alta=extraer({nuevas:[{actual:a}]})[0],edicion=extraer({modificadas:[cambio]})[0];
-            if(ids[0]===alta.id&&ids[1]===edicion.id)controles.set(firma,'verificada');
+            if(x.id===id&&ids[0]===alta.id&&ids[1]===edicion.id)controles.set(r.id,{firma,accion:'verificada'});
+            else aviso('La copia anterior no corresponde a la secuencia de cambios guardada. Revisa la ampliación en el Libro.');
         }
         return controles;
     }
-    function motivoHistorialLocal(local,extra){
+    function motivoHistorialLocal(local,extra,control){
         if(!extra.altaDesdeFicha)return extra.alertaMemoria;
         // La burbuja se ve fuera del chat. Mostrar solo fechas y cantidades
         // acotadas. Los textos, contactos e identificadores quedan en la ficha.
@@ -525,6 +556,8 @@
         if(pendientes.size){
             const sinBase=local.tipo==='nueva'&&!local.anterior&&local.cambios?.some(c=>c.campo==='fecha_checkout')&&
                 local.ampliacionComprobada!==true;
+            if(sinBase&&control?.motivo)return 'El PDF coincide. '+control.motivo;
+            if(sinBase&&control?.accion)return 'El PDF coincide. No se pudo unir el historial con una sola ficha en esta revisión. Vuelve a comprobar.';
             return (sinBase?'El PDF coincide. Falta comprobar la ficha anterior.':'El PDF coincide.')+
                 ' Revisa en el historial '+new Intl.ListFormat('es').format(pendientes)+'.';
         }
@@ -544,7 +577,8 @@
                 !['nueva','modificacion'].includes(local.tipo))continue;
             const conocidos=new Set(lista(local.cambios).map(c=>c.campo));
             const nuevos=extra.cambios.filter(c=>!conocidos.has(c.campo));
-            const evidencia=extra.altaDesdeFicha&&antigua(local)&&controles.get(JSON.stringify([local.id,local.ids_detectados,local.cambios]));
+            const control=extra.altaDesdeFicha&&controles.get(extra.actual.id);
+            const evidencia=control?.accion&&antigua(local)&&control.firma===firmaAlta(local)&&control.accion;
             const opcional=evidencia==='elegir'&&probarFicha===true;
             const salidaAnteriorAlta=extra.altaDesdeFicha&&salidaConPreparacion(local,extra,S,evidencia==='verificada'||opcional);
             if(extra.altaDesdeFicha&&resultado.filter(x=>x.actual?.id===extra.actual.id).length===1&&
@@ -562,7 +596,7 @@
                 JSON.stringify(local.actual)===JSON.stringify(extra.actual);
             if(nuevos.length||extra.alertaMemoria)resultado[i]={...local,cambios:[...lista(local.cambios),...nuevos],
                 ...(rotulo?{rotuloFullDayVerificado:true,fuente_vigente:extra.fuente_vigente}:{}),
-                ...(extra.alertaMemoria?bloquear(motivoHistorialLocal(local,extra)):{}),
+                ...(extra.alertaMemoria?bloquear(motivoHistorialLocal(local,extra,control)):{}),
                 ...(extra.salidaPorContrastar&&!local.alertaMemoria&&!local.requiereInformeCompleto?{salidaPorContrastar:true}:{})};
         }
         return resultado;
@@ -749,7 +783,9 @@
             comprobar();
         }
         comprobar();
-        const controles=parcial?new Map():await contrastarAnteriores(w,libro,items,verificadas,S,comprobar);
+        const controles=parcial?new Map(verificadas.filter(x=>x.altaDesdeFicha).map(x=>[x.actual.id,
+            {motivo:'La sincronización quedó incompleta. Vuelve a comprobar antes de elegir la ficha.'}])):
+            await contrastarAnteriores(w,libro,items,verificadas,S,comprobar);
         comprobar();
         return {estado:parcial?'parcial':'cuenta',sinCoincidencia:omitidas.size,
             integrar:verificadas.length||cierres.size?(xs,probarFicha=false)=>combinar(xs,verificadas,cierres,S,controles,probarFicha):null};
