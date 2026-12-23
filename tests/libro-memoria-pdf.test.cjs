@@ -41,9 +41,9 @@ async function entorno(t,preparar=()=>{}){
                 }
                 return {data:{referencias:structuredClone(refs),parcial:Boolean(w.parcial)}};
             }}};
-        async function leer(items=[],hoy='2030-12-23'){
+        async function leer(items=[],hoy='2030-12-23',probarFicha=false){
             const res=await sincronizar(w,{libro,cuenta,items,hoy,ventana:ventanaActualizacion(hoy),vigente:()=>true});
-            return res.integrar?.(items)??items;
+            return res.integrar?.(items,probarFicha)??items;
         }
         const revisar=(xs=copia)=>consultarRevisiones(w,cuenta,xs.map(item));
         return {w,copia,leer,revisar};
@@ -388,6 +388,35 @@ test('Al fusionar un alta se conserva el control de la observación anterior sin
         const caso=(await b.leer([fusion])).find(x=>x.actual.cabana===3);
         assert.ok(!caso.altaDesdeFicha&&!caso.accionable&&caso.alertaMemoria);
         assert.doesNotMatch(JSON.stringify(caso),/Observación privada/);
+    }
+});
+test('Una ampliación antigua solo se recupera con la fila previa completa o se ofrece a revisión explícita',async t=>{
+    const {abrir,refs}=await conPreparacion(t,undefined,3),inicio=structuredClone(refs);
+    for(const modo of ['anterior','repetida','sinCopia','otraGlosa','otraPersona','rechazada','parcial','idsRepetidos','error']){
+        refs.splice(0,refs.length,...structuredClone(inicio));
+        const b=abrir(),r=b.copia[2],local=extensionConNota(r,true,true);
+        delete local.ampliacionComprobada;
+        if(modo==='rechazada')local.ampliacionComprobada=false;
+        if(modo==='idsRepetidos')local.ids_detectados[1]=local.ids_detectados[0];
+        const anterior=extensionConNota(r,false,true).anterior;
+        if(modo==='otraGlosa')anterior.texto_original+=' // Nota privada';
+        if(modo==='otraPersona')anterior.titular='Nombre distinto';
+        b.w.HAIKU_ASISTENTE_LIBRO_ACTUALIZACION_V1=A;
+        b.w.HAIKU_LIBRO_RESERVA_V1.consultarHoja=async(hoja,version,tipo)=>{
+            assert.equal(hoja,r.hoja);assert.equal(version,'anterior');assert.equal(tipo,'semantica');
+            if(modo==='sinCopia')throw Error('Todavía no hay un Libro anterior.');
+            if(modo==='error')throw Error('Error de lectura');
+            return {hoja,cobertura:{geometria:modo!=='parcial'},reservas:[modo==='repetida'?r:anterior]};
+        };
+        const original=structuredClone(local);
+        const consulta=async probar=>(await b.leer([local],undefined,probar)).find(x=>x.actual.id===r.id);
+        const informe=await consulta(false),burbuja=await consulta(true);
+        assert.equal(Boolean(informe.altaDesdeFicha),modo==='anterior',modo);
+        assert.equal(Boolean(burbuja.altaDesdeFicha),['anterior','repetida','sinCopia'].includes(modo),modo);
+        assert.equal(Boolean(burbuja.fichaActualOpcional),['repetida','sinCopia'].includes(modo),modo);
+        assert.equal(burbuja.accionable,false);
+        assert.deepEqual(local,original);
+        assert.doesNotMatch(JSON.stringify(burbuja),/Nota privada/);
     }
 });
 test('Una extensión no absorbe una retirada, una glosa, otro campo, otro titular ni noches incoherentes',async t=>{

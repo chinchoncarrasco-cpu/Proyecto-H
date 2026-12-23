@@ -610,8 +610,9 @@
         if(listos.length&&!resultado)return mensaje('Los cambios ya no coinciden. Vuelve a comprobar el Libro.');
         const visual=datos.vistaBurbuja?.()||resultado;
         const burbuja=visual?describirBurbuja(visual):null;
-        const firma=JSON.stringify([visual?.libro_actual?.generacion,visual?.hoy,resultado?.incorporacion,revisar,advertencia,burbuja,fuentePDF,novedadesPDF],
-            (clave,valor)=>clave==='detectadoEn'?undefined:clave==='verReserva'?typeof valor==='function':valor);
+        const firma=JSON.stringify([visual?.libro_actual?.generacion,visual?.hoy,resultado?.incorporacion,revisar,advertencia,burbuja,fuentePDF,novedadesPDF,
+            listos.map(x=>typeof x.deshacerFichaActual==='function')],
+            (clave,valor)=>clave==='detectadoEn'?undefined:['verReserva','usarFichaActual'].includes(clave)?typeof valor==='function':valor);
         return {consulta:true,burbuja,resultado,datos,firma,advertencia,fuentePDF,novedadesPDF,ingresos};
     }
     let previsualizarMemoria,abrirBurbuja,recibirLectura;
@@ -1068,6 +1069,23 @@
             const visibles=api?.agruparConfirmaciones?.(revisionesAviso)??revisionesAviso;
             const explicarAlertas=soloAlertas&&(visibles.length<alertas.length||alertas.some(x=>x.alertaServicio));
             const revisiones=datos?lista(datos.revisar):(listos.length||explicarAlertas)?visibles:[];
+            function elegirFicha(fila,indice,agregar){
+                if(!botonComprobar)return;
+                const boton=nodo(nodo(fila,'div',''),'button','haku-libro-auto__revisar-salida',agregar?'Pasar a listos':'Deshacer');
+                boton.type='button';
+                const mensaje=nodo(fila,'span','haku-libro-auto__aviso');
+                mensaje.setAttribute('role','status');
+                actualizarSalidas.push(()=>{boton.disabled=comprobando;mensaje.textContent='';});
+                boton.addEventListener('click',()=>{
+                    if(toast!==actual||boton.disabled||comprobando||guardando||consultando()||avisoProtegido)return;
+                    const vigente=agregar?datos.revisar[indice]?.usarFichaActual:datos.listos[indice]?.deshacerFichaActual;
+                    if(!vigente?.()){
+                        mensaje.textContent='Vuelve a comprobar el Libro antes de elegir la ficha.';
+                        return;
+                    }
+                    botonComprobar.click();
+                });
+            }
             if (burbuja) {
                 const resumido=listos.length||pendientesIniciales.length||revisiones.length;
                 const resumen=nodo(vistaCambios,'div','haku-libro-auto__resumen');
@@ -1075,6 +1093,12 @@
                     const rotulo=api?.puedeIncorporar?.(resultado)?'Listos para incorporar':'Cambios completos';
                     nodo(resumen,'strong','haku-libro-auto__titulo',`${rotulo} (${listos.length})`);
                     mostrarMovimientos(resumen,listos,'Ver más casos listos');
+                    for(const [indice,r] of lista(datos?.listos).entries()){
+                        if(typeof r.deshacerFichaActual!=='function')continue;
+                        const fila=nodo(resumen,'div','haku-libro-auto__movimiento');
+                        nodo(fila,'span','haku-libro-auto__aviso',notaBreve(r.titular)+' · CAB '+r.cabana+' · Ficha actual en el lote');
+                        elegirFicha(fila,indice,false);
+                    }
                 }else if(!resumido){
                     if(burbuja.titulo)nodo(resumen,'strong','haku-libro-auto__titulo',burbuja.titulo);
                     for(const caso of burbuja.casos)mostrarCaso(resumen,caso);
@@ -1133,6 +1157,11 @@
                     if(ingreso)nodo(fila,'span','haku-libro-auto__aviso',
                         ingreso==='Incluido en «Incorporar»'?'Ingreso incluido en el lote.':'Ingreso · '+ingreso);
                     nodo(fila,'span','',ocultarDatosAviso(r.detalle));
+                    if(r.fichaActual)nodo(fila,'strong','',ocultarDatosAviso(r.fichaActual));
+                    if(typeof r.usarFichaActual==='function'){
+                        nodo(fila,'span','haku-libro-auto__aviso','Usar la ficha actual en este lote. Se guarda al incorporar.');
+                        elegirFicha(fila,indice,true);
+                    }
                     if(typeof r.verReserva!=='function')continue;
                     const boton=nodo(nodo(fila,'div',''),'button','haku-libro-auto__revisar-salida','Revisar salida');
                     boton.type='button';

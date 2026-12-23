@@ -398,7 +398,7 @@
     // Un alta aún pendiente puede haber sumado noches y una nota de
     // preparación. Sólo admitir la extensión exacta de la misma estadía.
     // La fecha anterior permite excluir también una cancelación en H.
-    function salidaConPreparacion(local,extra,S){
+    function salidaConPreparacion(local,extra,S,examinarHistorial=false){
         const r=local.actual,a=local.anterior,cs=lista(local.cambios);
         // El alta aún no existe en H. Solo la ficha íntegra ya validada por
         // altaDesdeFicha y el PDF puede incluir la confirmación de la extensión.
@@ -418,7 +418,7 @@
         const notas=nota.ahora.flatMap(x=>S.separarCampos(x));
         if(!notas.length||JSON.stringify(actual.slice(-notas.length))!==JSON.stringify(notas))return;
         if(local.tipo==='nueva'&&!a){
-            if(local.ampliacionComprobada===true&&!local.fuente_vigente?.actualizada)return salida.antes;
+            if(examinarHistorial||local.ampliacionComprobada===true&&!local.fuente_vigente?.actualizada)return salida.antes;
             return;
         }
         if(local.tipo!=='modificacion'||!a||a.fecha_checkout!==salida.antes||a.noches!==noches.antes||
@@ -440,6 +440,57 @@
     function comprobarAmpliacion(cambio,S){
         return Boolean(S?.separarCampos&&cambio.tipo==='modificacion'&&cambio.anterior&&cambio.actual&&
             salidaConPreparacion(cambio,cambio,S));
+    }
+    // Antes de guardar el control de ampliación, el historial de un alta
+    // fusionada conservaba los ids de origen y perdía la celda anterior.
+    // Una comprobación fallida explícita nunca es un caso antiguo.
+    const antigua=x=>x.tipo==='nueva'&&!x.anterior&&!Object.hasOwn(x,'ampliacionComprobada')&&
+        lista(x.ids_detectados).length>=2&&new Set(x.ids_detectados).size===x.ids_detectados.length&&
+        x.ids_detectados.every(id=>typeof id==='string'&&/^cambio:[a-z0-9]+$/.test(id))&&
+        (!x.fuente_vigente?.actualizada||x.fuente_vigente.mismaFichaReleida===true)&&
+        x.fuente_vigente?.estado==='verificada'&&!x.requiereConfirmarEstadia&&!x.requiereInformeCompleto&&
+        !x.retirosServicios?.length&&!x.alertaMemoria&&!x.alertaServicio&&!x.alertaOcupacion&&!x.alertaCloudbeds&&!x.alertaSalida;
+    async function contrastarAnteriores(w,libro,items,extras,S,comprobar){
+        const controles=new Map(),hojas=new Map();
+        const extraer=w.HAIKU_ASISTENTE_LIBRO_ACTUALIZACION_V1?.extraerCambiosDetectados;
+        if(!extraer||!libro.consultarHoja)return controles;
+        for(const extra of extras){
+            if(!extra.altaDesdeFicha)continue;
+            const r=extra.actual,coinciden=items.filter(x=>x.actual?.id===r.id);
+            const [x]=coinciden;
+            if(coinciden.length!==1||!antigua(x)||!r.hoja||!salidaConPreparacion(x,extra,S,true))continue;
+            const ids=x.ids_detectados,cambios=x.cambios;
+            const id=extraer({nuevas:[{actual:r,cambios}]})[0].id;
+            if(x.id!==id)continue;
+            if(!hojas.has(r.hoja)){
+                let hoja;
+                try{hoja=await libro.consultarHoja(r.hoja,'anterior','semantica');}
+                catch(error){
+                    if(/no hay un Libro anterior/i.test(error?.message||''))hoja=null;
+                }
+                comprobar();
+                hojas.set(r.hoja,hoja);
+            }
+            const hoja=hojas.get(r.hoja);
+            if(hoja!==null&&(!hoja?.cobertura?.geometria||!Array.isArray(hoja.reservas)))continue;
+            const previas=lista(hoja?.reservas).filter(a=>a.id===r.id||
+                Number(a.cabana)===Number(r.cabana)&&a.fecha_checkin===r.fecha_checkin);
+            const [a]=previas;
+            if(previas.length>1||a&&a.id!==r.id)continue;
+            const firma=JSON.stringify([id,ids,cambios]);
+            if(!a||fila(a)===fila(r)&&a.texto_original===r.texto_original&&a.estado_confirmacion===r.estado_confirmacion&&
+                a.estado_operativo===r.estado_operativo&&JSON.stringify(a.notas_importantes)===JSON.stringify(r.notas_importantes)){
+                // El archivo anterior ya puede contener la ampliación.
+                // Solo ofrecer la ficha para una decisión explícita en la burbuja.
+                controles.set(firma,'elegir');
+                continue;
+            }
+            const cambio={tipo:'modificacion',actual:r,anterior:a,cambios};
+            if(ids.length!==2||!comprobarAmpliacion(cambio,S))continue;
+            const alta=extraer({nuevas:[{actual:a}]})[0],edicion=extraer({modificadas:[cambio]})[0];
+            if(ids[0]===alta.id&&ids[1]===edicion.id)controles.set(firma,'verificada');
+        }
+        return controles;
     }
     function motivoHistorialLocal(local,extra){
         if(!extra.altaDesdeFicha)return extra.alertaMemoria;
@@ -481,7 +532,7 @@
     }
     // No persistir en IndexedDB los casos de otra sesión. Reutilizar únicamente
     // dentro de la generación, cuenta y vista que los verificaron.
-    function combinar(locales,extras,cerrados,S){
+    function combinar(locales,extras,cerrados,S,controles,probarFicha){
         const resultado=locales.filter(x=>x.tipo!=='cancelacion'||!cerrados.has(fila(x.anterior)));
         const posiciones=new Map(resultado.map((x,i)=>[fila(x.actual||x.anterior),i]));
         for(const extra of extras){
@@ -493,13 +544,16 @@
                 !['nueva','modificacion'].includes(local.tipo))continue;
             const conocidos=new Set(lista(local.cambios).map(c=>c.campo));
             const nuevos=extra.cambios.filter(c=>!conocidos.has(c.campo));
-            const salidaAnteriorAlta=extra.altaDesdeFicha&&salidaConPreparacion(local,extra,S);
+            const evidencia=extra.altaDesdeFicha&&antigua(local)&&controles.get(JSON.stringify([local.id,local.ids_detectados,local.cambios]));
+            const opcional=evidencia==='elegir'&&probarFicha===true;
+            const salidaAnteriorAlta=extra.altaDesdeFicha&&salidaConPreparacion(local,extra,S,evidencia==='verificada'||opcional);
             if(extra.altaDesdeFicha&&resultado.filter(x=>x.actual?.id===extra.actual.id).length===1&&
                 (local.tipo==='nueva'&&!local.anterior&&!lista(local.cambios).length||soloAgregaPreparacion(local,extra)||salidaAnteriorAlta)&&
                 !local.requiereInformeCompleto&&!local.requiereConfirmarEstadia&&!local.retirosServicios?.length&&
                 !local.alertaMemoria&&!local.alertaServicio&&!local.alertaCloudbeds&&!local.alertaOcupacion&&!local.alertaSalida){
                 resultado[i]={...local,...bloquear(extra.alertaMemoria),altaDesdeFicha:extra.altaDesdeFicha,
-                    ...(salidaAnteriorAlta?{salidaAnteriorAlta}:{})};
+                    ...(salidaAnteriorAlta?{salidaAnteriorAlta}:{}),
+                    ...(opcional&&salidaAnteriorAlta?{fichaActualOpcional:true}:{})};
                 continue;
             }
             // La cuenta solo acredita el rótulo de la ficha actual. Preservar
@@ -695,8 +749,10 @@
             comprobar();
         }
         comprobar();
+        const controles=parcial?new Map():await contrastarAnteriores(w,libro,items,verificadas,S,comprobar);
+        comprobar();
         return {estado:parcial?'parcial':'cuenta',sinCoincidencia:omitidas.size,
-            integrar:verificadas.length||cierres.size?xs=>combinar(xs,verificadas,cierres,S):null};
+            integrar:verificadas.length||cierres.size?(xs,probarFicha=false)=>combinar(xs,verificadas,cierres,S,controles,probarFicha):null};
     }
     const api=Object.freeze({sincronizar,consultarRevisiones,comprobarAmpliacion});
     if(typeof module!=='undefined')module.exports=api;
