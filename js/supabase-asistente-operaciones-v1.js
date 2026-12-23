@@ -201,6 +201,15 @@
         if (!manual) textoError("Recarga Proyecto H para abrir el cambio de estado.");
         const { ficha, e } = await leerFicha(f);
         const anterior = manual.actual(ficha, e);
+        if (q.desdeNovedadPDF) {
+            const pax=q.personasPDF,adultos=Number(e.adultos??0),ninos=Number(e.ninos??0);
+            const desglose=adultos+ninos;
+            if (!Number.isSafeInteger(pax)||pax<1||![adultos,ninos].every(n=>Number.isInteger(n)&&n>=0)||
+                (e.huespedes_total!=null&&Number(e.huespedes_total)!==pax)||
+                ((desglose>0||e.huespedes_total==null)&&desglose!==pax)) {
+                textoError("Cambió la cantidad de huéspedes. Vuelve a comprobar la reserva.");
+            }
+        }
         if (q.desdeNovedadPDF && (!permisos("reservas.editar") || ficha.reserva.grupo_reserva_id ||
             ficha.estadias.length !== 1 || ficha.reserva.estado_reserva !== anterior ||
             e.checkin_realizado_en || e.checkout_realizado_en ||
@@ -224,7 +233,7 @@
                     p_reserva_id: f.reserva_id, p_estadia_id: f.id, p_estado: opcion.valor, p_esperado: manual.esperado(ficha)
                 });
                 if (resultado?.ok !== true || resultado.estado !== opcion.valor) textoError("Reabre la ficha para comprobar el estado guardado.");
-                aviso(f.reserva_id, "estado de reserva desde Haku", "reservas");
+                if (!q.desdeNovedadPDF) aviso(f.reserva_id, "estado de reserva desde Haku", "reservas");
                 return "Estado guardado · " + opcion.etiqueta + ".";
             } };
     }
@@ -543,5 +552,11 @@
         }
     }
 
-    root.HAIKU_ASISTENTE_OPERACIONES_SUPABASE_V1 = Object.freeze({ preparar, titulos, usuario });
+    function refrescarEstadosLote(ids) {
+        const [primera, ...otras] = [...new Set(ids)];
+        if (!primera) return;
+        aviso(primera, "estados de reserva desde Haku", "reservas");
+        void Promise.allSettled(otras.map(id => Promise.resolve().then(() => root.haikuRefrescarFichaSupabaseV2?.(id))));
+    }
+    root.HAIKU_ASISTENTE_OPERACIONES_SUPABASE_V1 = Object.freeze({ preparar, titulos, usuario, refrescarEstadosLote });
 })(typeof window === "undefined" ? globalThis : window);

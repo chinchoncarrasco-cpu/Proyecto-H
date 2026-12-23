@@ -842,3 +842,128 @@ test('El lote incluye la salida elegida una vez y rechaza otro destino o campos 
         }
     }
 });
+
+function propuestaDeEstado(n,estado='hospedada'){
+    return {estado,anterior:estado==='confirmada'?'pendiente':'confirmada',
+        etiqueta:estado==='hospedada'?'Registrar ingreso':estado==='cancelada'?'Cancelar reserva':'Confirmar reserva',
+        destino:{id:'e'+n,reserva_id:'reserva'+n,cabanas:{numero:n},reservas:{titular_nombre:'Persona '+n},
+            fecha_ingreso:'2026-12-22',fecha_salida:'2026-12-22'}};
+}
+function estadosDePrueba(s,propuestas){
+    s.guardaEstado=[];
+    s.refrescos=[];
+    s.w.HAIKU_ASISTENTE_OPERACIONES_SUPABASE_V1={refrescarEstadosLote:ids=>s.refrescos.push([...ids])};
+    s.comprobaciones=0;
+    s.vigente=true;
+    s.w.HAIKU_CLOUDBEDS_COTEJO_V1={
+        estadosParaLote:()=>propuestas,
+        permiteCancelacion:()=>s.permiteCancelacion!==false,
+        prepararEstadosLote:async xs=>{
+            s.comprobaciones++;
+            if(s.fallaPreparacion)throw Error('Cambió el PDF.');
+            assert.ok(xs.every(p=>propuestas.includes(p)));
+            return {vigente:()=>s.vigente,guardar:async i=>{
+                if(i===s.fallaIndice)throw Error('Cambió la reserva.');
+                s.guardaEstado.push(xs[i].destino.id);
+                return 'Estado guardado.';
+            }};
+        }
+    };
+}
+const seleccionarTodo=m=>m.seleccionar(m.listos.map(x=>x.clave));
+test('Un solo lote de once cabañas combina altas, ingresos y confirmaciones. La tina sigue en revisión sin agendarse',async()=>{
+    const s=entorno(),api=s.abrir();
+    const visita=alta(3,s.hoy,s.hoy).actual;
+    Object.assign(visita,{tipo_estadia:'full_day',notas_importantes:['Tina 13:30 de cortesía']});
+    s.cambios.modificadas=[{actual:visita,anterior:{...visita,notas_importantes:[]},
+        cambios:[{campo:'notas_importantes',antes:[],ahora:visita.notas_importantes}]}];
+    s.ajuste=x=>x.actual.cabana===3?{...x,accionable:false,alertaMemoria:'Tina a las 13:30',
+        sistema:{id:'e3',reserva_id:'reserva3'}}:x;
+    estadosDePrueba(s,Array.from({length:9},(_,i)=>propuestaDeEstado(i+3,i%2?'confirmada':'hospedada')));
+    const m=await api.obtenerMemoria();
+    assert.equal(m.listos.length,11);
+    assert.equal(m.revisar.length,1);assert.match(m.revisar[0].detalle,/Tina/);
+    assert.equal(m.listos[2].detalle,'Registrar ingreso · Cloudbeds');
+    const lote=seleccionarTodo(m);
+    assert.equal(lote.incorporacion.listos.length,11);
+    assert.deepEqual(Array.from(lote.incorporacion.reservasListas),['r1','r2']);
+    assert.equal(lote.incorporacion.operacionesListas.length,0);
+    assert.equal(s.guardaEstado.length+s.escritos.length,0);
+    const [a,b]=await Promise.all([api.incorporarDesdeAviso(lote),api.incorporarDesdeAviso(lote)]);
+    assert.equal(a,b);
+    assert.equal(s.comprobaciones,1);
+    assert.deepEqual(s.refrescos,[Array.from({length:9},(_,i)=>'reserva'+(i+3))]);
+    assert.deepEqual(s.escritos,['r1','r2']);assert.equal(new Set(s.guardaEstado).size,9);
+    assert.equal(a.actualizaciones,9);assert.equal(a.confirmados.length,11);
+    assert.equal(a.servicios_creados,0);assert.equal(a.notas_creadas,0);
+});
+test('Propuestas PDF sin cambios del Libro y selección parcial. Un estado del Libro no se cuenta dos veces',async()=>{
+    const s=entorno(),api=s.abrir();
+    s.cambios={};
+    estadosDePrueba(s,[propuestaDeEstado(1),propuestaDeEstado(2,'confirmada')]);
+    const m=await api.obtenerMemoria(),lote=m.seleccionar([m.listos[1].clave]);
+    assert.equal(api.puedeIncorporar(lote),true);
+    assert.equal(lote.incorporacion.listos[0].resumen[0],'Confirmar reserva');
+    await api.incorporarDesdeAviso(lote);
+    assert.deepEqual(s.guardaEstado,['e2']);assert.deepEqual(s.escritos,[]);
+    const t=entorno(),otra=t.abrir();
+    const anterior=alta(3,t.hoy,t.hoy).actual;
+    t.cambios={modificadas:[{anterior,actual:{...anterior,estado_operativo:'hospedada'},
+        cambios:[{campo:'estado_operativo',antes:'sin_checkin',ahora:'hospedada'}]}]};
+    t.ajuste=x=>({...x,sistema:{id:'e3',reserva_id:'reserva3'}});
+    estadosDePrueba(t,[propuestaDeEstado(3)]);
+    const vista=await otra.obtenerMemoria();
+    assert.equal(vista.listos.length,1);
+    await otra.incorporarDesdeAviso(seleccionarTodo(vista));
+    assert.deepEqual(t.guardaEstado,[]);assert.deepEqual(t.escritos,['r3']);
+});
+test('Un PDF desactualizado, una selección alterada o un destino en duda se frenan antes del primer guardado',async()=>{
+    for(const causa of ['pdf','nombre','vigencia']){
+        const s=entorno(),api=s.abrir();
+        estadosDePrueba(s,[propuestaDeEstado(3)]);
+        const lote=seleccionarTodo(await api.obtenerMemoria());
+        if(causa==='nombre')lote.incorporacion.listos[2].titular='Otros datos';
+        if(causa==='vigencia')s.vigente=false;
+        if(causa==='pdf')s.fallaPreparacion=true;
+        await assert.rejects(api.incorporarDesdeAviso(lote),e=>e.haikuConflictoDatos===true);
+        assert.deepEqual(s.guardaEstado,[]);assert.deepEqual(s.escritos,[]);
+    }
+});
+test('Si falla el segundo estado, el recibo identifica los guardados y reintentar el aviso no los duplica',async()=>{
+    const s=entorno(),api=s.abrir();
+    estadosDePrueba(s,[propuestaDeEstado(3),propuestaDeEstado(4)]);
+    s.fallaIndice=1;
+    const lote=seleccionarTodo(await api.obtenerMemoria());
+    for(let i=0;i<2;i++)await assert.rejects(api.incorporarDesdeAviso(lote),
+        e=>e.haikuConflictoDatos&&e.incorporado.actualizaciones===1&&e.incorporado.reservas_creadas===2&&
+        e.incorporado.confirmados.at(-1).cabana===3);
+    assert.deepEqual(s.guardaEstado,['e3']);assert.deepEqual(s.escritos,['r1','r2']);
+});
+test('Solo una cancelación del Libro verificada y sin veto queda junto a los listos. Se vuelve a verificar al incorporar',async()=>{
+    for(const veto of ['sin veto','antes','después']){
+        const s=entorno(),api=s.abrir();
+        const anterior=alta(4,s.hoy,s.hoy).actual;
+        s.cambios={cancelaciones_confirmadas:[{anterior,evidencia:{}}]};
+        s.w.HAIKU_LIBRO_CONSULTAS.revalidarCambiosDetectados=async xs=>({
+            items:xs.map(x=>({...x,estado:'pendiente',accionable:false,sistema:{id:'e4',reserva_id:'reserva4'}})),resueltos:[]});
+        estadosDePrueba(s,[]);
+        s.permiteCancelacion=veto!=='antes';
+        s.w.HAIKU_LIBRO_CANCELACIONES_V1={cancelacionParaLote:async()=>({...propuestaDeEstado(4,'cancelada'),
+            preparar:async()=>({guardar:async()=>{s.guardaEstado.push('e4');return 'cancelada';}})})};
+        const m=await api.obtenerMemoria();
+        if(veto==='antes'){
+            assert.equal(m.listos.length,0);assert.equal(m.revisar.length,1);continue;
+        }
+        assert.equal(m.revisar.length,0);
+        const lote=seleccionarTodo(m);
+        assert.equal(lote.incorporacion.listos[0].cancelacionExplicita,true);
+        assert.deepEqual(s.guardaEstado,[]);
+        if(veto==='después'){
+            s.permiteCancelacion=false;
+            await assert.rejects(api.incorporarDesdeAviso(lote));assert.deepEqual(s.guardaEstado,[]);
+        }else{
+            await api.incorporarDesdeAviso(lote);
+            assert.deepEqual(s.guardaEstado,['e4']);
+        }
+    }
+});
