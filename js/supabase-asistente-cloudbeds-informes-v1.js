@@ -301,8 +301,8 @@
     }
     function evaluarCotejo(f, r, pdfVerificado) {
         const semantica = root.HAIKU_LIBRO_SEMANTICA;
-        // La salida es una comprobación informativa. Jamás equivale a un alta
-        // ni permite cerrar la estadía desde el lote de la burbuja.
+        // El PDF solo corrobora la salida. La propuesta se construye desde
+        // la estadía verificada del Libro y requiere confirmación.
         const salida = informes.estado(r.estado_operativo) === "checked_out";
         const individual = pdfVerificado && !f.multiple && f.cantidadCabanas === 1 &&
             !f.continuidadLibroPendiente && f.libro?.estado === "coincide" && !lista(f.libro.diferencias).length &&
@@ -421,7 +421,11 @@
             const clave = r && claveCotejo(r);
             if (!clave || nuevos.get(clave)) continue;
             if (informes.estado(r.estado_operativo) === "checked_out") {
-                if (cotejos.get(clave)?.resultado?.salidaVerificada) nuevos.set(clave,null);
+                // Una fila contradictoria no debe interpretarse como si el
+                // operador no hubiese cargado ningún informe.
+                if (filas.some(f=>ocupa(f,r.cabana,r.fecha_checkin,r.fecha_checkout)))
+                    nuevos.set(clave,{resultado:Object.freeze({estado:'revisar',pdf:true,salidaEnDuda:true,leido:emision})});
+                else if (cotejos.get(clave)?.resultado?.pdf) nuevos.set(clave,null);
                 continue;
             }
             // También invalidar un positivo guardado en otro dispositivo ante
@@ -450,6 +454,7 @@
             if (previo?.resultado?.estado !== siguiente?.resultado.estado || previo?.resultado?.motivo !== siguiente?.resultado.motivo ||
                 previo?.resultado?.totalSugerido !== siguiente?.resultado.totalSugerido ||
                 previo?.resultado?.salidaVerificada !== siguiente?.resultado.salidaVerificada ||
+                previo?.resultado?.salidaEnDuda !== siguiente?.resultado.salidaEnDuda ||
                 (siguiente?.resultado.pdf || siguiente?.resultado.estado === "coincide") &&
                     previo?.resultado?.leido !== siguiente.resultado.leido) cambio = true;
         }

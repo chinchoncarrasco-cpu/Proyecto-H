@@ -156,7 +156,16 @@
     const sensible = campo => /rut|documento|correo|tel[eé]fono/i.test(String(campo || ''));
     const resumenNota=v=>String(v||'').replace(/[\w.+-]+@[\w.-]+\.[a-z]{2,}/gi,'[correo oculto]').replace(/\+?\d[\d .()-]{7,}/g,'[dato personal oculto]').slice(0,180);
     const hash=texto=>{let h=2166136261;for(const c of texto){h^=c.charCodeAt(0);h=Math.imul(h,16777619);}return (h>>>0).toString(36);};
-    const firmaReservaCambio=r=>JSON.stringify(['titular','rut_documento','correo','telefono','cabana','fecha_checkin','fecha_checkout','tipo_estadia','adultos','ninos','mascotas','estado_operativo','texto_original','notas_importantes','pagos_pendientes','servicios'].map(k=>r?.[k]??null));
+    // Igual que en la cuenta, el perro inferido ya está en el texto de la celda.
+    // Una cantidad explícita de mascotas conserva su valor en la firma.
+    const firmaReservaCambio=r=>{
+        const S=root.HAIKU_LIBRO_SEMANTICA;
+        const inferida=r?.mascotas_por_perro===true&&r.mascotas>0&&r.tipo_estadia==='alojamiento'&&
+            !r.reparto_grupo&&!r.huespedes_grupo&&!r.tramos_mensuales?.length&&
+            S?.preparacionAlojamiento?.(S.separarCampos(r.texto_original)).mascotas===r.mascotas;
+        return JSON.stringify(['titular','rut_documento','correo','telefono','cabana','fecha_checkin','fecha_checkout','tipo_estadia','adultos','ninos','mascotas','estado_operativo','texto_original','notas_importantes','pagos_pendientes','servicios']
+            .map(k=>k==='mascotas'&&inferida?null:r?.[k]??null));
+    };
     const idCambio=x=>'cambio:'+hash(JSON.stringify([x.tipo,firmaReservaCambio(x.anterior),firmaReservaCambio(x.actual),x.cambios||[],x.evidencia||null]));
     function firmaAvisoCancelacion(item){
         if(item?.tipo!=='cancelacion')return null;
@@ -186,6 +195,11 @@
         const previos=new Set(cambios);
         for(const nuevo of nuevos){
             if(cambios.some(x=>x.id===nuevo.id||lista(x.ids_detectados).includes(nuevo.id)))continue;
+            // También puede estar guardada solo la lectura intermedia, con el
+            // perro ya reconocido y el id calculado antes de estabilizarlo.
+            if(nuevo.tipo==='nueva'&&!nuevo.cambios.length&&nuevo.actual?.mascotas_por_perro===true&&
+                cambios.some(x=>x.tipo==='nueva'&&!x.anterior&&!lista(x.cambios).length&&
+                    x.actual?.mascotas_por_perro===true&&JSON.stringify(x.actual)===JSON.stringify(nuevo.actual)))continue;
             const candidatos=cambios.filter(x=>previos.has(x)&&x.actual&&nuevo.anterior&&mismaInstantanea(x.actual,nuevo.anterior));
             if(candidatos.length!==1){cambios.push(nuevo);continue;}
             const [anterior]=candidatos,indice=cambios.indexOf(anterior);
@@ -754,13 +768,14 @@
                     cortesia:x.lectura?.cortesia===true
                 }));
                 const notas=preparados.filter(x=>x.tipo==='nota').map(({detalle:x})=>x.texto).filter(Boolean);
-                const accionReserva=alta?'Reserva nueva':'Actualizar reserva';
+                const accionReserva=item.salidaLibro?'Registrar salida':alta?'Reserva nueva':'Actualizar reserva';
                 const totalPDF=alta&&lista(reserva?.campos).find(c=>c.etiqueta==='Huéspedes (PDF)')?.propuesto;
                 const resumen=[...(puedeGuardarReserva?[accionReserva]:[]),
                     ...(totalPDF?[totalPDF+(String(totalPDF)==='1'?' persona':' personas')+' según PDF']:[]),
                     ...(alta&&r.mascotas_por_perro&&r.mascotas?[r.mascotas+(r.mascotas===1?' perro':' perros')]:[]),
                     ...(alta&&r.camas_adicionales?[r.camas_adicionales+(r.camas_adicionales===1?' cama adicional':' camas adicionales')]:[]),
-                    ...(!alta?lista(reserva?.campos).map(c=>c.etiqueta):[]),
+                    ...(item.salidaLibro?[item.salidaLibro==='libro_pdf'?'Libro y Cloudbeds':'Según el Libro']:
+                        !alta?lista(reserva?.campos).map(c=>c.etiqueta):[]),
                     ...(!alta&&(lista(reserva?.notas?.añadidas).length||lista(reserva?.notas?.retiradas).length)?['Notas']:[]),
                     ...(servicios.length?[`${servicios.length} ${servicios.length===1?'servicio':'servicios'}`]:[]),
                     ...(notas.length?[`${notas.length} ${notas.length===1?'nota':'notas'}`]:[])];
@@ -819,6 +834,22 @@
                 })):[];
             });
         return {...fin.resultado,confirmados};
+    }
+    // Fijar el destino mostrado antes de confirmar. Una ficha reemplazada
+    // puede tener el mismo titular, las mismas fechas y la misma cabaña.
+    const salidasSeleccionadas=items=>items.filter(x=>x.salidaLibro&&x.accionable).map(x=>({
+        ficha:x.actual.id,reserva:x.sistema.reserva_id,estadia:x.sistema.id,fuente:x.salidaLibro
+    })).sort((a,b)=>a.ficha.localeCompare(b.ficha));
+    function validarPlanSalidas(salidas,plan){
+        for(const {reserva,estadia} of salidas||[]){
+            const cambios=lista(plan?.items).filter(x=>x.seleccionado&&
+                (x.payload?.estadia_id===estadia||x.payload?.reserva_id===reserva));
+            const p=cambios[0]?.payload;
+            if(cambios.length!==1||p.tipo!=='reserva_actualizar'||p.estadia_id!==estadia||p.reserva_id!==reserva||
+                Object.keys(p.reserva?.despues||{}).length||Object.keys(p.estadia?.despues||{}).length!==1||
+                p.estadia.antes?.estado_estadia!=='hospedada'||p.estadia.despues.estado_estadia!=='checked_out')
+                throw Object.assign(Error('Cambió la estadía o su salida. Vuelve a comprobar el Libro.'),{haikuConflictoDatos:true});
+        }
     }
     const operacionesAviso=new WeakMap();
     function incorporarDesdeAviso(resultado, alProgreso){
@@ -887,6 +918,7 @@
                         .map(filas=>lista(filas).map(f=>JSON.stringify(f)).sort()));
                     if(items.some(i=>((alcance.cuenta||i.fuente_vigente)&&i.fuente_vigente?.estado!=='verificada')||
                         i.requiereConfirmarEstadia||motivoRevision(i))||
+                        JSON.stringify(salidasSeleccionadas(items))!==JSON.stringify(alcance.salidas||[])||
                         firma(incorporacion)!==firma(resultado.incorporacion)){
                         root.HAIKU_LIBRO_MEMORIA_V1?.actualizar?.();
                         throw Object.assign(Error('La selección cambió. Vuelve a abrir los pendientes del Libro.'),{haikuConflictoDatos:true});
@@ -896,8 +928,12 @@
                 const idsOperaciones=new Set(lista(resultado.incorporacion?.operacionesListas).map(x=>x.reserva));
                 const limitarPreparacion=(preparacion,cierre=false)=>{
                     if(!preparacion)return preparacion;
-                    const reservas=preparacion.reservas.filter(r=>idsAutorizados.has(r.id)||cierre&&idsOperaciones.has(r.id));
-                    return {...preparacion,reservas};
+                    // La salida se envía una sola vez. La segunda pasada solo
+                    // completa notas vinculadas a operaciones de servicio.
+                    const reservas=preparacion.reservas.filter(r=>
+                        !(cierre&&alcance?.salidas?.some(s=>s.ficha===r.id))&&
+                        (idsAutorizados.has(r.id)||cierre&&idsOperaciones.has(r.id)));
+                    return {...preparacion,reservas,...(!cierre&&alcance?.salidas?.length?{salidasLibro:alcance.salidas}:{})};
                 };
                 if(!estado.reservasTerminadas){
                     const entrada=limitarPreparacion(estado.inicial.preparacion);
@@ -910,6 +946,7 @@
                         for(const item of estado.plan.items)item.seleccionado=Boolean(item.seleccionado&&
                             (['nuevas','estadias'].includes(item.categoria)||item.payload?.tipo==='reserva_actualizar'));
                     }
+                    validarPlanSalidas(alcance?.salidas,estado.plan);
                     if(estado.plan?.items.some(x=>x.seleccionado)){
                         await validarSesion();
                         informar('reservas');
@@ -1041,6 +1078,8 @@
         let cotejo;
         try{cotejo=root.HAIKU_CLOUDBEDS_COTEJO_V1?.consultar(item.actual);}catch(_){}
         if(item.alertaSalida){
+            if(cotejo?.salidaEnDuda)return {...item,accionable:false,
+                alertaSalida:'El Libro marca salida, pero el PDF no la confirma para esta estadía. Revisa Cloudbeds.'};
             if(!cotejo?.pdf||!cotejo.salidaVerificada||item.actual.estado_operativo!=='checked_out'||
                 item.sistema?.estado_operativo!=='hospedada'||!item.sistema.reserva_id)return item;
             return {...item,accionable:false,salidaCotejada:true,
@@ -1386,7 +1425,7 @@
                 // seleccionado y sin autorizar datos del resto del historial.
                 const altasReleidas=new Map(items.filter(i=>i.altaDesdeFicha).map(i=>[i.actual.id,i.altaDesdeFicha]));
                 alcancesIncorporacion.set(aviso,{informe:aviso,pendientesFuera:[],cuenta,version,generacion,hoy,
-                    revisionCotejo:revisionInforme,altasReleidas});
+                    revisionCotejo:revisionInforme,altasReleidas,salidas:salidasSeleccionadas(items)});
                 return aviso;
             },
             verInforme:(visible=()=>true)=>verInforme(()=>vigente()&&visible())};
@@ -1451,7 +1490,8 @@
                 for(const campo of ['nuevas','modificadas','cancelaciones_confirmadas','ya_no_aparecen'])
                     informe[campo]=aviso[campo].filter(x=>seleccion.has(claveReservaAviso(x.actual||x.anterior)));
                 alcancesIncorporacion.set(aviso,{informe,pendientesFuera:porRevisar.filter(x=>!seleccion.has(x.clave)),
-                    ...(burbuja?{automatico:true,revisionCotejo:fuente.revisionCotejo,autor:cuenta}:{})});
+                    ...(burbuja?{automatico:true,revisionCotejo:fuente.revisionCotejo,autor:cuenta,
+                        salidas:salidasSeleccionadas(alcance.items.filter(i=>i.actual&&seleccion.has(claveReservaAviso(i.actual))))}:{})});
             }
             return aviso;
         }catch(_){

@@ -788,7 +788,7 @@ test('Una coincidencia PDF aclara las fechas y conserva por separado el cambio s
     assert.deepEqual(b.escritos,[]);
 });
 
-test('La salida respaldada abre la ficha de la misma sesión sin incorporarla al lote',async()=>{
+test('La salida sin estadía identificada abre la ficha de la misma sesión sin incorporarla al lote',async()=>{
     const {abrir}=dosEquipos(),a=abrir([1]);
     const destinos=[];
     Object.assign(a.filas[0],{fecha_checkin:'2026-12-19',fecha_checkout:'2026-12-21',estado_operativo:'checked_out'});
@@ -810,4 +810,35 @@ test('La salida respaldada abre la ficha de la misma sesión sin incorporarla al
     assert.equal(m.revisar[0].verReserva({}),false);
     assert.deepEqual(destinos,['ficha']);
     assert.deepEqual(a.escritos,[]);
+});
+
+test('El lote incluye la salida elegida una vez y rechaza otro destino o campos adicionales',async()=>{
+    for(const variante of ['correcta','otra estadía','otra reserva','notas','otro estado','sin salida']){
+        const s=entorno(),api=s.abrir();
+        const actual={...alta(5,'2026-12-19','2026-12-21').actual,estado_operativo:'checked_out'};
+        const cambio={campo:'estado_operativo',antes:'hospedada',ahora:'checked_out'};
+        const sistema={id:'estadia',reserva_id:'reserva',estado_operativo:'hospedada'};
+        s.cambios={modificadas:[{actual,anterior:{...actual,estado_operativo:'hospedada'},cambios:[cambio]}]};
+        s.ajuste=x=>({...x,salidaLibro:'libro_pdf',sistema:{...sistema}});
+        const carga={tipo:'reserva_actualizar',estadia_id:'estadia',reserva_id:'reserva',reserva:{despues:{}},
+            estadia:{antes:{estado_estadia:'hospedada'},despues:{estado_estadia:'checked_out'}}};
+        s.w.HAIKU_LIBRO_CONSULTAS.prepararIncorporacion=async()=>({
+            items:variante==='sin salida'?[]:[{seleccionado:true,payload:carga,categoria:'actualizaciones'}]});
+        const m=await api.obtenerMemoria();
+        assert.equal(m.listos[0].detalle,'Registrar salida · Libro y Cloudbeds');
+        const aviso=m.seleccionar([m.listos[0].clave]);
+        assert.deepEqual(Array.from(aviso.incorporacion.operacionesListas),[]);
+        assert.deepEqual(s.escritos,[]);
+        if(variante==='otra estadía')sistema.id='distinta';
+        if(variante==='otra reserva')sistema.reserva_id='distinta';
+        if(variante==='notas')carga.reserva.despues.observaciones='Cambio ajeno';
+        if(variante==='otro estado')carga.estadia.despues.estado_estadia='confirmada';
+        if(variante==='correcta'){
+            await Promise.all([api.incorporarDesdeAviso(aviso),api.incorporarDesdeAviso(aviso)]);
+            assert.deepEqual(s.escritos,[actual.id]);
+        }else{
+            await assert.rejects(api.incorporarDesdeAviso(aviso),/cambió|Cambió/);
+            assert.deepEqual(s.escritos,[],variante);
+        }
+    }
 });

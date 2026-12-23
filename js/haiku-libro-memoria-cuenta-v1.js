@@ -195,6 +195,16 @@
         return '';
     }
     const bloquear=alertaMemoria=>({alertaMemoria,requiereInformeCompleto:true,accionable:false});
+    // La marca genérica conserva el historial, pero no invalida la evidencia
+    // independiente de estado. Nunca extenderla a otros campos ni a una baja.
+    const bitEstado=1<<campos.indexOf('estado_operativo');
+    const camposSalida=bitEstado|(1<<campos.indexOf('estado_confirmacion'))|
+        (1<<campos.indexOf('servicios'))|(1<<campos.indexOf('notas_importantes'));
+    function permiteContrastarSalida(refs,r,base){
+        return r.estado_operativo==='checked_out'&&refs.some(x=>x.tipo==='cambio'&&(x.campos&bitEstado))&&
+            refs.every(x=>x.huella===base.huella&&x.desde===base.desde&&x.hasta===base.hasta&&
+                (x.tipo==='revision'&&x.campos===0||x.tipo==='cambio'&&x.campos>0&&!(x.campos&~camposSalida)));
+    }
     function reconstruir(refs,r,S,cotejo){
         const informe=refs.some(x=>x.tipo==='revision'&&x.campos===CONFLICTO_INFORME);
         const alta=informe||refs.some(x=>x.tipo==='alta');
@@ -355,6 +365,20 @@
                 'rut_documento','correo','telefono','servicios','menciones_servicio','pagos_pendientes'].every(
                 k=>JSON.stringify(a[k])===JSON.stringify(r[k]));
     }
+    function motivoHistorialLocal(local,extra){
+        if(!extra.altaDesdeFicha)return extra.alertaMemoria;
+        const campos=new Set(lista(local.cambios).map(c=>c.campo));
+        const pendientes=[
+            [['fecha_checkin','fecha_checkout','noches','cabana','tipo_estadia'],'las fechas o la cabaña'],
+            [['titular','rut_documento','correo','telefono'],'la identificación del titular'],
+            [['adultos','ninos','huespedes_total','huespedes_grupo'],'la ocupación'],
+            [['pagos_pendientes'],'los pagos pendientes'],
+            [['servicios'],'los servicios'],
+            [['notas_importantes','observaciones_libro','mascotas'],'las notas de la estadía']
+        ].filter(([ks])=>ks.some(k=>campos.has(k))).map(([,nombre])=>nombre);
+        if(pendientes.length)return 'El PDF coincide. El historial de este equipo registra cambios en '+pendientes.join(' y ')+'.';
+        return 'El PDF coincide. Hay avisos de la misma ficha que Haku no pudo unir. Revisa el historial del Libro.';
+    }
     // No persistir en IndexedDB los casos de otra sesión. Reutilizar únicamente
     // dentro de la generación, cuenta y vista que los verificaron.
     function combinar(locales,extras,cerrados){
@@ -382,7 +406,8 @@
                 JSON.stringify(local.actual)===JSON.stringify(extra.actual);
             if(nuevos.length||extra.alertaMemoria)resultado[i]={...local,cambios:[...lista(local.cambios),...nuevos],
                 ...(rotulo?{rotuloFullDayVerificado:true,fuente_vigente:extra.fuente_vigente}:{}),
-                ...(extra.alertaMemoria?bloquear(extra.alertaMemoria):{})};
+                ...(extra.alertaMemoria?bloquear(motivoHistorialLocal(local,extra)):{}),
+                ...(extra.salidaPorContrastar&&!local.alertaMemoria&&!local.requiereInformeCompleto?{salidaPorContrastar:true}:{})};
         }
         return resultado;
     }
@@ -424,6 +449,14 @@
             if(!base)continue;
             const cotejo=cotejoVigente(w,r,base,recibos);
             const todas=lista(porClave.get(base.clave));
+            if(i.salidaLibro){
+                if(todas.some(x=>x.tipo==='retiro'||x.tipo==='cancelacion'||esAlerta(x))){
+                    alertas.set(r.id,'Hay otra alerta para esta estadía. Revisa su salida.');
+                    continue;
+                }
+                if(i.accionable&&i.cambios?.length===1&&i.cambios[0].campo==='estado_operativo'&&
+                    permiteContrastarSalida(todas,r,base))continue;
+            }
             if(altas?.has(r.id)){
                 if(i.tipo==='nueva'&&i.altaSinCoincidencia&&i.accionable&&!i.sistema&&!lista(i.cambios).length&&
                     altas.get(r.id)===base.huella&&altaDesdeFicha(r,todas,base,recibos,w.HAIKU_LIBRO_SEMANTICA))continue;
@@ -527,6 +560,8 @@
             // El alta puede existir únicamente en otro equipo. También es
             // posible que el informe aclare una revisión antigua sin detalle.
             const recuperada=coinciden.length&&reconstruir(coinciden,r,S,cotejo);
+            if(recuperada&&recuperada.alertaMemoria&&!respuesta.parcial&&permiteContrastarSalida(refs,r,base))
+                recuperada.salidaPorContrastar=true;
             if(recuperada?.tipo==='nueva'&&recuperada.alertaMemoria&&!falloPDF&&altaDesdeFicha(r,refs,base,recibos,S))
                 recuperada.altaDesdeFicha=base.huella;
             if(recuperada&&!respuesta.parcial&&!cotejo&&await rotuloFullDayCorregido(refs,r,S,hash,base))
