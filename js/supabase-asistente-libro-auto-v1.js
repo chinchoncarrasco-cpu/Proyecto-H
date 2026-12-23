@@ -734,7 +734,7 @@
             const botonesIncorporar=[];
             let botonComprobar,informeBurbuja;
             const memoria=root.HAIKU_LIBRO_MEMORIA_V1;
-            if((consulta||automatico)&&memoria?.consultar){
+            if((consulta||automatico&&api?.permisoMemoria?.())&&memoria?.consultar){
                 const comprobar=nodo(marca,'button','haku-libro-auto__comprobar','Volver a comprobar');
                 comprobar.type='button';
                 comprobar.setAttribute('aria-label','Volver a comprobar');

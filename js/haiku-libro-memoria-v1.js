@@ -148,7 +148,11 @@
             cuenta=id;desconectada=false;
             const acceso=Boolean(api()?.permisoMemoria?.());
             vista.lanzador?.(acceso);
-            if(!acceso){cancelar();avisar('haiku:memoria-fin-sesion');return;}
+            if(!acceso){
+                cancelar();
+                if(burbuja()?.consultandoMemoria?.())avisar('haiku:memoria-fin-sesion');
+                return;
+            }
             const turno=revision;
             Promise.resolve(libro().listo()).then(()=>{
                 if(turno===revision&&cuenta===id)alVolver();
