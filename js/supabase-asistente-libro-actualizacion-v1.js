@@ -1102,12 +1102,15 @@
         await libro.listo();
         const {generacion,version,cargado}=libro.estado(),cuenta=root.haikuSesion?.auth?.id;
         const hoy=d.hoyChile(),ventana=d.ventanaActualizacion(hoy);
-        const actual=()=>vigente()&&permisoMemoria()&&cuenta===root.haikuSesion?.auth?.id&&
+        const mismaFuente=()=>permisoMemoria()&&cuenta===root.haikuSesion?.auth?.id&&
             libro.estado().generacion===generacion&&libro.estado().version===version&&d.hoyChile()===hoy;
+        const actual=()=>vigente()&&mismaFuente();
         if(!cargado||!actual())throw Error('El Libro cambió.');
         // Si se cerró la pestaña justo al llegar el archivo o se saltó la
         // notificación, recuperar el par guardado una vez. No descargar Drive.
-        const previa=await libro.leerCambiosDetectados();
+        const inicio=Date.now();
+        const previa=await libro.leerCambiosDetectados({comprobarCopia:true});
+        if(!actual())throw Error('La sesión cambió.');
         const pendienteLectura=!version||previa?.ultima_lectura?.version!==version||previa?.ultima_lectura?.dia!==hoy;
         let parcial=false;
         if(pendienteLectura){
@@ -1126,6 +1129,7 @@
         const informe={estado:'ok',libro_actual:{generacion},ventana,hoy,generado_en:new Date().toISOString()};
         const cache=crearCachePendientes({memoria:true,consultarHistorialYFinanzas:false,vigente:actual});
         const pendientes=await cache.obtener(informe);
+        if(Date.now()-inicio>=1000)await libro.leerCambiosDetectados({comprobarCopia:true});
         if(!actual())throw Error('Los datos cambiaron.');
         const {listos,revisar,incompleto}=resumenMemoria(pendientes,hoy);
         const opciones=new Map();
@@ -1134,6 +1138,17 @@
             opciones.set(clave,item);
             return {...r,clave};
         });
+        async function verInforme(visible){
+            // El resumen de memoria puede reunir varias versiones. El informe
+            // debe salir del comparador, nunca de la selección recortada.
+            if(!mismaFuente()||!visible())return false;
+            const completo=await cacheCompartida.obtener();
+            await libro.leerCambiosDetectados({comprobarCopia:true});
+            if(!mismaFuente()||!visible())return false;
+            cachePendientesCompartida.invalidar();
+            mostrarResultado(completo);
+            return true;
+        }
         return {listos:filas,revisar,incompleto:incompleto||parcial,
             seleccionar(claves){
                 if(!actual()||!Array.isArray(claves)||!claves.length)return null;
@@ -1144,20 +1159,14 @@
                 const aviso=proyectarBurbuja(informe,items);
                 if(!aviso)return null;
                 aviso.desdeMemoria=true;
+                Object.defineProperty(aviso,'verInformeCompleto',{value:verInforme});
                 aviso.incorporacion={...incorporacion,pendientes:[]};
                 // El mismo flujo de confirmación de siempre, acotado al conjunto
                 // seleccionado y sin autorizar datos del resto del historial.
                 alcancesIncorporacion.set(aviso,{informe:aviso,pendientesFuera:[],cuenta,version,generacion,hoy});
                 return aviso;
             },
-            async verInforme(){
-                if(!actual())return false;
-                const completo=await cacheCompartida.obtener();
-                if(!actual())return false;
-                cachePendientesCompartida.invalidar();
-                mostrarResultado(completo);
-                return true;
-            }};
+            verInforme:()=>verInforme(vigente)};
     }
     async function obtenerResultadoAviso(opciones) {
         const burbuja = opciones?.soloBurbuja === true;

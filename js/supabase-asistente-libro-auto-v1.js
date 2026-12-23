@@ -965,13 +965,27 @@
                 aviso.textContent=consultando()?'Tu consulta sigue en proceso.':'Tu consulta y revisión se conservan.';
                 cuerpoAviso.appendChild(aviso);
             }
-            let insertado=false,mensajeInforme=null;
+            let insertado=false,mensajeInforme=null,abriendoInforme=false;
             function botonInforme(contenedor) {
                 const boton=doc.createElement('button');boton.type='button';
                 boton.textContent=typeof root.HAIKU_ASISTENTE?.abrir==='function'?'Ver informe':'Abre Haku para ver el informe';
                 boton.disabled=consultando();
-                boton.addEventListener('click',()=>{
-                    if (boton.disabled || consultando()) return;
+                boton.addEventListener('click',async()=>{
+                    if (boton.disabled || consultando() || abriendoInforme) return;
+                    if(!insertado&&resultado.desdeMemoria){
+                        const visible=()=>boton.isConnected&&!guardando&&!consultando();
+                        abriendoInforme=true;boton.disabled=true;
+                        try{
+                            if(!await resultado.verInformeCompleto(visible))throw Error();
+                            insertado=true;
+                        }catch(_){
+                            if(visible())estadoGuardado.textContent='No se pudo abrir el informe. Revisa la copia del Libro y vuelve a intentarlo.';
+                            return;
+                        }finally{
+                            abriendoInforme=false;
+                            if(visible())boton.disabled=false;
+                        }
+                    }
                     if (!insertado) {root.HAIKU_ASISTENTE_LIBRO_ACTUALIZACION_V1.mostrarResultado(resultado);insertado=true;}
                     root.HAIKU_ASISTENTE?.abrir?.();
                     mensajeInforme?.remove();mensajeInforme=null;

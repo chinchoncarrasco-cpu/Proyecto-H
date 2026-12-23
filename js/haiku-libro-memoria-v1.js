@@ -50,10 +50,10 @@
                 const total=datos.listos.length+datos.revisar.length;
                 vista.estado({estado:'listo',total,incompleto:datos.incompleto});
                 if(abrir||abierta())vista.mostrar(datos);
-            }catch(_){
+            }catch(error){
                 if(vigente()){
                     ultima=null;
-                    vista.estado({estado:'error'});
+                    vista.estado({estado:'error',copiaObsoleta:error?.lecturaCambiada===true});
                 }
             }finally{
                 if(id===revision&&!vigente())cancelar();
@@ -97,12 +97,18 @@
         w.haikuSupabase?.auth?.onAuthStateChange?.(evento=>{if(evento==='SIGNED_OUT')salir();});
         w.addEventListener('haiku:libro-cambio',cancelar);
         w.addEventListener('haiku:libro-vista-actualizada',({detail})=>{
-            verificacion=detail?.soloVerificacion===true;
+            verificacion=detail?.soloVerificacion===true&&!w.HAIKU_ASISTENTE?.abierta?.();
             if(!detail?.cargado||verificacion){cancelar();return;}
             programar(detail?.restaurado?900:1250);
         });
         w.addEventListener('haiku:libro-incorporado',actualizar);
-        w.addEventListener('haiku:panel-estado',({detail})=>{if(detail?.abierto)alVolver();});
+        w.addEventListener('haiku:panel-estado',({detail})=>{
+            if(!detail?.abierto)return;
+            // Una verificación silenciosa no deja el acceso oculto cuando
+            // recepción vuelve a pedir Haku y Drive conserva la misma versión.
+            verificacion=false;
+            alVolver();
+        });
         doc.addEventListener('visibilitychange',alVolver);
         w.addEventListener('pageshow',alVolver);
         w.addEventListener('offline',()=>{

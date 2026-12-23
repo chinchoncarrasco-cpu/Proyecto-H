@@ -159,7 +159,7 @@
             const lista = elemento(vista,'div','hm-lista');
             return {lista,volver};
         }
-        function estado({estado: valor,total = 0,incompleto = false}) {
+        function estado({estado: valor,total = 0,incompleto = false,copiaObsoleta = false}) {
             fase = valor;
             if (fase === 'oculto') {
                 cerrar();
@@ -173,7 +173,7 @@
             const listo = fase === 'listo';
             acceso.disabled = fase === 'revisando';
             acceso.textContent = listo ? 'Pendientes del Libro · ' + (incompleto ? (total ? total + '+' : 'Parcial') : total) :
-                fase === 'error' ? 'Reintentar pendientes' : 'Revisando el Libro…';
+                copiaObsoleta ? 'Recarga para ver pendientes' : fase === 'error' ? 'Reintentar pendientes' : 'Revisando el Libro…';
             rotulo(listo ? total : 0);
             if (vista && !listo) {
                 const {lista} = marco();
@@ -192,7 +192,7 @@
             if (incompleto) elemento(lista,'p','hm-aviso',
                 'No se pudieron comprobar todos los cambios. El informe conserva los casos por revisar.');
             if (!listos.length && !revisar.length && !incompleto)
-                elemento(lista,'p','hm-vacio','No quedan cambios pendientes en el Libro.');
+                elemento(lista,'p','hm-vacio','No quedan cambios operativos pendientes en esta vista. El informe conserva los demás cambios.');
             function casilla(padre) {
                 const entrada = elemento(padre,'input');
                 entrada.type = 'checkbox';

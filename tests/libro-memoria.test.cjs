@@ -189,3 +189,32 @@ test('Una comprobación silenciosa del Libro y una salida de sesión no dejan ca
     assert.equal(s.lecturas,1);assert.equal(s.estados.at(-1),'oculto');
     assert.equal(s.estados.includes('listo'),false);
 });
+test('El panel recupera la memoria tras una verificación silenciosa sin esperar otra edición',async()=>{
+    const s=panel();
+    s.emitir('haiku:libro-vista-actualizada',{cargado:true,soloVerificacion:true});
+    await s.avanzar();assert.equal(s.lecturas,0);
+    s.emitir('haiku:panel-estado',{abierto:true});
+    await s.avanzar();assert.equal(s.lecturas,1);assert.equal(s.estados.at(-1),'listo');
+});
+test('Si otra pestaña sustituyó la copia tampoco se ofrece una lista obsoleta',async()=>{
+    const s=entorno(),api=s.abrir();
+    await api.obtenerMemoria();s.otraCopia=true;
+    await assert.rejects(api.obtenerMemoria(),/obsoleta/);
+    assert.equal(s.registro.cambios.length,2);
+});
+test('Ver informe desde una selección conserva la comparación completa y respeta el cierre',async()=>{
+    const s=entorno(),api=s.abrir();
+    s.cambios={nuevas:[alta(1),alta(2)],generado_en:'2026-12-22T16:00:00.000Z'};
+    const m=await api.obtenerMemoria(),aviso=m.seleccionar(['l0']);
+    let completo=null;
+    s.w.HAIKU_LIBRO_CONTEXTO_V1.fraseHistorial=()=>'';
+    s.w.HAIKU_ASISTENTE_LIBRO_INCORPORACION_V1={adjuntar:(_,resultado)=>{completo=resultado;}};
+    s.w.document.createElement=()=>({querySelector:()=>null,querySelectorAll:()=>[],appendChild(){},addEventListener(){}});
+    s.w.document.getElementById().appendChild=()=>{};
+    assert.equal(await aviso.verInformeCompleto(()=>false),false);
+    assert.equal(completo,null);
+    assert.equal(await aviso.verInformeCompleto(()=>true),true);
+    assert.equal(completo.nuevas.length,2);
+    assert.equal(aviso.nuevas.length,1);
+    assert.deepEqual(s.escritos,[]);
+});
