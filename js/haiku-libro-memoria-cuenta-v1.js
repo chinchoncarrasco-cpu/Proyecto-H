@@ -81,8 +81,12 @@
     function motivoCuenta(refs,cotejo){
         if(refs.some(x=>x.tipo==='revision'&&x.campos===CONFLICTO_INFORME)&&cotejo?.estado!=='coincide')
             return cotejo?.motivo||'Un informe anterior mostró una diferencia. Carga el informe actualizado para comprobarla.';
-        if(refs.some(x=>x.tipo==='revision'&&x.campos===0))
+        if(refs.some(x=>x.tipo==='revision'&&x.campos===0)){
+            // Una diferencia comprobada aporta el motivo que faltaba. Sin el
+            // historial original ni siquiera una coincidencia permite crear.
+            if(cotejo?.estado==='conflicto'&&cotejo.motivo)return cotejo.motivo;
             return 'Falta el detalle del cambio original. Revisa la ficha del Libro antes de incorporarlo.';
+        }
         return '';
     }
     const bloquear=alertaMemoria=>({alertaMemoria,requiereInformeCompleto:true,accionable:false});

@@ -3622,7 +3622,7 @@
         // se resuelva el grupo. En la confirmación se comprueba el alta entera.
         const individuales = new Set(prep.grupos.filter(g => g.items.length === 1).map(g => g.items[0]));
         const altasIndividuales = altasRut.filter(x => individuales.has(x.fila));
-        const conflictos = await revisarRutAltas(altasIndividuales.map(x => x.alta), cliente);
+        const {conflictos} = await revisarRutAltas(altasIndividuales.map(x => x.alta), cliente);
         const bloqueadas = new Set();
         for (const {alta,item,fila} of altasIndividuales) {
             const conflicto = conflictos.get(alta);
@@ -6868,11 +6868,16 @@
         try {
             const {data,error} = await cliente.rpc('haiku_libro_sugerir_titular_rut_v1',{p_altas:altas});
             if (error || !Array.isArray(data)) return;
+            const fichas = new Map();
             for (const {posicion,titular_id,titular_nombre} of data) {
-                const conflicto = conflictos.get(altas[posicion-1]);
-                if (conflicto && typeof titular_id === 'string' && typeof titular_nombre === 'string' && titular_nombre.trim()) {
-                    conflicto.titular = {id:titular_id,nombre:titular_nombre};
-                }
+                if (!Number.isInteger(posicion) || posicion < 1 || posicion > altas.length) continue;
+                const valida = !fichas.has(posicion) && typeof titular_id === 'string' &&
+                    /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(titular_id) &&
+                    typeof titular_nombre === 'string' && titular_nombre.trim();
+                fichas.set(posicion,valida ? {id:titular_id,nombre:titular_nombre} : null);
+            }
+            for (const [posicion,titular] of fichas) {
+                if (titular) conflictos.get(altas[posicion-1]).titular = titular;
             }
         } catch (_) {
             // La comprobación anterior ya dejó estos casos en revisión.
@@ -6880,9 +6885,9 @@
     }
 
     async function revisarRutAltas(altas, cliente) {
-        const conflictos = new Map();
+        const conflictos = new Map(), coincidencias = new Map();
         if (!altas.length || root.haikuTienePermiso?.('reservas.crear') !== true ||
-            root.haikuTienePermiso?.('huespedes.ver') !== true) return conflictos;
+            root.haikuTienePermiso?.('huespedes.ver') !== true) return {conflictos,coincidencias};
         const motivos = {
             nombre_distinto:'El RUT del Libro está registrado con un nombre distinto en Huéspedes. Verifica cuál es el nombre correcto.',
             rut_en_revision:'Este RUT ya tiene un conflicto de identidad en Huéspedes. Revisa la ficha antes de incorporar.',
@@ -6906,7 +6911,35 @@
                 conflictos.set(alta,{motivo,mensaje:motivos[motivo]});
             }
         }
-        return conflictos;
+        const nombresDistintos = [...conflictos.keys()].filter(alta => conflictos.get(alta).motivo === 'nombre_distinto');
+        for (let i = 0; i < nombresDistintos.length; i += 100) {
+            await sugerirTitularesPorRut(nombresDistintos.slice(i,i+100),conflictos,cliente);
+        }
+        // Comparación estricta para un mismo RUT válido. Se conservan tildes,
+        // apellidos y puntuación. La RPC excluye fichas bloqueadas y alias.
+        const nombre = dato => typeof dato.nombre === 'string' ? dato.nombre.trim().toLowerCase() : '';
+        const porRut = new Map();
+        for (const alta of altas) {
+            const clave = alta.rut.replace(/[.-]/g,'');
+            if (!porRut.has(clave)) porRut.set(clave,[]);
+            porRut.get(clave).push(alta);
+            const ficha = conflictos.get(alta)?.titular;
+            if (ficha && nombre(alta) === nombre(ficha)) {
+                coincidencias.set(alta,ficha);
+                conflictos.delete(alta);
+            }
+        }
+        // Si todavía no existe una ficha, el servidor puede advertir dos
+        // grafías en el lote. Solo unificar variantes de mayúsculas.
+        for (const grupo of porRut.values()) {
+            if (grupo.length < 2 || !nombre(grupo[0]) || !grupo.every(alta =>
+                conflictos.get(alta)?.motivo === 'nombres_distintos_en_lote' && nombre(alta) === nombre(grupo[0]))) continue;
+            for (const alta of grupo) {
+                coincidencias.set(alta,{nombre:grupo[0].nombre.trim()});
+                conflictos.delete(alta);
+            }
+        }
+        return {conflictos,coincidencias};
     }
 
     async function apartarConflictosRutAltas(plan, cliente, decisiones, version) {
@@ -6917,10 +6950,12 @@
             if (alta) altas.set(alta,item);
         }
         const bloqueados = new Set();
-        const conflictos = await revisarRutAltas([...altas.keys()],cliente);
-        const nombresDistintos = [...conflictos.keys()].filter(alta => conflictos.get(alta).motivo === 'nombre_distinto');
-        for (let i = 0; i < nombresDistintos.length; i += 100) {
-            await sugerirTitularesPorRut(nombresDistintos.slice(i,i+100),conflictos,cliente);
+        const {conflictos,coincidencias} = await revisarRutAltas([...altas.keys()],cliente);
+        for (const [alta,titular] of coincidencias) {
+            const {payload} = altas.get(alta);
+            payload.reserva.titular_nombre = titular.nombre;
+            payload.reserva.titular_tipo_documento = 'rut';
+            if (titular.id) payload.titular_existente_v1 = titular.id;
         }
         const confirmaciones = titularesConfirmadosPorConsulta.get(decisiones);
         const usuario = plan.contextoSeleccion.usuario;
@@ -6932,6 +6967,7 @@
                 item.titularPorRut = {nombreLibro:alta.nombre,nombreFicha:titular.nombre,firma,confirmado};
                 if (confirmado) {
                     item.payload.reserva.titular_nombre = titular.nombre;
+                    item.payload.reserva.titular_tipo_documento = 'rut';
                     item.payload.titular_existente_v1 = titular.id;
                     continue;
                 }

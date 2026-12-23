@@ -314,3 +314,108 @@ test("Una consulta que llegó tarde no borra la discrepancia de una lectura post
     assert.equal(p.cotejo.consultar(p.r).estado,"conflicto");
     assert.equal(p.memoria.avisos,1);
 });
+
+test("La confirmación distinta impide proponer un alta y solo se despeja con evidencia completa",async()=>{
+    for(const [delLibro,delInforme] of [["confirmada","pendiente"],["pendiente","confirmada"]]){
+        const p=panelCotejo({estado_confirmacion:delLibro+"_por_color"});
+        const f={...fila,personas:4,estado:delInforme};
+        const modelo=await p.leer([f]);
+        assert.equal(modelo.filas[0].propuestaReserva,null);
+        const conflicto=p.cotejo.consultar(p.r);
+        assert.equal(conflicto.estado,"conflicto");
+        assert.ok(conflicto.motivo.includes("Libro "+delLibro));
+        assert.ok(conflicto.motivo.includes("Cloudbeds "+delInforme));
+        assert.equal(p.cotejo.consultar({...p.r,estado_confirmacion:delInforme+"_por_color"}),null);
+        const acuerdo={...f,estado:delLibro};
+        await p.leer([{...acuerdo,soloLectura:true}]);
+        assert.equal(p.cotejo.consultar(p.r),conflicto);
+        await p.leer([acuerdo]);
+        assert.equal(p.cotejo.consultar(p.r).estado,"coincide");
+    }
+    const dos=panelCotejo();
+    await dos.leer([{...fila,estado:"pendiente"}]);
+    const aviso=dos.cotejo.consultar(dos.r);
+    assert.match(aviso.motivo,/Libro 4.*Cloudbeds 5/);
+    assert.match(aviso.motivo,/Libro confirmada.*Cloudbeds pendiente/);
+});
+
+function panelDeGrupo() {
+    const cabanas=[6,7];
+    const grupo={...fila,multiple:true,cabana:null,cabanas,cantidadCabanas:2,personas:7,noches:4,estado:"pendiente"};
+    const p=panelCotejo({cabana:6,adultos:null,ninos:null,huespedes_total:2,huespedes_grupo:7,
+        reparto_grupo:{clave:"grupo-ficticio",cabanas,conflicto:false}});
+    const otra={...p.r,cabana:7,id:"Dic26!C11",coordenadas_origen:{hoja:"Dic26",celda:"C11"},huespedes_total:5};
+    p.hoja.reservas.push(otra);
+    return {...p,grupo,otra};
+}
+
+test("El estado del grupo se coteja una vez contra la suma de las cabañas con reparto verificado",async()=>{
+    const p=panelDeGrupo();
+    const {filas}=await p.leer([{...p.grupo,soloLectura:true}]);
+    assert.equal(filas[0].libro.estado,"dato_distinto");
+    assert.deepEqual(filas[0].libro.diferencias,[{campo:"estado",cloudbeds:"pendiente",fuente:"confirmada"}]);
+    for (const r of p.hoja.reservas) {
+        const alerta=p.cotejo.consultar(r);
+        assert.equal(alerta.estado,"conflicto");
+        assert.match(alerta.motivo,/Grupo.*6, 7.*Libro confirmada.*Cloudbeds pendiente/);
+        assert.doesNotMatch(alerta.motivo,/Huéspedes distintos/);
+        assert.equal(p.cotejo.consultar({...r,huespedes_grupo:null,reparto_grupo:null}),null);
+    }
+    const igual={...p.grupo,estado:"confirmada"};
+    await p.leer([{...igual,soloLectura:true}]);
+    assert.equal(p.cotejo.consultar(p.otra).estado,"conflicto");
+    await p.leer([igual]);
+    assert.equal(p.cotejo.consultar(p.r).estado,"coincide");
+    assert.equal(p.cotejo.consultar(p.otra).estado,"coincide");
+});
+test("Un grupo incompleto, ambiguo o ya registrado nunca habilita un cotejo individual",async()=>{
+    for(const alterar of [
+        p=>p.hoja.reservas.pop(),
+        p=>p.otra.titular="Otra Persona",
+        p=>p.otra.estado_confirmacion="pendiente_por_color",
+        p=>p.otra.reparto_grupo.conflicto=true,
+        p=>p.otra.huespedes_total=4,
+        p=>p.otra.huespedes_total=null,
+        p=>p.otra.huespedes_grupo=8,
+        p=>p.otra.geometria_inequivoca=false,
+        p=>p.otra.fecha_checkout="2026-12-27",
+        p=>p.otra.coordenadas_origen=p.r.coordenadas_origen,
+        p=>p.cliente.from=()=>{throw Error("Sin acceso");},
+        p=>{
+            const from=p.cliente.from;
+            p.cliente.from=t=>({...from(),range:async()=>({data:t==="reserva_estadias"?[{
+                id:"e",reserva_id:"r",fecha_ingreso:entrada,fecha_salida:salida,estado_estadia:"confirmada",
+                cabanas:{numero:7},reservas:{id:"r",titular_nombre:nombre,estado_reserva:"confirmada"}
+            }]:[]})});
+        }
+    ]) {
+        const p=panelDeGrupo();
+        alterar(p);
+        await p.leer([p.grupo]);
+        for(const r of p.hoja.reservas) assert.equal(p.cotejo.consultar(r),null);
+    }
+});
+
+test("El apellido duplicado en el informe del grupo solo permite advertir, nunca validar una identidad",async()=>{
+    const p=panelDeGrupo();
+    const repetido={...p.grupo,titular:nombre+" Robles"};
+    await p.leer([{...repetido,soloLectura:true}]);
+    for (const r of p.hoja.reservas) {
+        const alerta=p.cotejo.consultar(r);
+        assert.equal(alerta?.estado,"conflicto");
+        assert.match(alerta.motivo,/Libro confirmada.*Cloudbeds pendiente/);
+    }
+    await p.leer([{...repetido,estado:"confirmada"}]);
+    assert.equal(p.cotejo.consultar(p.r)?.estado,"conflicto");
+    for(const alteracion of [
+        {titular:nombre+" Rojas"}, {titular:nombre+" Robles Robles"}, {titular:"Robles Robles"},
+        {personas:8}, {cabanas:[7,8]}, {estado:"confirmada"}
+    ]) {
+        const q=panelDeGrupo();
+        await q.leer([{...repetido,...alteracion}]);
+        assert.equal(q.cotejo.consultar(q.r),null);
+    }
+    const ambigua=panelDeGrupo();
+    await ambigua.leer([repetido,{...ambigua.grupo,estado:"confirmada",id:"9000000000002"}]);
+    for(const r of ambigua.hoja.reservas)assert.equal(ambigua.cotejo.consultar(r),null);
+});

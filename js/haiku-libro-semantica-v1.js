@@ -231,11 +231,43 @@
         // Theme colors require the workbook theme. Unknown is safer than guessing.
         return c.tint ? null : base;
     }
+    const textosUnicos = valores => [...new Map(valores.map(valor => [normalizar(valor), valor])).values()];
+    function notasRojas(fragmentos, texto = '') {
+        // Un cambio de tamaño de letra puede partir FULLDAY en varios tramos.
+        // Ocultar sólo el campo completo manteniendo los índices de cada color.
+        const sinRotulo = texto.replace(/(^|[/\r\n])[ \t]*full[ \t]*day[ \t]*(?=$|[/\r\n])/gi,
+            campo => ' '.repeat(campo.length));
+        if (sinRotulo === texto) return textosUnicos(fragmentos.filter(x => x.color === 'FF0000' && x.texto.trim()).map(x => x.texto.trim()));
+        let inicio = 0;
+        const notas = [];
+        for (const f of fragmentos) {
+            const desde = inicio;
+            inicio += f.texto.length;
+            if (f.color !== 'FF0000') continue;
+            const parte = sinRotulo.slice(desde, inicio);
+            const nota = parte === f.texto ? parte.trim() : parte.replace(/^[\s/]+|[\s/]+$/g, '');
+            if (/[^\s/]/.test(nota)) notas.push(nota);
+        }
+        return textosUnicos(notas);
+    }
+    function releerNotasFullDay(r) {
+        // Copias antiguas pueden traer los trozos del rótulo como notas. Sólo
+        // reinterpretar con el texto original y la evidencia completa de color.
+        const f = r?.formato;
+        if (r?.tipo_estadia !== 'full_day' || !Array.isArray(f?.fragmentos) || !Array.isArray(f.notas) ||
+            !f.notas.length || !Array.isArray(r.notas_importantes) || !f.notas.every(n => r.notas_importantes.includes(n)) ||
+            !f.fragmentos.every(x => typeof x?.texto === 'string') || f.fragmentos.map(x => x.texto).join('') !== r.texto_original) return r;
+        const notas = notasRojas(f.fragmentos, r.texto_original);
+        if (JSON.stringify(notas) === JSON.stringify(f.notas) ||
+            JSON.stringify(notasRojas(f.fragmentos)) !== JSON.stringify(f.notas)) return r;
+        const otras = r.notas_importantes.filter(n => !f.notas.includes(n));
+        return {...r, formato:{...f, notas}, notas_importantes:[...new Set([...notas, ...otras])]};
+    }
     function fuente(cell, estilos = [], titularEstadia = null) {
         const estilo = estilos[cell?.estiloId] || {};
         const runs = cell?.runs?.length ? cell.runs : [{ texto: cell?.valor || "", font: estilo.font }];
         const fragmentos = runs.map(run => ({ texto: run.texto, color: color(run.font?.color || estilo.font?.color) }));
-        const textosUnicos = valores => [...new Map(valores.map(valor => [normalizar(valor), valor])).values()];
+        const textoFragmentos = fragmentos.map(f => f.texto).join('');
         // Un slash entre campos no expresa un estado. Google puede conservar su
         // estilo negro aunque todo el contenido de la reserva haya pasado a blanco.
         const contenido = x => /[^\s/]/.test(x.texto);
@@ -244,7 +276,7 @@
         const motivos = [];
         if (cell?.formatoCondicional) motivos.push('La celda tiene formato condicional no evaluado; sus colores visibles no están verificados.');
         if (cell?.formatoVerificado === false || estilo.formatoVerificado === false) motivos.push('No se pudo verificar el formato original de esta celda.');
-        if (cell?.runs?.length && runs.map(r => r.texto).join('') !== String(cell.valor || ''))
+        if (cell?.runs?.length && textoFragmentos !== String(cell.valor || ''))
             motivos.push('Los fragmentos de texto enriquecido no cubren exactamente el texto de la celda.');
         if (fragmentos.some(x => contenido(x) && ![...Object.keys(operativos),'FF0000','FFFF00'].includes(x.color)))
             motivos.push('Hay texto con color desconocido, automático, de tema sin resolver o ajeno al contrato.');
@@ -267,7 +299,7 @@
         }
         const estado = !motivos.length && principales.size === 1 ? operativos[[...principales][0]] : "no_determinado";
         return { estado, motivos_estado: motivos, fondo: color(estilo.fill?.fgColor), fragmentos,
-            notas: textosUnicos(fragmentos.filter(x => x.color === "FF0000" && x.texto.trim()).map(x => x.texto.trim())),
+            notas: notasRojas(fragmentos, textoFragmentos === String(cell?.valor || '') ? textoFragmentos : ''),
             pendientes: textosUnicos(fragmentos.filter(x => x.color === "FFFF00" && x.texto.trim()).map(x => x.texto.trim())) };
     }
     function notaOperativa(texto) {
@@ -1962,7 +1994,7 @@
             const i = identidadVersion(a, b), docA = senalesVersion(a)[0], docB = senalesVersion(b)[0];
             return i.nombre && fechasVersion(a, b) && !i.documentoConflictivo && (!i.conflicto || (docA && docA === docB));
         };
-        return componentesVersion(reservas || [], compatibles).map(filas => {
+        return componentesVersion((reservas || []).map(releerNotasFullDay), compatibles).map(filas => {
             const cabanas = [...new Set(filas.map(r => Number(r.cabana)))].sort((a, b) => a - b);
             const revision = cabanas.length !== filas.length || filas.some(r => !r.titular || !r.fecha_checkin || !r.fecha_checkout || !Number(r.cabana) || r.advertencias?.length) ||
                 filas.some(a => filas.some(b => !compatibles(a, b)));
@@ -2344,12 +2376,12 @@
         const porRevisar=new Set(tramos.filter(t=>t.anteriores.length||t.siguientes.length||t.declaradas>t.noches).map(t=>t.indice));
         return reservas.flatMap((r,i)=>absorbidas.has(i)?[]:consolidadas.get(i)||
             (porRevisar.has(i)?{...r,continuidad_mensual_por_revisar:true,advertencias:[...new Set([...(r.advertencias||[]),
-                'Revisa la continuidad de esta estadía entre las hojas de fin e inicio de mes.'])]}:r));
+            'Revisa la continuidad de esta estadía entre las hojas de fin e inicio de mes.'])]}:releerNotasFullDay(r)));
     }
 
     root.HAIKU_LIBRO_SEMANTICA = Object.freeze({ soloTotal, totalPersonas, distinguirReparto, mapearConceptoServicio, referenciaServicioLibro, fuenteServicioIncorporado, analizarTitular, normalizarHoja, normalizar, normalizarDocumento, documentoCanon, evidenciaTransferencia, separarCampos, iso, sumarDias, fechaTexto, meses, mesHoja, hojasContiguasParaReservas, consolidarEstadiasMensuales, asociar, compararVersiones, mismaPersona, reservaYCancelacionCoinciden, clavesTitular, varianteTitular, fuente, monto,
         servicios, interpretarConceptoPago, clasificarFragmentoServicio, clasificarIntencionFinanciera, promocionReserva, parsearUnidadesMasaje, horasDeServicio, esNotaPrecaucionMasaje, textoSinHorasParaFecha, SEMANTICA_SERVICIO, INTENCION_FINANCIERA,
-        evidenciaIntencionOperativaServicio, leerOcupacion });
+        evidenciaIntencionOperativaServicio, leerOcupacion, releerNotasFullDay });
     if (typeof module !== "undefined") module.exports = root.HAIKU_LIBRO_SEMANTICA;
 })(typeof self !== "undefined" ? self : globalThis);
 

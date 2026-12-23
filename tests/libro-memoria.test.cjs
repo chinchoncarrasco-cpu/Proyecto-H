@@ -619,3 +619,52 @@ test('La salida de ayer sigue visible tras cinco días y desaparece al cerrar la
     existentes.add(a.filas[0].id);
     assert.equal((await b.api.obtenerMemoria()).revisar.length,0);
 });
+
+test('Web, burbuja y WebView leen los mismos pendientes tras cinco días sin compartir el archivo local',async()=>{
+    const {abrir,existentes}=dosEquipos();
+    const pc=abrir([1,2]);
+    pc.ajuste=x=>x.actual.cabana===1?{...x,requiereInformeCompleto:true,accionable:false}:x;
+    const origen=await pc.api.obtenerMemoria();
+    assert.deepEqual(cabanas(origen),[2]);
+    function abrirMovil(){
+        const m=abrir();
+        Object.assign(m.w.HAIKU_LIBRO_RESERVA_V1,{memoriaPersistente:false,memoriaDeSesion:true});
+        m.hoy='2026-12-27';
+        m.cambios={estado:'sin_linea_base'};
+        return m;
+    }
+    const telefono=abrirMovil();
+    const datos=await telefono.api.obtenerMemoria();
+    assert.equal(datos.sincronizacion.estado,'cuenta');
+    assert.deepEqual(cabanas(datos),cabanas(origen));
+    assert.deepEqual(Array.from(datos.revisar,x=>x.cabana),[1]);
+    assert.ok(datos.vistaBurbuja());
+    assert.equal(datos.seleccionar(['l0']).incorporacion.listos.length,1);
+    assert.equal(telefono.registro.cambios.length,0);
+    existentes.add('Dic26!C2');
+    for(const equipo of [telefono,abrirMovil(),pc]){
+        const actualizado=await equipo.api.obtenerMemoria();
+        assert.deepEqual(cabanas(actualizado),[]);
+        assert.deepEqual(Array.from(actualizado.revisar,x=>x.cabana),[1]);
+        assert.deepEqual(equipo.escritos,[]);
+    }
+});
+
+test('La revisión sin detalle muestra el conflicto comprobado al adjuntar el informe sin habilitar un alta',async()=>{
+    const {abrir}=dosEquipos(), a=abrir([1]), b=abrir();
+    a.ajuste=x=>({...x,requiereInformeCompleto:true,accionable:false});
+    await a.api.obtenerMemoria();
+    const original=await b.api.obtenerMemoria();
+    assert.match(original.revisar[0].detalle,/detalle del cambio/);
+    const motivo='Fechas distintas. Libro 27 · Cloudbeds 26';
+    b.w.HAIKU_CLOUDBEDS_COTEJO_V1={consultar:()=>({estado:'conflicto',motivo})};
+    const revisada=await b.api.obtenerMemoria();
+    assert.equal(revisada.revisar[0].detalle,motivo);
+    assert.deepEqual(cabanas(revisada),[]);
+    assert.equal(revisada.seleccionar(['l0']),null);
+    b.w.HAIKU_CLOUDBEDS_COTEJO_V1={consultar:()=>({estado:'coincide'})};
+    const sinDetalle=await b.api.obtenerMemoria();
+    assert.deepEqual(cabanas(sinDetalle),[]);
+    assert.match(sinDetalle.revisar[0].detalle,/detalle del cambio/);
+    assert.deepEqual(b.escritos,[]);
+});

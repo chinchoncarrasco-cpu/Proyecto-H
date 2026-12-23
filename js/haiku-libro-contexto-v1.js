@@ -195,6 +195,15 @@
             }
             const actual=structuredClone(candidatos[0]);
             const calendario=evidenciaCalendario(actual,datosHojas.get(hoja(actual)));
+            // Un rótulo de Full Day corregido no supone que recepción retiró
+            // una nota. Sólo reemplazar el valor previo si coincide con su copia.
+            const anterior=S?.releerNotasFullDay?.(registro.anterior);
+            if(anterior&&anterior!==registro.anterior){
+                const originales=JSON.stringify(registro.anterior.notas_importantes);
+                registro={...registro,anterior,cambios:lista(registro.cambios).map(c=>
+                    c.campo==='notas_importantes'&&JSON.stringify(c.antes)===originales?
+                        {...c,antes:anterior.notas_importantes}:c)};
+            }
             return {...registro,actual,fuente_vigente:{estado:'verificada',generacion:lectura.estado().generacion,
                 motivo:hoja(actual)!==hoja(r)||actual.cabana!==r.cabana||actual.fecha_checkin!==r.fecha_checkin||actual.fecha_checkout!==r.fecha_checkout?
                     'Encontré continuidad en otra ubicación del Libro. Revisa el cambio; no es una baja.':undefined,
