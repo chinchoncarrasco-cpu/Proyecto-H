@@ -59,7 +59,7 @@ function clienteSimulado(tablas){
         }
     };
 }
-async function abrir({partes=['F','ULDAY'],campo='notas_importantes',hoy=dia,editar,automatico,soloCuenta=false}={}){
+async function abrir({partes=['F','ULDAY'],campo='notas_importantes',hoy=dia,editar,automatico,soloCuenta=false,probarLote}={}){
     const tablas=tablasH();
     const nodo={value:'',addEventListener(){}};
     const w={crypto:webcrypto,TextEncoder,AbortController,structuredClone,setTimeout,clearTimeout,
@@ -109,6 +109,11 @@ async function abrir({partes=['F','ULDAY'],campo='notas_importantes',hoy=dia,edi
             assert.ok(motivoAviso);
         }else assert.equal(aviso,null);
     }
+    if(probarLote){
+        await probarLote({w,api,historial,local});
+        assert.deepEqual(tablas,antes);
+        return;
+    }
     const m=await api.obtenerMemoria();
     assert.equal(m.sincronizacion?.estado,'cuenta');
     assert.equal(m.incompleto,false);
@@ -117,6 +122,36 @@ async function abrir({partes=['F','ULDAY'],campo='notas_importantes',hoy=dia,edi
     if(motivoAviso)assert.equal(m.revisar[0]?.detalle,motivoAviso);
     return m.revisar;
 }
+
+test('Full Day con un alta y una edición de la misma nota mantiene un ingreso y una revisión, en ambos órdenes',async()=>{
+    for(const invertir of [false,true])await abrir({
+        editar({local,S}){
+            Object.assign(local.actual,ficha(S,['F','ULLDAY // tina13:30 cortesía']));
+            local.cambios[0].ahora=local.actual.notas_importantes;
+        },
+        async probarLote({w,api,historial,local}){
+            historial.cambios.push({...structuredClone(local),tipo:'nueva',id:'alta',anterior:null});
+            if(invertir)historial.cambios.reverse();
+            const ingreso={estado:'hospedada',anterior:'confirmada',etiqueta:'Registrar ingreso',
+                destino:{id:'estadia',reserva_id:'reserva',cabanas:{numero:6},
+                    reservas:{titular_nombre:local.actual.titular},fecha_ingreso:dia,fecha_salida:dia}};
+            w.HAIKU_CLOUDBEDS_COTEJO_V1={consultar:()=>null,estadosParaLote:()=>[ingreso]};
+            for(let n=0;n<2;n++){
+                const m=await api.obtenerMemoria();
+                assert.equal(m.sincronizacion.estado,'cuenta');
+                assert.equal(m.revisar.length,1);
+                assert.match(m.revisar[0].detalle,/tina de cortesía a las 13:30/);
+                assert.equal(m.listos.length,1,m.motivoEstadoPDF(ingreso));
+                assert.equal(m.incluyeEstadoPDF(ingreso),true);
+                const lote=m.seleccionar([m.listos[0].clave]).incorporacion;
+                assert.equal(lote.listos.length,1);
+                assert.deepEqual([...lote.listos[0].resumen],['Registrar ingreso','Cloudbeds']);
+                assert.equal(lote.operacionesListas.length,0);
+                assert.equal(lote.reservasListas.length,0);
+            }
+        }
+    });
+});
 
 for(const [nombre,opciones] of [
     ['rótulo anterior partido',{}],

@@ -876,20 +876,31 @@
         return item.sistema?.reserva_id===d.reserva_id||item.sistema?.id===d.id||
             Number(r?.cabana)===Number(d.cabanas.numero)&&r.fecha_checkin===d.fecha_ingreso;
     }
+    // Al cruzar el alta local con la memoria de cuenta, varias referencias
+    // pueden quedar como modificaciones de la misma ficha. La revisión de
+    // servicio se muestra una vez, independientemente del orden de llegada.
+    function revisionSeparada(item,d,revisar){
+        const r=item.actual;
+        if(!r?.id||item.tipo!=='modificacion'||item.fuente_vigente?.estado!=='verificada'||
+            Number(r.cabana)!==Number(d.cabanas.numero)||r.fecha_checkin!==d.fecha_ingreso||r.fecha_checkout!==d.fecha_salida)
+            return false;
+        const clave=claveReservaAviso(r);
+        return revisar.some(({item:x})=>x.tipo==='modificacion'&&x.fuente_vigente?.estado==='verificada'&&
+            x.sistema?.reserva_id===d.reserva_id&&x.sistema?.id===d.id&&x.actual?.tipo_estadia===r.tipo_estadia&&
+            claveReservaAviso(x.actual)===clave&&(x.alertaServicio||
+                x.alertaMemoria&&x.actual.tipo_estadia==='full_day'&&x.actual.notas_importantes?.length));
+    }
     function obstaculoEstado(item,d,revisar){
         if(item.tipo==='cancelacion'||item.tipo==='retiro'||item.alertaSalida)
             return 'Hay una salida, cancelación o retiro por comprobar.';
         if(item.alertaOcupacion)return 'Revisa la ocupación de la estadía.';
         if(item.alertaCloudbeds||item.requiereConfirmarEstadia||item.sistema?.reserva_id!==d.reserva_id||item.sistema?.id!==d.id)
             return 'El historial del Libro no identifica la misma ficha de Proyecto H.';
-        // El clasificador añade la duda de servicio a una copia. Recuperar
-        // solo esa señal, sin descartar campos del registro original.
-        const servicio=item.alertaServicio||revisar.some(({item:x})=>x.alertaServicio&&
-            x.actual===item.actual&&x.id===item.id&&x.sistema===item.sistema&&x.tipo===item.tipo);
         const campos=lista(item.cambios).map(c=>c.campo);
-        if(item.tipo==='modificacion'&&
-            (servicio||item.actual?.tipo_estadia==='full_day'&&item.alertaMemoria&&item.actual.notas_importantes?.length)&&
-            campos.every(c=>['servicios','notas_importantes','observaciones_libro'].includes(c)))return '';
+        // Se examina cada registro original, incluso si la interfaz los agrupa.
+        // El lote de estados no recibe estos campos ni autoriza su escritura.
+        if(campos.length&&campos.every(c=>['servicios','notas_importantes','observaciones_libro',
+            'operador','mascotas','pagos_pendientes'].includes(c))&&revisionSeparada(item,d,revisar))return '';
         if(campos.some(k=>['estado_operativo','estado_confirmacion'].includes(k)))
             return 'El Libro tiene otro cambio de estado para esa ficha.';
         if(campos.some(k=>['huespedes_grupo','huespedes_total','adultos','ninos'].includes(k)))
@@ -898,7 +909,11 @@
             return 'Revisa el cambio de titular o de sus datos de contacto en el Libro.';
         if(campos.some(k=>['cabana','fecha_checkin','fecha_checkout','noches','tipo_estadia'].includes(k)))
             return 'Revisa el cambio de cabaña, fechas o tipo de estadía en el Libro.';
-        return 'Hay otro cambio del Libro para la misma estadía.';
+        if(item.fuente_vigente?.estado!=='verificada')return 'Falta comprobar una versión anterior de la ficha del Libro.';
+        if(item.tipo==='nueva')return 'Revisa el alta del Libro que figura para esta misma estadía.';
+        if(campos.some(c=>['servicios','notas_importantes','observaciones_libro'].includes(c)))
+            return 'No pude vincular todas las notas y servicios con esta misma ficha.';
+        return 'El historial contiene un cambio sin identificar. Revisa la ficha del Libro.';
     }
     async function agregarEstados(resumen,pendientes,generacion){
         const cotejo=root.HAIKU_CLOUDBEDS_COTEJO_V1, api=root.HAIKU_LIBRO_CANCELACIONES_V1;

@@ -900,6 +900,46 @@ test('Un solo lote de once cabañas combina altas, ingresos y confirmaciones. La
     assert.equal(a.actualizaciones,9);assert.equal(a.confirmados.length,11);
     assert.equal(a.servicios_creados,0);assert.equal(a.notas_creadas,0);
 });
+test('El ingreso se separa de dos referencias a una misma nota y se bloquea si alguna trae un conflicto',async()=>{
+    const independientes=[null,'servicios','observaciones_libro','operador','mascotas','pagos_pendientes'];
+    const conflictos=['adultos','fecha_checkout','estado_operativo','titular','campo_desconocido'];
+    for(const invertir of [false,true])for(const otro of [...independientes,...conflictos]){
+        const s=entorno(),api=s.abrir(),actual=alta(3,s.hoy,s.hoy).actual;
+        Object.assign(actual,{tipo_estadia:'full_day',notas_importantes:['Tina de cortesía a las 13:30']});
+        const nota={campo:'notas_importantes',antes:[],ahora:actual.notas_importantes};
+        s.cambios={modificadas:[{actual,anterior:{...actual,notas_importantes:[]},cambios:[nota]}],
+            nuevas:[{actual,cambios:[nota]}]};
+        s.ajuste=x=>{
+            const conAlerta=(x.tipo==='nueva')!==invertir;
+            const cambios=otro&&!conAlerta?[nota,{campo:otro,antes:2,ahora:3}]:[nota];
+            return {...x,tipo:'modificacion',cambios,accionable:!conAlerta,
+                ...(conAlerta?{alertaMemoria:'Full Day · Tina a las 13:30'}:{}),
+                sistema:{id:'e3',reserva_id:'reserva3',cabana:3,fecha_checkin:s.hoy,fecha_checkout:s.hoy,
+                    estado_operativo:'confirmada',estado_reserva:'confirmada',tipo_estadia:'fullday'}};
+        };
+        const propuesta=propuestaDeEstado(3);
+        estadosDePrueba(s,[propuesta]);
+        const m=await api.obtenerMemoria();
+        assert.equal(m.revisar.length,1);
+        assert.match(m.revisar[0].detalle,/Tina/);
+        const apto=independientes.includes(otro);
+        assert.equal(m.listos.length,apto?1:0,m.motivoEstadoPDF(propuesta));
+        assert.equal(m.incluyeEstadoPDF(propuesta),apto);
+        if(apto){
+            const lote=seleccionarTodo(m);
+            assert.equal(lote.incorporacion.listos.length,1);
+            assert.equal(lote.incorporacion.operacionesListas.length,0);
+            assert.equal(lote.incorporacion.reservasListas.length,0);
+            assert.equal(lote.incorporacion.listos[0].resumen[0],'Registrar ingreso');
+            await api.incorporarDesdeAviso(lote);
+            assert.deepEqual(s.guardaEstado,['e3']);
+        }else{
+            assert.equal(s.guardaEstado.length,0);
+        }
+        assert.deepEqual(s.escritos,[]);
+    }
+});
+
 test('Un aviso de tina no oculta el motivo si hay otro conflicto en el ingreso de un Full Day',async()=>{
     for(const [campo,motivo] of [['huespedes_grupo',/ocupación/],['telefono',/contacto/],['fecha_checkout',/fechas/]]){
         const s=entorno(),api=s.abrir();
