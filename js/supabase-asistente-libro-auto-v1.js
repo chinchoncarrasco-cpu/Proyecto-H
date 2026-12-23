@@ -586,7 +586,20 @@
         // También al reutilizar una lectura reciente, consultar el permiso
         // actual. La selección ya contiene los estados que se pudieron verificar.
         const cotejo=root.HAIKU_CLOUDBEDS_COTEJO_V1;
-        const novedadesPDF=cotejo?.resumenPDF?.(cotejo.novedadesPDF?.(datos.incluyeEstadoPDF));
+        const cambiosPDF=cotejo?.novedadesPDF?.(datos.incluyeEstadoPDF,datos.motivoEstadoPDF);
+        const novedadesPDF=cotejo?.resumenPDF?.(cambiosPDF);
+        // Una misma visita puede tener el ingreso en el lote y el servicio
+        // en revisión. Aclararlo en esa fila sin añadir otra tarea ni botón.
+        const ingresos=new Map();
+        if(novedadesPDF&&!cambiosPDF?.remoto&&cambiosPDF?.cambios?.length===novedadesPDF.filas.length){
+            for(const [i,c] of cambiosPDF.cambios.entries()){
+                if(c.estado!=='hospedada'||c.estadoAnterior!=='confirmada'||c.cabanas?.length!==1||!c.titular)continue;
+                const casos=revisar.filter(r=>r.entrada===c.entrada&&Number(r.cabana)===c.cabanas[0]&&
+                    normalizar(r.titular)===normalizar(c.titular));
+                const motivo=novedadesPDF.filas[i].motivo;
+                if(casos.length===1&&motivo)ingresos.set(casos[0],motivo);
+            }
+        }
         if(!listos.length&&!revisar.length){
             const vacio=mensaje(advertencia||'Sin pendientes en la copia revisada.',fuentePDF);
             return {...vacio,novedadesPDF,firma:JSON.stringify([vacio.firma,novedadesPDF])};
@@ -599,7 +612,7 @@
         const burbuja=visual?describirBurbuja(visual):null;
         const firma=JSON.stringify([visual?.libro_actual?.generacion,visual?.hoy,resultado?.incorporacion,revisar,advertencia,burbuja,fuentePDF,novedadesPDF],
             (clave,valor)=>clave==='detectadoEn'?undefined:clave==='verReserva'?typeof valor==='function':valor);
-        return {consulta:true,burbuja,resultado,datos,firma,advertencia,fuentePDF,novedadesPDF};
+        return {consulta:true,burbuja,resultado,datos,firma,advertencia,fuentePDF,novedadesPDF,ingresos};
     }
     let previsualizarMemoria,abrirBurbuja,recibirLectura;
     function instalar() {
@@ -1116,6 +1129,9 @@
                     const fila=nodo(filas,'li','haku-libro-auto__movimiento');
                     const fechas=[...new Set([r.entrada,r.salida].filter(Boolean))].map(d=>fechaCorta(d)).join(' → ');
                     const titulo=nodo(fila,'strong','',[notaBreve(r.titular||'Reserva'),r.cabana&&'CAB '+r.cabana,fechas].filter(Boolean).join(' · '));
+                    const ingreso=aviso.ingresos?.get(r);
+                    if(ingreso)nodo(fila,'span','haku-libro-auto__aviso',
+                        ingreso==='Incluido en «Incorporar»'?'Ingreso incluido en el lote.':'Ingreso · '+ingreso);
                     nodo(fila,'span','',ocultarDatosAviso(r.detalle));
                     if(typeof r.verReserva!=='function')continue;
                     const boton=nodo(nodo(fila,'div',''),'button','haku-libro-auto__revisar-salida','Revisar salida');

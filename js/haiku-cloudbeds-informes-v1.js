@@ -1112,8 +1112,8 @@
             }))]};
     }
 
-    // Una novedad puede abrir el flujo manual de una estadía identificada.
-    // El adaptador comprueba la vigencia del PDF y revalida antes de guardar.
+    // El lote necesita una estadía inequívoca. Si la transición es compatible
+    // pero falta evidencia, devolver solo el motivo, sin un destino ejecutable.
     function propuestaEstadoPDF({fila, anterior, actual, proyecto, libro, comparacion} = {}) {
         const ingreso = anterior === "confirmada" && actual === "hospedada";
         const confirmar = anterior === "pendiente" && actual === "confirmada";
@@ -1128,9 +1128,12 @@
             !contextoCompleto(fila) || fecha(fila.entrada) !== fila.entrada || fecha(fila.salida) !== fila.salida ||
             fila.cantidadCabanas !== 1 || fila.cabanas?.length !== 1 || fila.cabana !== fila.cabanas[0] ||
             !positivo(fila.cabana) || !positivo(fila.personas) || fila.personas > 32767 ||
-            (Date.parse(fila.salida)-Date.parse(fila.entrada))/86400000 !== fila.noches) return null;
+            (Date.parse(fila.salida)-Date.parse(fila.entrada))/86400000 !== fila.noches)
+            return {motivo:"Revisa los datos de la estadía en el PDF."};
         const diaPDF = new Intl.DateTimeFormat("sv-SE",{timeZone:"America/Santiago"}).format(emitido);
-        if (registro > diaPDF || (ingreso ? diaPDF !== fila.entrada : diaPDF > fila.entrada)) return null;
+        if (registro > diaPDF || (ingreso ? diaPDF !== fila.entrada : diaPDF > fila.entrada))
+            return {motivo:ingreso ? "La fecha del PDF no permite comprobar el ingreso de ese día." :
+                "La fecha del PDF no permite comprobar la confirmación."};
         const ocupa = r => !cancelada(r) && r.estado !== "no_show" &&
             (mismaCabana(fila,r) || lista(r.cabanas).includes(fila.cabana)) && solapan(fila,r);
         if (comparacion) {
@@ -1139,23 +1142,30 @@
                 filas[0].pdfCanal?.emitido !== emitido || filas[0].pdfCanal.registro !== registro ||
                 !mismaCabana(fila,filas[0]) || filas[0].entrada !== fila.entrada || filas[0].salida !== fila.salida ||
                 filas[0].personas !== fila.personas || !equivalente(filas[0].titular,fila.titular) ||
-                comparacion.some(f => f !== filas[0] && ocupa(f))) return null;
+                comparacion.some(f => f !== filas[0] && ocupa(f)))
+                return {motivo:"El PDF no identifica una sola estadía para esa cabaña y fecha."};
         }
         const hojas = lista(libro?.hojas);
-        if (!proyecto?.disponible || !cobertura(hojas,fila.entrada,"geometria")) return null;
+        if (!proyecto?.disponible) return {motivo:"No pude consultar Proyecto H. Vuelve a comprobar."};
+        if (!cobertura(hojas,fila.entrada,"geometria"))
+            return {motivo:"El Libro no cubre la fecha de entrada con certeza."};
         const celdas = hojas.flatMap(h => lista(h.reservas));
         const reservas = (semantica()?.consolidarEstadiasMensuales?.(celdas) || celdas).map(filaLibro);
         const l = elegirEstadia(fila,reservas,false).fila;
         const r = l?.reservaLibro;
-        if (!r || !l.geometriaSegura || !equivalente(fila.titular,l.titular) || !mismasFechas(fila,l) ||
-            r.fecha_ingreso_libro !== registro || r.analisis_titular && r.analisis_titular.estado !== "identificado" ||
+        if (!r || !l.geometriaSegura || !equivalente(fila.titular,l.titular) || !mismasFechas(fila,l))
+            return {motivo:"Revisa el titular, la cabaña y las fechas en el Libro."};
+        if (r.fecha_ingreso_libro !== registro)
+            return {motivo:"Revisa la fecha de creación de la reserva en el Libro y Cloudbeds."};
+        if (r.analisis_titular && r.analisis_titular.estado !== "identificado" ||
             r.advertencias?.length || r.advertencias_validacion?.length || r.continuidad_mensual_por_revisar ||
             r.noches_extension_ambigua || r.cancelaciones_contradictorias?.length ||
             r.reparto_grupo || r.huespedes_grupo || reservas.some(x => x !== l && ocupa(x)) ||
             !["full_day","fullday","alojamiento"].includes(r.tipo_estadia) || fila.fullDay && !l.fullDay ||
             (l.fullDay ? l.entrada !== l.salida : l.entrada >= l.salida) ||
             l.noches != null && l.noches !== (l.fullDay ? 0 : fila.noches) ||
-            l.nochesTexto != null && Number(l.nochesTexto) !== l.noches) return null;
+            l.nochesTexto != null && Number(l.nochesTexto) !== l.noches)
+            return {motivo:"Revisa la duración y las posibles coincidencias de la estadía en el Libro."};
         const ocupacionSegura = x => !x.ocupacion_contradictoria && totalLocal(x) === fila.personas &&
             [x.adultos,x.ninos,x.huespedes_total].every(n => n == null || n === 0 || positivo(n)) &&
             (positivo(x.adultos) ? x.adultos + (x.ninos ?? 0) === fila.personas : !x.ninos);
@@ -1166,14 +1176,18 @@
 
         const estadias = lista(proyecto.reservas);
         const e = elegirEstadia(fila,estadias,true).fila;
-        if (!e?.estadiaId || !e.reservaId || e.grupo_reserva_id || !mismaCabana(fila,e) ||
+        if (!e?.estadiaId || !e.reservaId)
+            return {motivo:"No pude identificar una única ficha en Proyecto H."};
+        if (e.grupo_reserva_id || !mismaCabana(fila,e) ||
             !equivalente(fila.titular,e.titular) || e.entrada !== l.entrada || e.salida !== l.salida ||
             e.fullDay !== l.fullDay || e.cloudbedsId && e.cloudbedsId !== fila.id ||
             estadias.some(x => x !== e && (x.reservaId === e.reservaId || x.estadiaId === e.estadiaId ||
-                x.cloudbedsId === fila.id || ocupa(x)))) return null;
+                x.cloudbedsId === fila.id || ocupa(x))))
+            return {motivo:"Revisa la cabaña, las fechas y el vínculo con Cloudbeds en Proyecto H."};
         if (!ocupacionSegura(e)) return {motivo:"Revisa la cantidad de huéspedes de Proyecto H."};
         if (e.estado === actual) return {motivo:ingreso ? "Ingreso ya registrado en Proyecto H." : "Ya confirmada en Proyecto H."};
-        if (e.estado !== anterior || e.confirmacion !== anterior || e.checkin_realizado_en || e.checkout_realizado_en) return null;
+        if (e.estado !== anterior || e.confirmacion !== anterior || e.checkin_realizado_en || e.checkout_realizado_en)
+            return {motivo:"El estado de la ficha en Proyecto H cambió. Revisa el ingreso y la salida."};
         return {estado:actual, etiqueta:ingreso ? "Registrar ingreso" : "Confirmar reserva", destino:{
             id:e.estadiaId, reserva_id:e.reservaId, cabanas:{numero:e.cabana}, reservas:{titular_nombre:e.titular},
             fecha_ingreso:e.entrada, fecha_salida:e.salida
