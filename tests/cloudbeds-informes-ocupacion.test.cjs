@@ -542,3 +542,53 @@ test("Un solape activo en el Libro impide acreditar la ficha por PDF",async()=>{
     await p.leer(informeCanal());
     assert.notEqual(p.cotejo.consultar(p.r)?.estado,"coincide");
 });
+
+test("Solo un PDF inequívoco del día sugiere un total sin edades y sin documento de escritura",async()=>{
+    const sinPax={fecha_ingreso_libro:registro,estado_operativo:"sin_checkin",
+        adultos:null,ninos:null,huespedes_total:null,analisis_titular:{estado:"identificado"}};
+    const p=panelCotejo(sinPax,relojPDF());
+    const res=await p.leer(informeCanal());
+    assert.equal(res.filas[0].propuestaReserva,null);
+    assert.deepEqual(structuredClone(p.cotejo.consultar(p.r)),{estado:"revisar",pdf:true,
+        totalSugerido:4,leido:Date.parse("2026-12-23T16:50:00Z")});
+    assert.equal(p.r.adultos,null);assert.equal(p.r.huespedes_total,null);
+    const rev=p.cotejo.revision();
+    await p.leer(informeCanal({modificar:a=>a[0][11]="2"}));
+    assert.equal(p.cotejo.consultar(p.r)?.totalSugerido,2);
+    assert.ok(p.cotejo.revision()>rev);
+    const posterior=relojPDF();
+    posterior.instante=Date.parse("2026-12-25T17:00:00Z");
+    const anterior=panelCotejo(sinPax,posterior);
+    await anterior.leer(informeCanal({sello:"2026-12-25 16:50:00 UTC"}));
+    assert.equal(anterior.cotejo.consultar(anterior.r)?.totalSugerido,undefined);
+    for(const cambio of [{adultos:1},{ninos:1},{huespedes_grupo:4},{estado_confirmacion:"pendiente_por_color"},
+        {geometria_inequivoca:false},{ocupacion_contradictoria:true},{analisis_titular:{estado:"dudoso"}},
+        {estado_operativo:"hospedada"},{fecha_ingreso_libro:"2026-12-22"},{resolucion_manual:{}},{advertencias:["Revisar"]}]){
+        const b=panelCotejo({...sinPax,...cambio},relojPDF());
+        await b.leer(informeCanal());
+        assert.equal(b.cotejo.consultar(b.r)?.totalSugerido,undefined,JSON.stringify(cambio));
+    }
+    for(const informe of [informeCanal({sello:"2026-12-22 16:50:00 UTC"}),[fila],
+        informeCanal({modificar:(a,b)=>{a.push([...a[0]]);b.push([...b[0]]);}})]){
+        const b=panelCotejo(sinPax,relojPDF());
+        await b.leer(informe);
+        assert.equal(b.cotejo.consultar(b.r)?.totalSugerido,undefined);
+    }
+});
+
+test("Salida del Libro y del PDF de hoy solo respalda una revisión. No autoriza cerrar ni crear",async()=>{
+    const datos={estado_operativo:"checked_out",fecha_ingreso_libro:registro};
+    const salidaPDF=(cambiar=()=>{})=>informeCanal({modificar:(a,b)=>{b[0][1]="Checked Out";cambiar(a,b);}});
+    const p=panelCotejo(datos,relojPDF());
+    const res=await p.leer(salidaPDF());
+    assert.equal(res.filas[0].propuestaReserva,null);
+    assert.equal(p.cotejo.consultar(p.r)?.salidaVerificada,true);
+    assert.equal(p.cotejo.consultar(p.r)?.estado,"revisar");
+    await p.leer(informeCanal({sello:"2026-12-23 16:55:00 UTC"}));
+    assert.ok(!p.cotejo.consultar(p.r)?.salidaVerificada);
+    for(const cambiar of [a=>a[0][11]="5",a=>a[0][5]="Otra|Persona",(_,b)=>b[0][3]="2026-12-20 03:20:00"]){
+        const otra=panelCotejo(datos,relojPDF());
+        await otra.leer(salidaPDF(cambiar));
+        assert.ok(!otra.cotejo.consultar(otra.r)?.salidaVerificada);
+    }
+});

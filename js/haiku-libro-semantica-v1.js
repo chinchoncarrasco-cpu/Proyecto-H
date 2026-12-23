@@ -112,6 +112,37 @@
         return { adultos, ninos, huespedes_total: conflictos.has('total') || local > 32767 ? null : local,
             huespedes_grupo:grupo, ocupacion_contradictoria:contradictoria };
     }
+    // Las cantidades de preparación se leen aparte de la ocupación. Exigir
+    // el campo completo evita interpretar preguntas, negaciones y cobros.
+    function analizarPreparacion(partes) {
+        const perros = new Set(), camas = new Set();
+        let completa = true;
+        for (const parte of partes.flatMap(x => /[\/\n]/.test(x) ? separarCampos(x) : [x])) {
+            if (!parte.trim()) continue;
+            if (!/perr|cama/i.test(parte)) { completa = false; continue; }
+            const campo = normalizar(parte).replace(/\.$/, '').replace(/([a-z])(?=\d)/g, '$1 ');
+            const unidades = campo.split(/\s*[,;+]\s*|\s+y\s+|\s+(?=\d)/)
+                .map(x => x.match(/^([1-9]\d?)\s*(perr[oa]s?|cama\s*adicional|camas\s*adicionales)$/));
+            if (!unidades.every(Boolean)) { completa = false; continue; }
+            for (const [, cantidad, unidad] of unidades) {
+                const destino = unidad.startsWith('perr') ? perros : camas;
+                destino.add(Number(cantidad));
+            }
+        }
+        return {perros, camas, completa:completa && perros.size + camas.size > 0 && perros.size <= 1 && camas.size <= 1};
+    }
+    function soloPreparacionAlojamiento(notas) {
+        return Array.isArray(notas) && notas.every(n => typeof n === 'string') && analizarPreparacion(notas).completa;
+    }
+    function preparacionAlojamiento(partes, mascotas = null) {
+        const {perros, camas} = analizarPreparacion(partes);
+        // No sumar repeticiones ni suplir una cantidad explícita de mascotas.
+        // El origen permite reconocer las fichas que antes se leían sin mascota.
+        return {
+            ...(mascotas === null && perros.size === 1 ? {mascotas:[...perros][0], mascotas_por_perro:true} : {mascotas}),
+            ...(camas.size === 1 ? {camas_adicionales:[...camas][0]} : {})
+        };
+    }
     function documentoDelLibro(texto) {
         for (const fragmento of separarCampos(texto)) {
             // Sin guion, los números también pueden ser teléfonos o folios.
@@ -1756,7 +1787,7 @@
                     notas_interpretacion: notasInterpretacion, advertencias_informativas: advertenciasInformativas,
                     tipo_estadia: fd ? "full_day" : "alojamiento", rut_documento: normalizarDocumento(documento), correo, telefono,
                     ...(promocionReserva(cell.valor) ? {promocion:promocionReserva(cell.valor)} : {}),
-                    ...leerOcupacion(cell.valor), mascotas: cantidad(/\b(\d+)\s*mascota/),
+                    ...leerOcupacion(cell.valor), ...preparacionAlojamiento(partes, cantidad(/\b(\d+)\s*mascota/)),
                     operador: partes.find(x => /^[A-Z]{2,4}$/.test(x)) || null, fecha_ingreso_libro: fechaRegistro,
                     estado_confirmacion: ["B4A7D6", "D9D2E9"].includes(colors.fondo) ? "confirmada_por_color" : ["D5A6BD", "F4CCCC", "EAD1DC"].includes(colors.fondo) ? "pendiente_por_color" : "no_determinado",
                     estado_operativo: colors.estado, notas_importantes: colors.notas, pagos_pendientes: [...new Set([...colors.pendientes, ...pendientesTexto])],
@@ -2381,7 +2412,7 @@
 
     root.HAIKU_LIBRO_SEMANTICA = Object.freeze({ soloTotal, totalPersonas, distinguirReparto, mapearConceptoServicio, referenciaServicioLibro, fuenteServicioIncorporado, analizarTitular, normalizarHoja, normalizar, normalizarDocumento, documentoCanon, evidenciaTransferencia, separarCampos, iso, sumarDias, fechaTexto, meses, mesHoja, hojasContiguasParaReservas, consolidarEstadiasMensuales, asociar, compararVersiones, mismaPersona, reservaYCancelacionCoinciden, clavesTitular, varianteTitular, fuente, monto,
         servicios, interpretarConceptoPago, clasificarFragmentoServicio, clasificarIntencionFinanciera, promocionReserva, parsearUnidadesMasaje, horasDeServicio, esNotaPrecaucionMasaje, textoSinHorasParaFecha, SEMANTICA_SERVICIO, INTENCION_FINANCIERA,
-        evidenciaIntencionOperativaServicio, leerOcupacion, releerNotasFullDay });
+        evidenciaIntencionOperativaServicio, leerOcupacion, preparacionAlojamiento, soloPreparacionAlojamiento, releerNotasFullDay });
     if (typeof module !== "undefined") module.exports = root.HAIKU_LIBRO_SEMANTICA;
 })(typeof self !== "undefined" ? self : globalThis);
 

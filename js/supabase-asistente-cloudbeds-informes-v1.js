@@ -218,7 +218,7 @@
         if (!id || r.id && r.id !== id || !r.titular || !r.cabana || !r.fecha_checkin || !r.fecha_checkout ||
             !r.geometria_inequivoca || r.continuidad_mensual_por_revisar || r.ocupacion_contradictoria ||
             r.reparto_grupo?.conflicto || ["full_day", "fullday"].includes(r.tipo_estadia) ||
-            ["cancelada", "no_show", "checked_out"].includes(informes.estado(r.estado_operativo))) return null;
+            ["cancelada", "no_show"].includes(informes.estado(r.estado_operativo))) return null;
         return JSON.stringify([id, r.cabana, r.fecha_checkin, r.fecha_checkout,
             root.HAIKU_LIBRO_SEMANTICA.totalPersonas(r), marca(informes.normalizar(r.titular)),
             informes.estado(r.estado_confirmacion), informes.estado(r.estado_operativo),
@@ -253,6 +253,19 @@
     }
     function evaluarCotejo(f, r, pdfVerificado) {
         const semantica = root.HAIKU_LIBRO_SEMANTICA;
+        // La salida es una comprobación informativa. Jamás equivale a un alta
+        // ni permite cerrar la estadía desde el lote de la burbuja.
+        const salida = informes.estado(r.estado_operativo) === "checked_out";
+        const individual = pdfVerificado && !f.multiple && f.cantidadCabanas === 1 &&
+            !f.continuidadLibroPendiente && f.libro?.estado === "coincide" && !lista(f.libro.diferencias).length &&
+            !r.huespedes_grupo && !r.reparto_grupo && r.tipo_estadia === "alojamiento" &&
+            f.cabana === r.cabana && f.entrada === r.fecha_checkin && f.salida === r.fecha_checkout &&
+            semantica.mismaPersona(f.titular,r.titular) && r.fecha_ingreso_libro === f.pdfCanal.registro &&
+            Number.isSafeInteger(f.personas) && f.personas > 0 && f.personas <= 32767;
+        if (salida || f.estado === "checked_out") {
+            return individual && salida && f.estado === "checked_out" && semantica.totalPersonas(r) === f.personas
+                ? {estado:"revisar",pdf:true,salidaVerificada:true} : null;
+        }
         const alta = f.multiple ? f.altasGrupo && f.cabanas.includes(r.cabana)
             : f.proyecto?.estado === "falta" && !r.huespedes_grupo && !r.reparto_grupo && f.cabana === r.cabana;
         if (!alta || f.continuidadLibroPendiente || !["dato_distinto", "coincide", "informativo"].includes(f.libro?.estado)) return null;
@@ -266,6 +279,14 @@
         const fechas = diferencias.find(d => d.campo === "fechas");
         if (fechas) return conflictoInforme(f,"Fechas distintas. Libro " + fechas.fuente + " · Cloudbeds " + fechas.cloudbeds,
             {fechas:[f.entrada,f.salida]});
+        // El PDF solo aporta un total cuando el Libro no contiene ninguna
+        // cifra de ocupación. No inferir edades ni resolver una alerta anterior.
+        if (individual && r.estado_operativo === "sin_checkin" && ["confirmada","pendiente"].includes(f.estado) &&
+            r.fecha_checkin >= diaChile.format(Date.now()) && r.fecha_ingreso_libro <= diaChile.format(Date.now()) &&
+            informes.estado(r.estado_confirmacion) === f.estado && r.analisis_titular?.estado === "identificado" &&
+            !r.advertencias?.length && !r.ocupacion_contradictoria && r.adultos == null && r.ninos == null &&
+            r.huespedes_total == null && !r.resolucion_manual && !r.noches_extension_ambigua)
+            return {estado:"revisar",pdf:true,totalSugerido:f.personas};
         const total = f.multiple ? r.huespedes_grupo : semantica.totalPersonas(r);
         if (!Number.isSafeInteger(total) || total < 1 || !Number.isSafeInteger(f.personas) || f.personas < 1 ||
             f.entrada !== r.fecha_checkin || f.salida !== r.fecha_checkout) return null;
@@ -309,7 +330,7 @@
         }
         for (const f of filas) {
             if (f.tipo !== "reserva" || !f.desdeListado || !informes.idCloudbeds(f.id) || !f.entrada || !f.salida ||
-                f.fullDay || !["confirmada","pendiente","hospedada"].includes(f.estado)) continue;
+                f.fullDay || !["confirmada","pendiente","hospedada","checked_out"].includes(f.estado)) continue;
             if (f.identidadCompartida || f.conflicto || f.repetida) {
                 // El comparador no asigna una celda si hay varias referencias.
                 // Localizar solo los posibles positivos que dejan de ser seguros.
@@ -352,6 +373,10 @@
         if (pdfActual) for (const r of porCelda.values()) {
             const clave = r && claveCotejo(r);
             if (!clave || nuevos.get(clave)) continue;
+            if (informes.estado(r.estado_operativo) === "checked_out") {
+                if (cotejos.get(clave)?.resultado?.salidaVerificada) nuevos.set(clave,null);
+                continue;
+            }
             // También invalidar un positivo guardado en otro dispositivo ante
             // una fila ahora cancelada, ambigua o sin respaldo suficiente.
             const estado = filas.some(f => ocupa(f,r.cabana,r.fecha_checkin,r.fecha_checkout)) ? "revisar" : "sin_fila";
@@ -376,6 +401,8 @@
                 siguiente = previo;
             cotejos.set(clave, {...siguiente, turno});
             if (previo?.resultado?.estado !== siguiente?.resultado.estado || previo?.resultado?.motivo !== siguiente?.resultado.motivo ||
+                previo?.resultado?.totalSugerido !== siguiente?.resultado.totalSugerido ||
+                previo?.resultado?.salidaVerificada !== siguiente?.resultado.salidaVerificada ||
                 (siguiente?.resultado.pdf || siguiente?.resultado.estado === "coincide") &&
                     previo?.resultado?.leido !== siguiente.resultado.leido) cambio = true;
         }

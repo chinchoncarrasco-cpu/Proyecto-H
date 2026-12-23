@@ -30,7 +30,10 @@
         const clave=await hash('estadia',id);
         // Una edición de otra celda no cambia la identidad de esta ficha.
         const huella=await hash('ficha',clave,r.tipo_estadia,r.texto_original,r.estado_operativo,
-            r.estado_confirmacion,r.adultos,r.ninos,r.huespedes_total,r.huespedes_grupo,r.mascotas,
+            // La lectura nueva de «1perro» ya está cubierta por texto_original.
+            // No invalidar los avisos anteriores al actualizar solo el lector.
+            r.estado_confirmacion,r.adultos,r.ninos,r.huespedes_total,r.huespedes_grupo,
+            r.mascotas_por_perro===true?null:r.mascotas,
             r.rut_documento,r.notas_importantes,r.servicios,r.menciones_servicio,r.advertencias);
         return {clave,huella,desde:id[2],hasta:id[3]};
     }
@@ -316,6 +319,26 @@
         return local&&local.leido>otro.leido?local:otro;
     }
 
+    // La revisión sin detalle sigue guardada. No autoriza parches, retiradas
+    // ni sustituciones. Solo se puede preparar un alta independiente, desde
+    // una ficha actual completa y sin operaciones ajenas a su preparación.
+    function altaDesdeFicha(r,refs,base,recibos,S){
+        const pdf=recibos?.get(base.clave),hoy=diaChile.format(Date.now());
+        if(!pdf||pdf.estado!=='coincide'||pdf.huella!==base.huella||!vigentePDF(pdf.leido,hoy)||
+            !refs.some(esAlerta)||!refs.some(x=>x.tipo==='revision'&&x.campos===0)||
+            refs.some(x=>x.huella!==base.huella||x.desde!==base.desde||x.hasta!==base.hasta||
+                !(x.tipo==='revision'&&[0,CONFLICTO_INFORME].includes(x.campos)||x.tipo==='alta'&&x.campos===0))||
+            r.tipo_estadia!=='alojamiento'||r.fecha_checkin<hoy||r.estado_operativo!=='sin_checkin'||
+            r.estado_confirmacion!=='confirmada_por_color'||r.analisis_titular?.estado!=='identificado'||
+            !r.geometria_inequivoca||r.continuidad_mensual_por_revisar||r.noches_extension_ambigua||
+            !fecha(r.fecha_ingreso_libro)||r.fecha_ingreso_libro>hoy||r.noches!==r.noches_texto_efectivas||
+            !(r.noches>0)||r.reparto_grupo||r.huespedes_grupo||r.ocupacion_contradictoria||!S?.totalPersonas?.(r)||
+            [r.advertencias,r.servicios,r.menciones_servicio,r.pagos_pendientes,r.pagos_sin_asociacion].some(v=>lista(v).length)||
+            !S.soloPreparacionAlojamiento?.(r.notas_importantes))return false;
+        const lectura=S.preparacionAlojamiento(r.notas_importantes);
+        return lectura.mascotas===(r.mascotas??null)&&lectura.camas_adicionales===r.camas_adicionales;
+    }
+
     // No persistir en IndexedDB los casos de otra sesión. Reutilizar únicamente
     // dentro de la generación, cuenta y vista que los verificaron.
     function combinar(locales,extras,cerrados){
@@ -330,6 +353,12 @@
                 !['nueva','modificacion'].includes(local.tipo))continue;
             const conocidos=new Set(lista(local.cambios).map(c=>c.campo));
             const nuevos=extra.cambios.filter(c=>!conocidos.has(c.campo));
+            if(extra.altaDesdeFicha&&local.tipo==='nueva'&&!local.anterior&&!lista(local.cambios).length&&
+                !local.requiereInformeCompleto&&!local.requiereConfirmarEstadia&&!local.retirosServicios?.length&&
+                !local.alertaMemoria&&!local.alertaServicio&&!local.alertaCloudbeds){
+                resultado[i]={...local,...bloquear(extra.alertaMemoria),altaDesdeFicha:extra.altaDesdeFicha};
+                continue;
+            }
             // La cuenta solo acredita el rótulo de la ficha actual. Preservar
             // todo el historial del PC hasta cotejarlo con la estadía en H.
             const rotulo=extra.rotuloFullDayVerificado&&!nuevos.length&&
@@ -355,14 +384,14 @@
     }
     // La novedad automática y el clic final no deben ampliar el lote al
     // consultar la cuenta. Sólo se comprueban alertas de las fichas elegidas.
-    async function consultarRevisiones(w,cuenta,items,rotulos){
+    async function consultarRevisiones(w,cuenta,items,rotulos,altas){
         const activas=items.filter(i=>i.actual&&i.fuente_vigente?.estado==='verificada');
         if(!activas.length)return new Map();
         const {referencias,parcial}=await intercambiar(w,cuenta,[]);
         if(parcial||cuenta!==w.haikuSesion?.auth?.id)throw Error('Falta comprobar las revisiones de tu cuenta.');
         const porClave=agrupar(referencias);
         const alertas=new Map(), hash=firma(w,cuenta);
-        if(!porClave.size)return alertas;
+        if(!porClave.size&&!altas?.size)return alertas;
         let recibos;
         if(referencias.some(x=>esAlerta(x)&&x.pdf)){
             const libro=w.HAIKU_LIBRO_RESERVA_V1,estado=libro.estado();
@@ -378,6 +407,12 @@
             if(!base)continue;
             const cotejo=cotejoVigente(w,r,base,recibos);
             const todas=lista(porClave.get(base.clave));
+            if(altas?.has(r.id)){
+                if(i.tipo==='nueva'&&i.altaSinCoincidencia&&i.accionable&&!i.sistema&&!lista(i.cambios).length&&
+                    altas.get(r.id)===base.huella&&altaDesdeFicha(r,todas,base,recibos,w.HAIKU_LIBRO_SEMANTICA))continue;
+                alertas.set(r.id,'La ficha o su comprobación cambió. Vuelve a revisar la reserva.');
+                continue;
+            }
             const refs=vigentes(todas.filter(x=>x.tipo==='revision'),base,cotejo);
             if(!refs.length)continue;
             const motivo=motivoCuenta(refs,cotejo,r,w.HAIKU_LIBRO_SEMANTICA);
@@ -475,6 +510,8 @@
             // El alta puede existir únicamente en otro equipo. También es
             // posible que el informe aclare una revisión antigua sin detalle.
             const recuperada=coinciden.length&&reconstruir(coinciden,r,S,cotejo);
+            if(recuperada?.tipo==='nueva'&&recuperada.alertaMemoria&&!falloPDF&&altaDesdeFicha(r,refs,base,recibos,S))
+                recuperada.altaDesdeFicha=base.huella;
             if(recuperada&&!respuesta.parcial&&!cotejo&&await rotuloFullDayCorregido(refs,r,S,hash,base))
                 recuperada.rotuloFullDayVerificado=true;
             if(recuperada&&cotejo?.estado==='conflicto'&&!enviado&&
