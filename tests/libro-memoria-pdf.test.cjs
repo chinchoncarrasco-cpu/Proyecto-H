@@ -71,6 +71,26 @@ test('El mismo PDF se valida una vez y tras recargar o cambiar de equipo se cons
     assert.equal((await abrir(undefined,'b').leer()).length,0);
 });
 
+test('Un PDF más reciente solo aclara la confirmación de la misma alta sin huéspedes y no transmite el total',async t=>{
+    const {abrir,refs,recibos}=await entorno(t,filas=>Object.assign(filas[2],{huespedes_total:null,mascotas:2}));
+    const alerta=refs[2];
+    alerta.detalle={fuente:'pdf',confirmacion:['confirmada','pendiente']};
+    alerta.detectado_en=new Date(leido-10000).toISOString();
+    const local={...informe('revisar'),idReserva:'ejemplo',totalSugerido:2};
+    const equipo=abrir(r=>r.cabana===3?local:null);
+    const actual=equipo.copia[2];
+    assert.equal((await equipo.revisar([actual])).size,0);
+    assert.equal((await equipo.leer()).find(i=>i.actual.cabana===3).alertaMemoria,undefined);
+    assert.equal((await abrir().revisar([actual])).size,1);
+    assert.doesNotMatch(JSON.stringify(recibos),/totalSugerido|ejemplo/);
+    for(const cambio of [{idReserva:null},{leido:leido-10000},{totalSugerido:null},{pdf:false}]){
+        assert.equal((await abrir(()=>({...local,...cambio})).revisar([actual])).size,1);
+    }
+    assert.equal((await equipo.revisar([{...actual,texto_original:'Otra versión'}])).size,1);
+    alerta.detalle.personas=[3,2];
+    assert.equal((await equipo.revisar([actual])).size,1);
+});
+
 test('Cambiar una cabaña invalida la comprobación del grupo completo, sin alterar las independientes',async t=>{
     const {abrir}=await entorno(t);
     await abrir(()=>informe()).leer();

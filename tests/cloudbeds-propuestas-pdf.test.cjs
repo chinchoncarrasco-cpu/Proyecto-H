@@ -259,6 +259,9 @@ test("El resumen de dos PDF solo informa. El lote escribe cada estado una vez si
         const opciones = p.cotejo.estadosParaLote();
         assert.equal(opciones.length,1);
         const [opcion] = opciones;
+        const resumenLote=incluida=>p.cotejo.resumenPDF(p.cotejo.novedadesPDF(x=>x===incluida));
+        assert.equal(resumenLote(opcion).filas[0].motivo,"Incluido en «Incorporar»");
+        assert.equal(resumenLote({...opcion}).filas[0].motivo,undefined);
         assert.equal(opcion.etiqueta,ingreso ? "Registrar ingreso" : "Confirmar reserva");
         assert.equal(opcion.anterior,ingreso ? "confirmada" : "pendiente");
         assert.deepEqual(Object.keys(opcion).sort(),["anterior","destino","estado","etiqueta"]);
@@ -443,4 +446,88 @@ test("El lote no permite reenvíos entre dos previsualizaciones ni continuar si 
     p.cliente.auth.getSession = async()=>({data:{session:{user:{id:"cuenta-b"}}}});
     await assert.rejects(primero.guardar(1),/sesión/i);
     assert.equal(p.escrituras.length,1);
+});
+
+function retrasarEnvios(p) {
+    Object.assign(p.window,{crypto:require("node:crypto").webcrypto,TextEncoder,
+        HAIKU_ASISTENTE_LIBRO_ACTUALIZACION_V1:{permisoMemoria:()=>true}});
+    const pausas=[];
+    const cuenta={desde:null,hasta:null,cambios:[]};
+    p.cliente.rpc=async(nombre,args)=>{
+        assert.equal(nombre,"haiku_libro_novedades_pdf_v1");
+        if(args.p_ediciones.length) {
+            const pausa=pausas.shift();
+            pausa.iniciar();
+            await pausa.espera;
+            cuenta.hasta=Math.max(cuenta.hasta||0,args.p_ediciones.at(-1).emitido);
+        }
+        return {data:structuredClone(cuenta)};
+    };
+    return async modificar=>{
+        const pausa={};
+        pausa.espera=new Promise(resolve=>{pausa.liberar=resolve;});
+        const inicio=new Promise(resolve=>{pausa.iniciar=resolve;});
+        pausas.push(pausa);
+        const ultimo=structuredClone(p.modelo.documentos[0]);
+        modificar?.(ultimo.filas[0]);
+        pausa.lectura=p.window.HAIKU_ASISTENTE_CLOUDBEDS_INFORMES_V1.analizar([],p.cliente,null,[ultimo]);
+        await inicio;
+        return pausa;
+    };
+}
+
+test("Al reenviar el mismo PDF, Bubble espera las propuestas y recibe un único aviso sin recursión",async()=>{
+    const p=await panelPDF();
+    const anterior=p.cotejo.estadosParaLote()[0];
+    const plan=await p.cotejo.prepararEstadosLote([anterior]);
+    const revision=p.cotejo.revision();
+    const pausar=retrasarEnvios(p),avisos=[];
+    let recarga;
+    p.window.HAIKU_LIBRO_MEMORIA_V1={actualizar(){
+        avisos.push(p.cotejo.estadosParaLote().length);
+        recarga=p.cotejo.revalidarPDF(p.cliente);
+    }};
+    const carga=await pausar();
+    assert.equal(plan.vigente(),false);
+    assert.equal(p.cotejo.estadosParaLote().length,0);
+    assert.equal(p.cotejo.permiteCancelacion({...anterior.destino,id:"E9",reserva_id:"R9",fecha_ingreso:"2026-12-31"}),false);
+    const lecturas=[];
+    const burbuja=p.cotejo.revalidarPDF(p.cliente).then(()=>lecturas.push(p.cotejo.estadosParaLote().length));
+    await new Promise(resolve=>setImmediate(resolve));
+    assert.deepEqual(lecturas,[]);
+    assert.deepEqual(avisos,[]);
+    carga.liberar();
+    await carga.lectura;
+    await Promise.all([burbuja,recarga]);
+    assert.deepEqual(avisos,[1]);
+    assert.deepEqual(lecturas,[1]);
+    assert.ok(p.cotejo.revision()>revision);
+    assert.equal(p.cotejo.estadosParaLote()[0].etiqueta,"Registrar ingreso");
+    assert.notEqual(p.cotejo.estadosParaLote()[0],anterior);
+    assert.equal(plan.vigente(),false);
+    await assert.rejects(p.cotejo.prepararEstadosLote([anterior]));
+    assert.equal(p.escrituras.length,0);
+});
+
+test("La comprobación sigue el reenvío más reciente aunque el anterior termine después y la hora sea idéntica",async()=>{
+    const p=await panelPDF();
+    const anterior=p.cotejo.estadosParaLote()[0];
+    const pausar=retrasarEnvios(p);
+    const avisos=[];
+    p.window.HAIKU_LIBRO_MEMORIA_V1={actualizar(){avisos.push(p.cotejo.estadosParaLote().length);}};
+    const primera=await pausar();
+    const resultado=[];
+    const lectura=p.cotejo.revalidarPDF(p.cliente).then(()=>resultado.push(p.cotejo.estadosParaLote().length));
+    const segunda=await pausar(f=>{f.personas=3;});
+    assert.deepEqual(resultado,[]);
+    segunda.liberar();
+    await segunda.lectura;
+    await lectura;
+    assert.deepEqual(resultado,[0]);
+    primera.liberar();
+    await primera.lectura;
+    assert.deepEqual(avisos,[0]);
+    assert.equal(p.cotejo.estadosParaLote().length,0);
+    await assert.rejects(p.cotejo.prepararEstadosLote([anterior]));
+    assert.equal(p.escrituras.length,0);
 });

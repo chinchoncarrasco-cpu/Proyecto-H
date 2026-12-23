@@ -884,6 +884,9 @@ test('Un solo lote de once cabañas combina altas, ingresos y confirmaciones. La
     assert.equal(m.listos.length,11);
     assert.equal(m.revisar.length,1);assert.match(m.revisar[0].detalle,/Tina/);
     assert.equal(m.listos[2].detalle,'Registrar ingreso · Cloudbeds');
+    const primera=s.w.HAIKU_CLOUDBEDS_COTEJO_V1.estadosParaLote()[0];
+    assert.equal(m.incluyeEstadoPDF(primera),true);
+    assert.equal(m.incluyeEstadoPDF({...primera}),false);
     const lote=seleccionarTodo(m);
     assert.equal(lote.incorporacion.listos.length,11);
     assert.deepEqual(Array.from(lote.incorporacion.reservasListas),['r1','r2']);

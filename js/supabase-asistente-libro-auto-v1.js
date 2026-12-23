@@ -586,7 +586,7 @@
         // También al reutilizar una lectura reciente, consultar el permiso
         // actual. La selección ya contiene los estados que se pudieron verificar.
         const cotejo=root.HAIKU_CLOUDBEDS_COTEJO_V1;
-        const novedadesPDF=cotejo?.resumenPDF?.(cotejo.novedadesPDF?.());
+        const novedadesPDF=cotejo?.resumenPDF?.(cotejo.novedadesPDF?.(datos.incluyeEstadoPDF));
         if(!listos.length&&!revisar.length){
             const vacio=mensaje(advertencia||'Sin pendientes en la copia revisada.',fuentePDF);
             return {...vacio,novedadesPDF,firma:JSON.stringify([vacio.firma,novedadesPDF])};

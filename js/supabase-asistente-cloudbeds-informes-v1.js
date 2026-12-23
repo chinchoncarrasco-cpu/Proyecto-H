@@ -194,10 +194,12 @@
     let alcance, revision = 0, secuencia = 0, sesion = 0;
     // Recuperar el informe que Haku aún tiene abierto, nunca los resultados de
     // una generación anterior. La burbuja no guarda otra copia de sus filas.
-    let pdfAbierto, turnoAdjunto=0, cuentaSesion=0, enCurso;
+    let pdfAbierto, publicacion, cuentaSesion=0, enCurso;
     const modelosEnPantalla=new WeakMap();
     function olvidarPDF(){
         cuentaSesion++;
+        publicacion?.terminar();
+        publicacion=undefined;
         pdfAbierto=enCurso=cuentaPDF=consultaCuenta=undefined;
         descartarCotejos();
     }
@@ -283,7 +285,9 @@
             const igual=antes.length===actual.length&&antes.every((f,i)=>f.id===actual[i].id&&
                 f.estado===actual[i].estado&&f.pagado===actual[i].pagado&&f.saldo===actual[i].saldo&&
                 f.total===actual[i].total&&f.titular===actual[i].titular&&f.entrada===actual[i].entrada&&
-                f.salida===actual[i].salida&&f.cabanas.join()===actual[i].cabanas.join());
+                f.salida===actual[i].salida&&f.cabanas.join()===actual[i].cabanas.join()&&
+                f.personas===actual[i].personas&&f.pdfCanal?.registro===actual[i].pdfCanal?.registro&&
+                f.fullDay===actual[i].fullDay&&f.cantidadCabanas===actual[i].cantidadCabanas);
             if(igual&&pdfAbierto.pagos===acceso.verPagos)return pdfAbierto.comparacion;
             return;
         }
@@ -345,7 +349,7 @@
         if(!autorizada(autor)||!cliente?.rpc||!root.crypto?.subtle||!root.TextEncoder)return false;
         const inicio=cuentaSesion,pagos=permisos().verPagos,control=new AbortController();
         const vigente=()=>inicio===cuentaSesion&&autorizada(autor)&&pagos===permisos().verPagos&&
-            (!ref||pdfAbierto===ref)&&!control.signal.aborted;
+            (!ref||publicacion?.candidato===ref)&&!control.signal.aborted;
         let timer;
         try{
             const ediciones=await Promise.all(docs.map(doc=>edicionCuenta(autor,doc,pagos)));
@@ -436,6 +440,7 @@
     // Es solo un veto adicional. El Libro y el servidor siguen siendo
     // responsables de acreditar la cancelación y de autorizarla.
     function permiteCancelacion(destino){
+        if(publicacion)return false;
         const ref=pdfAbierto,cuenta=cuentaVigente();
         if(!ref||!pdfDeHoy(ref.emision,Date.now()))return !cuenta;
         const modelo=ref.modelo.deref(),cabana=Number(destino?.cabanas?.numero);
@@ -455,7 +460,7 @@
     const editable=()=>root.haikuTienePermiso?.("reservas.editar")===true&&
         typeof root.HAIKU_ASISTENTE_OPERACIONES_SUPABASE_V1?.preparar==="function";
     function vigenteAccion(ref){
-        return Boolean(ref&&ref===pdfAbierto&&ref.modelo.deref()&&vigenteCotejo(ref.autor,ref.fuente)&&
+        return Boolean(!publicacion&&ref&&ref===pdfAbierto&&ref.modelo.deref()&&vigenteCotejo(ref.autor,ref.fuente)&&
             pdfDeHoy(ref.emision,Date.now())&&ref.pagos===permisos().verPagos&&
             !(cuentaVigente()?.hasta>ref.emision)&&editable());
     }
@@ -525,7 +530,7 @@
     }
 
     // Los importes y el contenido de la memoria remota son informativos.
-    function novedadesPDF() {
+    function novedadesPDF(incluidoEnLote) {
         const ref=pdfAbierto,modelo=ref?.modelo.deref(),acceso=permisos();
         const cuenta=cuentaVigente();
         if(cuenta&&(!modelo||!ref.comparacion||ref.emision<cuenta.hasta)&&!(ref?.emision>cuenta.hasta))
@@ -541,11 +546,20 @@
                 estadoAnterior,estado:f.estado,...(conPago?{pago,saldo:f.saldo}:{})};
             const opcion=ref.opciones?.get(indice);
             if(opcion?.motivo&&vigenteCotejo(ref.autor,ref.fuente))motivosPDF.set(dato,opcion.motivo);
+            if(opcion?.destino&&vigenteAccion(ref)&&typeof incluidoEnLote==="function"&&incluidoEnLote(opcion))
+                motivosPDF.set(dato,"Incluido en «Incorporar»");
             cambios.push(dato);
         }
         return {desde:ref.comparacion.desde,hasta:ref.emision,cambios};
     }
     async function revalidarPDF(cliente){
+        // Esperar también un reenvío que haya sustituido al primero durante
+        // la consulta. La vista no debe leer una comparación a medio publicar.
+        while(publicacion)await publicacion.lista;
+        await revalidarAbierto(cliente);
+        while(publicacion)await publicacion.lista;
+    }
+    async function revalidarAbierto(cliente){
         const autor=root.haikuSesion?.auth?.id;
         if(autorizada(autor)){
             if(!consultaCuenta||consultaCuenta.autor!==autor){
@@ -555,7 +569,7 @@
             }
             await consultaCuenta.lectura;
         }
-        if(cuentaVigente()?.hasta>pdfAbierto?.emision)return;
+        if(publicacion||cuentaVigente()?.hasta>pdfAbierto?.emision)return;
         const ref=pdfAbierto,modelo=ref?.modelo.deref();
         if(!cliente||!modelo||!pdfDeHoy(ref.emision,Date.now()))return;
         const actual=root.HAIKU_LIBRO_RESERVA_V1?.estado?.();
@@ -569,11 +583,11 @@
         const lectura=(async()=>{
             try{
                 const nuevo=await analizar([],cliente,null,modelo.documentos,false,true);
-                if(pdfAbierto!==ref||inicio!==sesion||ref.autor!==nuevo.autor||ref.pagos!==permisos().verPagos||
+                if(publicacion||pdfAbierto!==ref||inicio!==sesion||ref.autor!==nuevo.autor||ref.pagos!==permisos().verPagos||
                     !vigenteCotejo(ref.autor,actual)||!nuevo.proyectoDisponible||nuevo.errores.length||
                     pdfVigente(nuevo.filas,Date.now())!==ref.emision)return;
                 prepararOpciones(ref,nuevo,nuevo.libroParaCotejo,nuevo.proyectoParaCotejo);
-                registrarCotejos(nuevo.filas,nuevo.libroParaCotejo,ref.autor,turno,Date.now(),false);
+                registrarCotejos(nuevo.filas,nuevo.libroParaCotejo,ref.autor,turno,Date.now());
             }catch(_){ /* El Libro sigue funcionando sin acreditar el PDF. */ }
         })();
         enCurso={ref,g:actual.generacion,version:actual.version,lectura};
@@ -602,12 +616,12 @@
         // El PDF solo corrobora la salida. La propuesta se construye desde
         // la estadía verificada del Libro y requiere confirmación.
         const salida = informes.estado(r.estado_operativo) === "checked_out";
-        const individual = pdfVerificado && !f.multiple && f.cantidadCabanas === 1 &&
-            !f.continuidadLibroPendiente && f.libro?.estado === "coincide" && !lista(f.libro.diferencias).length &&
+        const mismaFicha = pdfVerificado && !f.multiple && f.cantidadCabanas === 1 && !f.continuidadLibroPendiente &&
             !r.huespedes_grupo && !r.reparto_grupo && r.tipo_estadia === "alojamiento" &&
             f.cabana === r.cabana && f.entrada === r.fecha_checkin && f.salida === r.fecha_checkout &&
             semantica.mismaPersona(f.titular,r.titular) && r.fecha_ingreso_libro === f.pdfCanal.registro &&
             Number.isSafeInteger(f.personas) && f.personas > 0 && f.personas <= 32767;
+        const individual = mismaFicha && f.libro?.estado === "coincide" && !lista(f.libro.diferencias).length;
         if (salida || f.estado === "checked_out") {
             return individual && salida && f.estado === "checked_out" && semantica.totalPersonas(r) === f.personas
                 ? {estado:"revisar",pdf:true,salidaVerificada:true} : null;
@@ -629,12 +643,24 @@
             {fechas:[f.entrada,f.salida]});
         // El PDF solo aporta un total cuando el Libro no contiene ninguna
         // cifra de ocupación. No inferir edades ni resolver una alerta anterior.
-        if (individual && r.estado_operativo === "sin_checkin" && ["confirmada","pendiente"].includes(f.estado) &&
+        if (mismaFicha && r.estado_operativo === "sin_checkin" && ["confirmada","pendiente"].includes(f.estado) &&
             r.fecha_checkin >= diaChile.format(Date.now()) && r.fecha_ingreso_libro <= diaChile.format(Date.now()) &&
-            informes.estado(r.estado_confirmacion) === f.estado && r.analisis_titular?.estado === "identificado" &&
+            r.analisis_titular?.estado === "identificado" &&
             !r.advertencias?.length && !r.ocupacion_contradictoria && r.adultos == null && r.ninos == null &&
-            r.huespedes_total == null && !r.resolucion_manual && !r.noches_extension_ambigua)
-            return {estado:"revisar",pdf:true,totalSugerido:f.personas};
+            r.huespedes_total == null && !r.resolucion_manual && !r.noches_extension_ambigua) {
+            // Un estado distinto impide el alta. La cifra solo explica lo que
+            // leyó el PDF y nunca se convierte en una propuesta de ocupación.
+            const distinto = avisoConfirmacion(f);
+            if (distinto && diferencias.every(d=>d.campo==="estado")) {
+                const totalPDF = f.personas + (f.personas===1 ? " huésped" : " huéspedes");
+                const mascotas = Number.isSafeInteger(r.mascotas)&&r.mascotas>0 ?
+                    r.mascotas+(r.mascotas===1 ? " mascota" : " mascotas")+" en el Libro" : "";
+                const motivo=partes(distinto,totalPDF+" según PDF",mascotas,"Sin cantidad de huéspedes en el Libro");
+                return {...conflictoInforme(f,motivo),pdf:true};
+            }
+            if (individual && informes.estado(r.estado_confirmacion) === f.estado)
+                return {estado:"revisar",pdf:true,totalSugerido:f.personas};
+        }
         const total = f.multiple ? r.huespedes_grupo : semantica.totalPersonas(r);
         if (!Number.isSafeInteger(total) || total < 1 || !Number.isSafeInteger(f.personas) || f.personas < 1 ||
             f.entrada !== r.fecha_checkin || f.salida !== r.fecha_checkout) return null;
@@ -656,7 +682,7 @@
         return !f.soloLectura && f.resumenReservas && !diferencias.some(d => d.campo === "estado")
             ? {estado:"coincide"} : null;
     }
-    function registrarCotejos(filas, libro, autor, turno, leido, notificar=true) {
+    function registrarCotejos(filas, libro, autor, turno, leido) {
         const fuente = libro?.estado, semantica = root.HAIKU_LIBRO_SEMANTICA;
         if (!filas.some(f => f.desdeListado && (f.tipo === "reserva" || f.pdfCanal)) || !semantica?.totalPersonas ||
             !semantica.consolidarEstadiasMensuales || !semantica.mismaPersona ||
@@ -741,7 +767,16 @@
         for (const [clave, nuevo] of nuevos) {
             const previo = cotejos.get(clave);
             if (previo?.turno > turno) continue;
-            if (nuevo?.resultado.pdf && nuevo.resultado.estado !== "coincide" && previo?.resultado?.estado === "conflicto") continue;
+            if (nuevo?.resultado.pdf && nuevo.resultado.estado !== "coincide" && previo?.resultado?.estado === "conflicto") {
+                // La ocupación del Libro sigue vacía. Solo una edición posterior
+                // de la misma reserva que ya coincida en estado puede sustituir
+                // esta discrepancia concreta. Mantener los demás bloqueos.
+                const antes=previo.resultado,d=antes.detalle,ahora=nuevo.resultado;
+                const resuelta=antes.pdf&&antes.idReserva&&antes.idReserva===ahora.idReserva&&
+                    d?.fuente==="pdf"&&d.confirmacion&&!d.fechas&&!d.personas&&!d.grupo&&
+                    ahora.leido>antes.leido&&ahora.estado==="revisar"&&ahora.totalSugerido>0;
+                if(!resuelta)continue;
+            }
             let siguiente = nuevo;
             if (!nuevo || previo?.referencia != null && nuevo.referencia != null && previo.referencia !== nuevo.referencia) {
                 // Una referencia distinta no resuelve una advertencia. Si hay
@@ -763,10 +798,25 @@
         }
         alcance = {autor, generacion: fuente.generacion, version: fuente.version, cargado: true,
             ultimaEmision: pdfActual ? emision : alcance?.ultimaEmision};
-        if (!cambio) return;
-        revision++;
-        // Una vista de pendientes que se esté cerrando no invalida el informe.
-        if(notificar)try { root.HAIKU_LIBRO_MEMORIA_V1?.actualizar?.({informeCloudbeds:true}); } catch (_) {}
+        if (cambio) revision++;
+    }
+
+    // Mantener la última lectura completa mientras llega la nueva. Bloquear
+    // las decisiones durante la carga y avisar una vez, ya fuera de la espera.
+    async function analizarAdjunto(archivos,cliente,avance,documentos){
+        const carga={};
+        carga.lista=new Promise(resolve=>{carga.terminar=resolve;});
+        publicacion?.terminar();
+        publicacion=carga;
+        try{
+            return await analizar(archivos,cliente,avance,documentos,carga);
+        }finally{
+            carga.terminar();
+            if(publicacion===carga){
+                publicacion=undefined;
+                if(carga.avisar)try{root.HAIKU_LIBRO_MEMORIA_V1?.actualizar?.({informeCloudbeds:true});}catch(_){}
+            }
+        }
     }
 
     async function analizar(archivos, cliente, avance, documentos = [], nuevoInforme = false, relectura=false) {
@@ -852,42 +902,40 @@
             autor, fuenteLibro: libro?.estado };
         if(par)modelo.pdfAnterior={archivo:par.anterior.archivo,desde:par.desde};
         if(relectura)return {...modelo,libroParaCotejo:libro,proyectoParaCotejo:proyecto};
-        if(nuevoInforme&&cuentaInicial===cuentaSesion&&!errores.length&&turno>=turnoAdjunto){
-            const revisionAntes=revision, comparacionAntes=pdfAbierto?.comparacion;
+        if(nuevoInforme&&publicacion===nuevoInforme&&cuentaInicial===cuentaSesion&&!errores.length){
+            const revisionAntes=revision, previo=pdfAbierto;
             const emision=pdfVigente(comparadas,leido);
             if(emision&&Math.max(pdfAbierto?.emision||0,alcance?.ultimaEmision||0)>emision)return modelo;
-            if(comparadas.some(f=>f.desdeListado&&(f.tipo==="reserva"||f.pdfCanal))){
-                turnoAdjunto=turno;
+            const listado=comparadas.some(f=>f.desdeListado&&(f.tipo==="reserva"||f.pdfCanal));
+            if(listado&&emision&&typeof WeakRef==="function"){
                 const comparacion=documentos.length===1?compararEdiciones(modelo,emision,par,acceso):undefined;
-                pdfAbierto=emision&&typeof WeakRef==="function"?
-                    {modelo:new WeakRef(modelo),autor,emision,pagos:acceso.verPagos,comparacion}:undefined;
+                nuevoInforme.candidato={modelo:new WeakRef(modelo),autor,emision,pagos:acceso.verPagos,comparacion};
             }
-            if(pdfAbierto?.modelo.deref()===modelo&&documentos.length===1){
-                const ref=pdfAbierto;
+            const ref=nuevoInforme.candidato;
+            if(ref&&documentos.length===1){
                 const compartido=await sincronizarEdiciones(cliente,autor,par?[par.anterior,par.actual]:documentos,ref);
                 ref.soloLocal=autorizada(autor)&&!compartido;
-                if(ref!==pdfAbierto||cuentaInicial!==cuentaSesion||turno<turnoAdjunto||!permisos().verReservas||
+                if(publicacion!==nuevoInforme||cuentaInicial!==cuentaSesion||!permisos().verReservas||
                     autor!==root.haikuSesion?.auth?.id)return modelo;
                 if(cuentaVigente()?.hasta>emision){
-                    root.HAIKU_LIBRO_MEMORIA_V1?.actualizar?.({informeCloudbeds:true});
+                    nuevoInforme.avisar=true;
                     return modelo;
                 }
                 prepararOpciones(ref,modelo,libro,proyecto);
             }
+            if(listado)pdfAbierto=ref;
             if(emision&&(inicio!==sesion||!modelo.proyectoDisponible||!vigenteCotejo(autor,libro?.estado))){
                 // Si una fuente falló al adjuntar el PDF, los totales y salidas
                 // anteriores ya no sirven. Conservar las diferencias pendientes.
                 for(const [k,v] of cotejos)if(v.resultado?.estado!=="conflicto")cotejos.delete(k);
                 if(alcance)alcance.ultimaEmision=undefined;
                 revision++;
-                root.HAIKU_LIBRO_MEMORIA_V1?.actualizar?.({informeCloudbeds:true});
             }else if(inicio===sesion)registrarCotejos(comparadas,libro,autor,turno,leido);
-            // Un ingreso o un abono puede cambiar sin generar otro pendiente
-            // en el Libro. Reutilizar la notificación del cotejo si ya ocurrió.
-            if(revision===revisionAntes&&comparacionAntes!==pdfAbierto?.comparacion&&
-                (comparacionAntes?.cambios.length||pdfAbierto?.comparacion?.cambios.length)){
-                root.HAIKU_LIBRO_MEMORIA_V1?.actualizar?.({informeCloudbeds:true});
-            }
+            // Incluso al reenviar el mismo archivo las opciones pertenecen
+            // a otra lectura. Ninguna selección anterior puede reutilizarse.
+            if(revision===revisionAntes&&previo!==pdfAbierto&&
+                (previo?.comparacion?.cambios.length||pdfAbierto?.comparacion?.cambios.length))revision++;
+            nuevoInforme.avisar=revision!==revisionAntes;
         }
         return modelo;
     }
@@ -1890,7 +1938,7 @@
     // Las revalidaciones internas de informes abiertos no deben sustituir un
     // listado más reciente ni trasladar un cotejo a otra cuenta o copia del Libro.
     root.HAIKU_ASISTENTE_CLOUDBEDS_INFORMES_V1 = Object.freeze({
-        analizar: (archivos, cliente, avance, documentos) => analizar(archivos, cliente, avance, documentos, true),
+        analizar: analizarAdjunto,
         montar
     });
 })(window);
