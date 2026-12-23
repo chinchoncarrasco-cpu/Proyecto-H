@@ -57,6 +57,44 @@ function entorno(){
     return s;
 }
 const cabanas=m=>Array.from(m.listos,x=>x.cabana);
+test('La ficha actual se elige en la burbuja y puede retirarse antes de incorporar el lote',async()=>{
+    const s=entorno(),api=s.abrir();
+    s.w.HAIKU_LIBRO_SEMANTICA={totalPersonas:r=>r.adultos};
+    const elegir=async()=>api.obtenerMemoria();
+    s.w.HAIKU_LIBRO_MEMORIA_CUENTA_V1={
+        sincronizar:async()=>({estado:'cuenta',integrar:(xs,probar)=>xs.map(x=>x.actual.cabana!==2?x:{
+            ...x,fichaActualOpcional:probar,altaDesdeFicha:'prueba',salidaAnteriorAlta:'2026-12-31',
+            actual:{...x.actual,adultos:2,noches:2,mascotas:1,camas_adicionales:1}})}),
+        consultarRevisiones:async()=>new Map()
+    };
+    const antes=await elegir(),revision=antes.revisar[0];
+    assert.deepEqual(cabanas(antes),[1]);
+    assert.match(revision.fichaActual,/2 huéspedes · 1 perro · 1 cama adicional/);
+    assert.equal(antes.seleccionar(['l1']),null);
+    assert.equal(revision.usarFichaActual(),true);
+    assert.equal(revision.usarFichaActual(),false);
+    const m=await elegir();
+    assert.deepEqual(cabanas(m),[1,2]);
+    assert.equal(m.revisar.length,0);
+    const lote=m.seleccionar(['l0','l1']);
+    assert.equal(lote.incorporacion.reservasListas.length,2);
+    assert.equal((await elegir()).listos[1].deshacerFichaActual(),true);
+    assert.equal(m.seleccionar(['l1']),null);
+    await assert.rejects(api.incorporarDesdeAviso(lote));
+    const otra=await elegir();
+    assert.equal(otra.revisar[0].usarFichaActual(),true);
+    const preparada=await elegir();
+    s.version='v2';s.generacion++;
+    assert.equal(preparada.seleccionar(['l1']),null);
+    assert.deepEqual(cabanas(await elegir()),[1]);
+    assert.deepEqual(s.escritos,[]);
+    assert.equal((await elegir()).revisar[0].usarFichaActual(),true);
+    const seleccion=(await elegir()).seleccionar(['l1']);
+    s.ajuste=x=>x.actual.id==='r2'&&x.salidaAnteriorAlta==='2026-12-31'?
+        {...x,accionable:false,alertaMemoria:'Hay una cancelación anterior'}:x;
+    await assert.rejects(api.incorporarDesdeAviso(seleccion));
+    assert.deepEqual(s.escritos,[]);
+});
 test('F5, cinco días sin abrir, un informe externo y un cambio de versión conservan sólo lo pendiente',async()=>{
     const s=entorno();
     assert.deepEqual(cabanas(await s.abrir().obtenerMemoria()),[1,2]);

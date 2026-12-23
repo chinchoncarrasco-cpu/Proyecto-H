@@ -616,6 +616,12 @@
                     // Las referencias recuperadas de la cuenta sólo participan
                     // en esta verificación, nunca se copian al historial local.
                     if(dependencias.integrarCuenta)vigentes=dependencias.integrarCuenta(vigentes);
+                    // La proyección de una reserva nueva ya no tiene el cambio
+                    // de fechas. Volver a descartar coincidencias en la anterior.
+                    if(soloAviso&&dependencias.ampliaciones?.size)vigentes=vigentes.map(i=>{
+                        const control=i.tipo==='nueva'&&dependencias.ampliaciones.get(i.actual?.id);
+                        return control?{...i,...control}:i;
+                    });
                     if(soloAviso&&dependencias.prepararRotulos&&vigentes.some(x=>x.actual?.tipo_estadia==='full_day')){
                         vigentes=await dependencias.prepararRotulos(vigentes);
                         comprobar();
@@ -990,7 +996,8 @@
         if(!puedeIncorporar(resultado))return Promise.reject(new Error('Este aviso no contiene cambios completos para incorporar. Revisa los pendientes.'));
         let estado=operacionesAviso.get(resultado);
         if(!estado){
-            estado={cache:crearCachePendientes({soloAviso:true,reutilizarFuente:true,consultarHistorialYFinanzas:false}),
+            estado={cache:crearCachePendientes({soloAviso:true,reutilizarFuente:true,consultarHistorialYFinanzas:false,
+                    ampliaciones:alcancesIncorporacion.get(resultado)?.ampliaciones}),
                 decisiones:new Map(),aprobados:new Set(),recibos:[]};
             operacionesAviso.set(resultado,estado);
         }
@@ -1000,6 +1007,7 @@
         const alcance=alcancesIncorporacion.get(resultado);
         const informe=alcance?.informe||resultado;
         const validarSesion=async()=>{
+            if(!estado.reservasTerminadas&&alcance?.eleccionVigente&&!alcance.eleccionVigente())throw cambioDeEstado();
             if(alcance?.firmaSeleccion&&alcance.firmaSeleccion!==JSON.stringify(resultado.incorporacion))throw cambioDeEstado();
             if(!puedeIncorporar(resultado))throw Error('Necesitas una sesión de administrador para incorporar estos cambios.');
             const auth=await root.haikuSupabase?.auth?.getUser?.(),id=auth?.data?.user?.id;
@@ -1451,6 +1459,52 @@
         const porFecha=(a,b)=>String(a.entrada).localeCompare(String(b.entrada))||Number(a.cabana)-Number(b.cabana);
         return {listos:listos.sort(porFecha),revisar:revisar.sort(porFecha),incompleto};
     }
+    // Una elección de la ficha vigente pertenece a este lote, nunca al
+    // historial ni a otra versión de las fuentes. Al retirarla caduca el lote.
+    let eleccionActual;
+    root.addEventListener?.('haiku:memoria-fin-sesion',()=>{eleccionActual=undefined;});
+    function separarFichasActuales(resumen,eleccion,actual,sincronizacion){
+        const vigentes=new Set();
+        const puedeElegir=()=>actual()&&esAdministrador()&&sincronizacion?.estado==='cuenta';
+        resumen.listos=resumen.listos.filter(f=>{
+            const i=f.item,r=i.actual;
+            if(!i.fichaActualOpcional){
+                if(i.tipo!=='nueva'||i.ampliacionComprobada===true||!i.ids_detectados?.length||
+                    !lista(i.cambios).some(c=>c.campo==='fecha_checkout')||
+                    !lista(i.cambios).some(c=>c.campo==='notas_importantes'))return true;
+                const detalle='Falta comprobar la ampliación y las notas con el Libro y el PDF.';
+                resumen.revisar.push({...f,detalle,item:{...i,accionable:false,alertaMemoria:detalle,requiereInformeCompleto:true}});
+                return false;
+            }
+            const clave=claveEleccion(i);
+            vigentes.add(clave);
+            const cambiar=incluir=>{
+                if(!puedeElegir()||!eleccion.vigentes.has(clave)||eleccion.claves.has(clave)===incluir)return false;
+                if(incluir)eleccion.claves.add(clave);
+                else eleccion.claves.delete(clave);
+                eleccion.revision++;
+                return true;
+            };
+            if(puedeElegir()&&eleccion.claves.has(clave)){
+                f.deshacerFichaActual=()=>cambiar(false);
+                return true;
+            }
+            const fecha=d=>d.split('-').reverse().join('/');
+            const total=root.HAIKU_LIBRO_SEMANTICA.totalPersonas(r);
+            const actuales=['Confirmada',r.noches+' noches',total+(total===1?' huésped':' huéspedes')];
+            if(r.mascotas)actuales.push(r.mascotas+(r.mascotas===1?' perro':' perros'));
+            if(r.camas_adicionales)actuales.push(r.camas_adicionales+(r.camas_adicionales===1?' cama adicional':' camas adicionales'));
+            const detalle='Libro y PDF coinciden. La salida pasó del '+fecha(i.salidaAnteriorAlta)+' al '+fecha(r.fecha_checkout)+
+                '. No se pueden comparar las notas anteriores.';
+            resumen.revisar.push({...f,item:{...i,accionable:false,alertaMemoria:detalle,requiereInformeCompleto:true},
+                detalle,fichaActual:actuales.join(' · '),...(puedeElegir()?{usarFichaActual:()=>cambiar(true)}:{})});
+            return false;
+        });
+        eleccion.vigentes=vigentes;
+        for(const k of eleccion.claves)if(!vigentes.has(k))eleccion.claves.delete(k);
+        if(vigentes.size)resumen.revisar.sort((a,b)=>String(a.entrada).localeCompare(String(b.entrada))||Number(a.cabana)-Number(b.cabana));
+    }
+    const claveEleccion=i=>JSON.stringify([i.altaDesdeFicha,i.id,i.ids_detectados,i.salidaAnteriorAlta]);
     async function obtenerMemoria(vigente=()=>true){
         const libro=root.HAIKU_LIBRO_RESERVA_V1, d=root.HAIKU_LIBRO_DIFERENCIAS_V1;
         if(!permisoMemoria()||!d||!instalar())throw Error('No se puede comprobar el Libro en esta sesión.');
@@ -1461,7 +1515,10 @@
         if(autor!==root.haikuSesion?.auth?.id)throw Error('La sesión cambió.');
         const {generacion,version,cargado}=libro.estado(),cuenta=root.haikuSesion?.auth?.id;
         const hoy=d.hoyChile(),ventana=d.ventanaActualizacion(hoy),revisionInforme=revisionCotejo();
-        const mismaFuente=()=>permisoMemoria()&&cuenta===root.haikuSesion?.auth?.id&&
+        const fuente=JSON.stringify([cuenta,generacion,version,hoy,revisionInforme]);
+        if(eleccionActual?.fuente!==fuente)eleccionActual={fuente,claves:new Set(),revision:0};
+        const eleccion=eleccionActual,revisionEleccion=eleccion.revision;
+        const mismaFuente=()=>eleccionActual===eleccion&&eleccion.revision===revisionEleccion&&permisoMemoria()&&cuenta===root.haikuSesion?.auth?.id&&
             libro.estado().generacion===generacion&&libro.estado().version===version&&d.hoyChile()===hoy&&revisionCotejo()===revisionInforme;
         const actual=()=>vigente()&&mismaFuente();
         if(!cargado||!actual())throw Error('El Libro cambió.');
@@ -1499,7 +1556,7 @@
                 if(datos.integrar){
                     // Si el segundo equipo tiene otros casos, revalidar también
                     // el lote conjunto. Las aprobaciones de otro equipo no viajan.
-                    const cache=crearCachePendientes({...opcionesCache,integrarCuenta:datos.integrar,
+                    const cache=crearCachePendientes({...opcionesCache,integrarCuenta:xs=>datos.integrar(xs,true),
                         guardar:async()=>{}});
                     const juntos=await cache.obtener(informe);
                     if(!actual())throw Error('Cambió la sesión.');
@@ -1516,6 +1573,7 @@
             if(Date.now()-inicio>=1000)await libro.leerCambiosDetectados({comprobarCopia:true});
             if(!actual())throw Error('Los datos cambiaron.');
         }
+        separarFichasActuales(resumen,eleccion,actual,sincronizacion);
         const motivosEstado=await agregarEstados(resumen,pendientes,generacion);
         if(!actual())throw Error('Cambió la sesión o la lectura del Libro.');
         const {listos,incompleto}=resumen;
@@ -1598,8 +1656,14 @@
                 // El mismo flujo de confirmación de siempre, acotado al conjunto
                 // seleccionado y sin autorizar datos del resto del historial.
                 const altasReleidas=new Map(items.filter(i=>i.altaDesdeFicha).map(i=>[i.actual.id,i.altaDesdeFicha]));
+                const elegidas=items.filter(i=>i.fichaActualOpcional).map(claveEleccion);
+                const eleccionVigente=()=>mismaFuente()&&elegidas.every(k=>eleccion.claves.has(k));
+                if(elegidas.length&&!eleccionVigente())return null;
+                const ampliaciones=new Map(items.filter(i=>i.altaDesdeFicha&&i.salidaAnteriorAlta)
+                    .map(i=>[i.actual.id,{salidaAnteriorAlta:i.salidaAnteriorAlta,altaDesdeFicha:i.altaDesdeFicha}]));
                 const base=estados.length?proyectarBurbuja(informe,delLibro):aviso;
                 alcancesIncorporacion.set(aviso,{informe:base,pendientesFuera:[],cuenta,version,generacion,hoy,
+                    ampliaciones,...(elegidas.length?{eleccionVigente}:{}),
                     estados,soloEstados:!delLibro.length,incorporacionLibro:estados.length?incorporacion:null,
                     firmaSeleccion:estados.length?JSON.stringify(aviso.incorporacion):null,
                     revisionCotejo:revisionInforme,altasReleidas,salidas:salidasSeleccionadas(delLibro)});

@@ -232,10 +232,20 @@
                     c.campo==='notas_importantes'&&JSON.stringify(c.antes)===originales?
                         {...c,antes:anterior.notas_importantes}:c)};
             }
+            const actualizada=JSON.stringify(actual)!==JSON.stringify(registro.actual);
+            let mismaFichaReleida=false;
+            if(actualizada&&registro.tipo==='nueva'&&registro.ids_detectados?.length&&registro.actual&&
+                !Object.hasOwn(registro,'ampliacionComprobada')&&S?.consolidarEstadiasMensuales){
+                // La actualización puede encontrar una reserva que cambió de
+                // cabaña o titular. Distinguirla de la misma celda releída.
+                const [previa]=S.consolidarEstadiasMensuales([registro.actual]);
+                mismaFichaReleida=Boolean(previa&&Object.keys(previa).length===Object.keys(actual).length&&
+                    Object.keys(previa).every(k=>Object.hasOwn(actual,k)&&JSON.stringify(previa[k])===JSON.stringify(actual[k])));
+            }
             return {...registro,actual,fuente_vigente:{estado:'verificada',generacion:lectura.estado().generacion,
                 motivo:hoja(actual)!==hoja(r)||actual.cabana!==r.cabana||actual.fecha_checkin!==r.fecha_checkin||actual.fecha_checkout!==r.fecha_checkout?
                     'Encontré continuidad en otra ubicación del Libro. Revisa el cambio; no es una baja.':undefined,
-                actualizada:JSON.stringify(actual)!==JSON.stringify(registro.actual),
+                actualizada,...(mismaFichaReleida?{mismaFichaReleida}:{}),
                 calendario},
                 cambios:actualizarCambiosDelLibro(registro,actual,calendario)};
         });

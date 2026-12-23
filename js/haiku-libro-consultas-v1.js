@@ -3654,6 +3654,15 @@
                 // Un alta pendiente puede recibir cambios después de que otro
                 // operador ya guardó la reserva. Esos campos aún se comprueban.
                 let registro=detectado;
+                if(desdeBurbuja&&detectado.salidaAnteriorAlta&&detectado.tipo==='nueva'&&
+                    comparacion.snapshot.estadias_todas.some(s=>s.fecha_checkin===grupo.reserva.fecha_checkin&&
+                        s.fecha_checkout===detectado.salidaAnteriorAlta&&Number(s.cabana)===Number(grupo.reserva.cabana)&&
+                        identidad(grupo.reserva,s).compatible)){
+                    const motivo='Hay una reserva en Proyecto H con la salida anterior. Revisa la ampliación.';
+                    items.push({...detectado,accionable:false,estado:'revision',alertaMemoria:motivo,
+                        revision:{motivos:[motivo]},proyecto:motivo});
+                    continue;
+                }
                 if(resultado?.estado==='sin_coincidencia'&&vinculosPDF?.has(altasPDF.get(detectado))){
                     const motivo='El ID de Cloudbeds ya figura en otra reserva de Proyecto H. Revisa el vínculo antes de incorporar.';
                     items.push({...detectado,accionable:false,estado:'revision',alertaCloudbeds:motivo,
