@@ -28,7 +28,11 @@ const server=http.createServer((req,res)=>{
   for(const width of [1440,390])for(const tema of ['claro','oscuro']){
    const context=await browser.newContext({viewport:{width,height:1000}}),externos=[],errors=[];
    await context.route('**/*',route=>{if(new URL(route.request().url()).origin===origin)return route.continue();externos.push(route.request().url());return route.abort();});
-   const page=await context.newPage();page.on('pageerror',e=>errors.push(e.message));await page.goto(origin);
+   const page=await context.newPage();page.on('pageerror',e=>errors.push(e.message));
+   // El aviso revisa los últimos 14 días. Usar la misma fecha que la
+   // comparación mensual para las reservas ficticias de octubre.
+   await page.clock.setFixedTime(new Date('2026-10-09T12:00:00Z'));
+   await page.goto(origin);
    await page.evaluate(({fixture,libro,cliente,tema})=>{
     document.documentElement.dataset.haikuTema=tema;globalThis.copy=structuredClone;
     globalThis.crearClientePrueba=(0,eval)('('+cliente+')');globalThis.crearLibroPrueba=(0,eval)('('+libro+')');

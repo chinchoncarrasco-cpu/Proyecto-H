@@ -1133,11 +1133,18 @@
                     for(const b of botonesIncorporar){b.textContent='Incorporando…';b.setAttribute('aria-busy','true');}
                     try{
                         const fin=await api.incorporarDesdeAviso(resultado,mostrarProgreso),resumen=resumenGuardado(fin);
-                        const pendientes=lista(fin?.pendientes);finalizado=true;
+                        // El recibo del aviso automático no debe volver a desplegar la
+                        // lista de ingresos. Los casos siguen disponibles en el informe.
+                        const restantes=lista(fin?.pendientes);
+                        const pendientes=resultado?.soloNovedades?[]:restantes;finalizado=true;
                         vistaCambios.hidden=true;
                         if(vistaFechas)vistaFechas.hidden=true;
                         if(resumen)mostrarRecibo(fin,resumen);
                         else estadoGuardado.textContent=pendientes.length?'Quedan cambios por revisar.':resultado?.soloNovedades?'Revisión terminada sin nuevos cambios guardados.':'Ingresos de este aviso revisados.';
+                        if(resultado?.soloNovedades&&restantes.length){
+                            const aviso=restantes.length===1?'Queda 1 caso por revisar.':`Quedan ${restantes.length} casos por revisar.`;
+                            nodo(estadoGuardado,'p','haku-libro-auto__aviso',aviso+' Abre «Ver informe» para revisarlo'+(restantes.length===1?'':'s')+'.');
+                        }
                         bloquePendientes.hidden=!pendientes.length;
                         presentarPendientes(bloquePendientes,pendientes);
                         posicionarAviso();cuerpoAviso.scrollTop=0;
