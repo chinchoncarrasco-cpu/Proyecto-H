@@ -253,15 +253,12 @@
                 !['nueva','modificacion'].includes(local.tipo))continue;
             const conocidos=new Set(lista(local.cambios).map(c=>c.campo));
             const nuevos=extra.cambios.filter(c=>!conocidos.has(c.campo));
-            // Al releer la copia del PC, el cambio del rótulo puede quedar
-            // como una nota vacía en ambos lados. Revalidarla con el mismo
-            // control que la marca de cuenta, sin descartar otro cambio.
-            const soloRotulo=extra.rotuloFullDayVerificado&&local.tipo==='modificacion'&&!nuevos.length&&
-                lista(local.cambios).every(c=>c.campo==='notas_importantes'&&
-                    Array.isArray(c.antes)&&!c.antes.length&&Array.isArray(c.ahora)&&!c.ahora.length)&&
+            // La cuenta solo acredita el rótulo de la ficha actual. Preservar
+            // todo el historial del PC hasta cotejarlo con la estadía en H.
+            const rotulo=extra.rotuloFullDayVerificado&&!nuevos.length&&
                 JSON.stringify(local.actual)===JSON.stringify(extra.actual);
             if(nuevos.length||extra.alertaMemoria)resultado[i]={...local,cambios:[...lista(local.cambios),...nuevos],
-                ...(soloRotulo?{rotuloFullDayVerificado:true,cambios:[],fuente_vigente:extra.fuente_vigente}:{}),
+                ...(rotulo?{rotuloFullDayVerificado:true,fuente_vigente:extra.fuente_vigente}:{}),
                 ...(extra.alertaMemoria?bloquear(extra.alertaMemoria):{})};
         }
         return resultado;
@@ -281,22 +278,25 @@
     }
     // La novedad automática y el clic final no deben ampliar el lote al
     // consultar la cuenta. Sólo se comprueban alertas de las fichas elegidas.
-    async function consultarRevisiones(w,cuenta,items){
+    async function consultarRevisiones(w,cuenta,items,rotulos){
         const activas=items.filter(i=>i.actual&&i.fuente_vigente?.estado==='verificada');
         if(!activas.length)return new Map();
         const {referencias,parcial}=await intercambiar(w,cuenta,[]);
         if(parcial||cuenta!==w.haikuSesion?.auth?.id)throw Error('Falta comprobar las revisiones de tu cuenta.');
-        const porClave=agrupar(referencias.filter(x=>x.tipo==='revision'));
+        const porClave=agrupar(referencias);
         const alertas=new Map(), hash=firma(w,cuenta);
         if(!porClave.size)return alertas;
         for(const i of activas){
             const r=i.actual,base=await referencia(r,hash);
             if(!base)continue;
             const cotejo=w.HAIKU_CLOUDBEDS_COTEJO_V1?.consultar(r);
-            const refs=vigentes(lista(porClave.get(base.clave)),base,cotejo);
+            const todas=lista(porClave.get(base.clave));
+            const refs=vigentes(todas.filter(x=>x.tipo==='revision'),base,cotejo);
             if(!refs.length)continue;
             const motivo=motivoCuenta(refs,cotejo,r,w.HAIKU_LIBRO_SEMANTICA);
             if(motivo)alertas.set(r.id,motivo);
+            if(motivo&&rotulos&&!cotejo&&await rotuloFullDayCorregido(todas,r,w.HAIKU_LIBRO_SEMANTICA,hash,base))
+                rotulos.add(i);
         }
         return alertas;
     }

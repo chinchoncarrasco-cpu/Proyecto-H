@@ -3368,12 +3368,52 @@
             r?.estado_operativo!=='checked_out' && Boolean(r?.servicios?.length || r?.menciones_servicio?.length ||
                 (r?.texto_original && typeof root.HAIKU_LIBRO_SERVICIOS_SCOPE_V2?.compararReservas==='function'));
     }
-    // La cuenta comprobó que las dos versiones sólo difieren en el rótulo
-    // rojo partido. La estadía sigue necesitando una asociación exacta en H.
+    // El PC puede conservar FULDAY mientras la cuenta conserva F + ULLDAY.
+    // Admitir sólo la etiqueta aislada con el resto del bloque idéntico.
+    function soloRotuloHistorico(registro,sistema,pendientes){
+        const vacia=xs=>Array.isArray(xs)&&!xs.length;
+        const cambios=registro.cambios||[];
+        if(cambios.every(c=>c.campo==='notas_importantes'&&vacia(c.antes)&&vacia(c.ahora)))return true;
+        if(pendientes.some(c=>!['notas_importantes','observaciones_libro'].includes(c.campo)))return false;
+        const {bloques,malformado}=separarObservacionesLibro(sistema.observaciones);
+        if(malformado||bloques.length!==1)return false;
+        const rotulo=x=>typeof x==='string'&&/^full?\s*day$/i.test(x.trim());
+        const partes=texto=>S.separarCampos(texto||'').map(x=>x.trim());
+        const actual=partes(registro.actual.texto_original);
+        const equivalentes=xs=>xs.length===actual.length&&xs.every((x,i)=>
+            x===actual[i]||rotulo(x)&&rotulo(actual[i]));
+        if(actual.filter(rotulo).length!==1||!equivalentes(partes(bloques[0])))return false;
+        const anterior=registro.anterior;
+        if(anterior&&(!equivalentes(partes(anterior.texto_original))||
+            anterior.servicios?.length||anterior.menciones_servicio?.length||anterior.pagos_pendientes?.length))return false;
+        const trozos=xs=>Array.isArray(xs)&&xs.every(x=>typeof x==='string')&&
+            (!xs.length||rotulo(xs.join('')));
+        if(anterior?.notas_importantes&&!trozos(anterior.notas_importantes))return false;
+        const glosa=xs=>Array.isArray(xs)&&xs.every(x=>typeof x==='string')&&
+            (xs.length===1&&rotulo(xs[0])||equivalentes(xs));
+        return cambios.every(c=>{
+            if(c.campo==='notas_importantes')return trozos(c.antes)&&vacia(c.ahora);
+            if(c.campo==='observaciones_libro'){
+                // La nota anterior puede haber absorbido el rótulo completo.
+                const yaEnNotas=vacia(c.antes)&&c.ahora?.length===1&&rotulo(c.ahora[0])&&
+                    cambios.some(x=>x.campo==='notas_importantes'&&x.antes?.length===1&&rotulo(x.antes[0]));
+                // La fusión del historial puede repetir la etiqueta con sus
+                // mismos tramos de color, por ejemplo FULDAY, F, ULDAY.
+                const repetida=Array.isArray(c.antes)&&rotulo(c.antes[0])&&
+                    c.antes.slice(1).join('')===c.antes[0]&&
+                    JSON.stringify(c.antes.slice(1))===JSON.stringify(anterior?.notas_importantes);
+                return yaEnNotas||(glosa(c.antes)||repetida)&&glosa(c.ahora);
+            }
+            // FULDAY podía leerse como una noche. Cualquier diferencia
+            // pendiente en estadía o servicios ya se descartó más arriba.
+            if(c.campo==='servicios')return c.operacionesAlta===true&&vacia(c.antes)&&vacia(c.ahora);
+            return ['fecha_checkout','noches','tipo_estadia'].includes(c.campo);
+        });
+    }
     // Omitir este aviso no elimina notas de H ni habilita una incorporación.
-    function rotuloFullDayConciliado(registro,fila,comparacion){
+    function rotuloFullDayConciliado(registro,fila,comparacion,pendientes){
         if(registro.rotuloFullDayVerificado!==true||!registro.alertaMemoria||registro.tipo!=='modificacion'||
-            registro.cambios?.length||registro.fuente_vigente?.estado!=='verificada'||
+            registro.fuente_vigente?.estado!=='verificada'||
             registro.fuente_vigente.actualizada||registro.alertaCloudbeds||registro.retirosServicios?.length||
             registro.requiereConfirmarEstadia||registro.alertaSalida||registro.alertaOcupacion||registro.alertaServicio||
             fila?.estado!=='asociada'||fila.categoria!=='coincide'||fila.diferencias.length)return false;
@@ -3391,7 +3431,8 @@
         return [r.notas_importantes,r.pagos_pendientes,r.servicios,r.menciones_servicio]
             .every(xs=>Array.isArray(xs)&&!xs.length)&&!r.pagos_sin_asociacion?.length&&
             !fila.notasComparacion.length&&!fila.serviciosComparacion.length&&
-            !comparacion.snapshot.servicios.some(x=>x.reserva_id===s.reserva_id);
+            !comparacion.snapshot.servicios.some(x=>x.reserva_id===s.reserva_id)&&
+            soloRotuloHistorico(registro,s,pendientes);
     }
     async function revalidarCambiosDetectados(registros,cliente,{generacion}={}){
         let lista=(Array.isArray(registros)?registros:[]).map(r=>r.tipo==='modificacion'||r.tipo==='nueva'&&r.cambios?.length?
@@ -3602,7 +3643,7 @@
                     if(detalle.pendiente)pendientes.push({...cambio,proyecto:detalle.proyecto,accionable:detalle.accionable,
                         ...(detalle.serviciosRetirados?{serviciosRetirados:detalle.serviciosRetirados}:{})});
                 }
-                if(rotuloFullDayConciliado(registro,resultado,comparacion)){
+                if(rotuloFullDayConciliado(registro,resultado,comparacion,pendientes)){
                     resueltos.push(registro.id);
                     resueltosDetalle.push({...registro,sistema:sistemaHistorico,motivo:'rotulo_full_day_verificado'});
                     continue;
