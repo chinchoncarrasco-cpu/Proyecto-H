@@ -27,6 +27,7 @@ async function comprobar(fichero, posteriores = []) {
     await comprobar('libro-memoria-cuenta.sql', [detalle, pdf]);
     await comprobar('libro-memoria-detalle.sql', [pdf]);
     await comprobar('libro-memoria-pdf.sql');
+    await comprobar('libro-novedades-pdf.sql');
 })().catch(error => {
     console.error(error.message, error.detail || error.where || '');
     process.exitCode = 1;

@@ -746,6 +746,8 @@
                     const caso=nodo(contenido,'div','haku-libro-auto__caso');
                     nodo(caso,'strong','',fila.titulo);
                     nodo(caso,'span','',fila.detalle);
+                    if(fila.motivo)nodo(caso,'span','haku-libro-auto__aviso',fila.motivo);
+                    if(fila.accion&&fila.preparar)ofrecerEstado(caso,fila);
                 }
                 nodo(contenido,'span','haku-libro-auto__aviso',resumen);
                 grupo.open=!datos&&filas.length<=3;
@@ -803,6 +805,8 @@
                     // Mantener el desplegable, el desplazamiento y el foco si
                     // solo cambió la lectura, renovando el lote que se validará.
                     if(aviso.firma===nuevo.firma){
+                        // Reenlazar la acción a la última lectura aunque no cambie el texto.
+                        aviso.novedadesPDF?.filas.forEach((f,i)=>{f.preparar=nuevo.novedadesPDF?.filas[i]?.preparar;});
                         resultado=nuevo.resultado;
                         datos=nuevo.datos;
                         ocupar(false);
@@ -1316,6 +1320,71 @@
                 }else estadoGuardado.textContent=texto;
                 if(fase==='cierre'||fase==='pendientes')for(const b of botonesIncorporar)b.textContent='Revisando…';
                 posicionarAviso();
+            }
+            // La confirmación individual se mantiene dentro de la burbuja.
+            // No cambia la selección ni el total del lote del Libro.
+            function ofrecerEstado(caso,fila){
+                const abrir=nodo(caso,'button','haku-libro-auto__preparar-pdf',fila.accion+'…');
+                abrir.type='button';
+                const panel=nodo(caso,'div','haku-libro-auto__propuesta-pdf');
+                panel.hidden=true;
+                const mensaje=nodo(panel,'span','haku-libro-auto__aviso');
+                mensaje.setAttribute('role','status');
+                const controles=nodo(panel,'div','haku-libro-auto__acciones');
+                const aceptar=nodo(controles,'button','haku-libro-auto__confirmar-pdf haku-libro-auto__incorporar',
+                    fila.accion==='Registrar ingreso'?'Incorporar ingreso':'Incorporar confirmación');
+                const cancelar=nodo(controles,'button','haku-libro-auto__cancelar-pdf','Cancelar');
+                aceptar.type=cancelar.type='button';
+                let propuesta,preparando=false;
+                const disponible=()=>toast===actual&&!guardando&&!finalizado&&!comprobando&&!consultando()&&!avisoProtegido;
+                cancelar.addEventListener('click',()=>{
+                    if(guardando||preparando)return;
+                    propuesta=null;
+                    panel.hidden=true;abrir.hidden=false;abrir.focus();
+                    posicionarAviso();
+                });
+                abrir.addEventListener('click',async()=>{
+                    if(!disponible()||preparando||abrir.hidden)return;
+                    preparando=true;
+                    panel.hidden=false;abrir.hidden=controles.hidden=true;
+                    mensaje.textContent='Comprobando la ficha…';
+                    try{
+                        propuesta=await fila.preparar();
+                        mensaje.textContent=propuesta.detalle;
+                    }catch(error){
+                        mensaje.textContent=error?.message||'Vuelve a comprobar antes de incorporar.';
+                    }finally{
+                        preparando=false;
+                        controles.hidden=false;
+                        aceptar.hidden=!propuesta;
+                        cancelar.textContent=propuesta?'Cancelar':'Volver';
+                        if(toast===actual){posicionarAviso();cancelar.focus({preventScroll:true});}
+                    }
+                });
+                aceptar.addEventListener('click',async()=>{
+                    if(!disponible()||!propuesta||aceptar.disabled)return;
+                    const operacion=propuesta;
+                    propuesta=null;
+                    guardando=avisoProtegido=true;
+                    const activos=Array.from(actual.querySelectorAll('button:not(:disabled)'));
+                    for(const b of activos)b.disabled=true;
+                    mensaje.textContent='Verificando el estado antes de guardar…';
+                    try{
+                        mensaje.textContent=await operacion.guardar();
+                        controles.hidden=true;
+                    }catch(error){
+                        mensaje.textContent=error?.message||'Revisa la ficha antes de volver a intentarlo.';
+                        aceptar.hidden=true;cancelar.textContent='Volver';
+                    }finally{
+                        if(toast===actual){
+                            guardando=avisoProtegido=false;
+                            for(const b of activos)b.disabled=false;
+                            avisoDiferido=null;
+                            posicionarAviso();
+                            memoria?.actualizar?.({informeCloudbeds:true});
+                        }
+                    }
+                });
             }
             function botonIncorporar(contenedor){
                 if(!api?.puedeIncorporar?.(resultado))return;
