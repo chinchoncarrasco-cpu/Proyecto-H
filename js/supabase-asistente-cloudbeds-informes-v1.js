@@ -902,7 +902,7 @@
     const partes = (...datos) => datos.filter(Boolean).join(" · ");
     function resumenPDF(datos) {
         if(!datos?.cambios.length||!permisos().verReservas)return null;
-        const nombres={hospedada:"Ingreso registrado en Cloudbeds",checked_out:"Salida registrada",confirmada:"Confirmada",
+        const nombres={hospedada:"Ingreso registrado",checked_out:"Salida registrada",confirmada:"Confirmada",
             pendiente:"Por confirmar",cancelada:"Cancelada",no_show:"No se presentó"};
         const mostrarPagos=permisos().verPagos;
         const filas=[];

@@ -253,7 +253,7 @@ test("El resumen de dos PDF solo informa. El lote escribe cada estado una vez si
         assert.equal(filas.length,1);
         assert.match(resumen,/120\.000/);
         assert.equal(p.modelo.filas[0].propuestaReserva,null);
-        assert.match(filas[0].detalle,/en Cloudbeds/);
+        assert.equal(filas[0].detalle.split(" · ")[0],ingreso ? "Ingreso registrado en Cloudbeds" : "Confirmada en Cloudbeds");
         assert.equal(filas[0].accion,undefined);
         assert.equal(filas[0].preparar,undefined);
         const opciones = p.cotejo.estadosParaLote();
