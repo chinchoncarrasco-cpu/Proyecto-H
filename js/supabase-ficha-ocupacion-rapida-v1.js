@@ -81,11 +81,11 @@
         }
     }
 
-    function solicitarOcupacion({ antes, tipo, numeroCabana }, limite) {
+    async function solicitarOcupacion({ antes, tipo, numeroCabana }, limite) {
         const contexto = `Reserva · CAB ${numeroCabana}`;
         // Las fichas con detalle lo conservan. Full Day requiere adultos.
         if (antes.adultos || antes.ninos || tipo !== "alojamiento") {
-            return window.HAIKU_DIALOGOS.ocupacion(antes, limite, contexto);
+            return await window.HAIKU_DIALOGOS.ocupacion(antes, limite, contexto);
         }
         const max = limite || 32767;
         return window.HAIKU_DIALOGOS.formulario({

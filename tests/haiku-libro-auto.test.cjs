@@ -741,3 +741,29 @@ test('la burbuja ofrece incorporar un estado verificado y explica cuando requier
   assert.equal(informe.modificadas[0].motivoBurbuja,undefined);
  }
 });
+
+test('El aviso automático resume pendientes anteriores sin volver a consultar ni mezclarlos con las novedades',async()=>{
+    const h=interfaz(async()=>res({libro_actual:{generacion:2},nuevas:[{actual:{...row,id:'n'}}]}),{proyectar:true});
+    let anteriores=null,abiertos=0;
+    h.window.HAIKU_LIBRO_MEMORIA_V1={anteriores:()=>anteriores,abrir:()=>{abiertos++;return true;}};
+    h.window.haikuSesion={usuario:{activo:true},roles:['administrador']};
+    h.window.haikuTienePermiso=()=>true;
+    h.window.HAIKU_LIBRO_CONSULTAS={revalidarCambiosDetectados:async items=>({
+        items:items.map(x=>({...x,accionable:true})),resueltos:[]})};
+    h.emitir('haiku:libro-version-cargada',eventoGoogle(2));await tick();
+    const boton=h.nodos().find(n=>n.className==='haku-libro-auto__memoria');
+    assert.equal(boton.hidden,true);
+    anteriores={revisar:2,listos:3};
+    h.emitir('haiku:memoria-disponible');
+    assert.equal(boton.hidden,false);
+    assert.match(boton.textContent,/anteriores.*2 por revisar.*3 listos/);
+    assert.ok(h.nodos().some(n=>n.textContent==='Incorporar (1)'));
+    assert.equal(h.calls(),1);
+    boton.dispatchEvent({type:'click'});
+    assert.equal(abiertos,1);
+    h.emitir('haiku:memoria-disponible');
+    boton.dispatchEvent({type:'click'});
+    assert.equal(abiertos,1);
+    assert.equal(h.document.body.children.length,0);
+    assert.equal(h.calls(),1);
+});

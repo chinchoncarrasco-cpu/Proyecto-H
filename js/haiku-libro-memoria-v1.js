@@ -26,10 +26,16 @@
                 return false;
             }
         });
+        function publicar(datos){
+            if(modelo===datos)return;
+            modelo=datos;
+            // El aviso consulta los recuentos vigentes sin compartir fichas ni iniciar otra lectura.
+            avisar('haiku:memoria-disponible');
+        }
         function invalidar(){
             revision++;
             w.clearTimeout(programada);programada=undefined;
-            modelo=null;ultima=null;
+            publicar(null);ultima=null;
         }
         function cancelar(){
             invalidar();
@@ -50,7 +56,7 @@
             const id=++revision,lector=libro(),usuario=w.haikuSesion.auth.id,g=lector.estado().generacion;
             const vigente=()=>revision===id&&permitido()&&libro()===lector&&lector.estado().generacion===g&&
                 usuario===w.haikuSesion?.auth?.id;
-            modelo=null;
+            publicar(null);
             // La lista se abre al pulsar. Una actualización posterior puede
             // sustituir esta consulta, pero no la decisión de abrir o volver.
             vista.estado({estado:'revisando',abrir});
@@ -58,7 +64,7 @@
                 if(w.navigator?.onLine===false)throw Error('Sin conexión');
                 const datos=await api().obtenerMemoria(vigente);
                 if(!vigente())return;
-                modelo=datos;
+                publicar(datos);
                 ultima={g,dia:w.HAIKU_LIBRO_DIFERENCIAS_V1.hoyChile()};
                 ultimaVista=Date.now();
                 const total=datos.listos.length+datos.revisar.length;
@@ -79,12 +85,12 @@
             w.clearTimeout(programada);
             programada=w.setTimeout(()=>{void revisar();},espera);
         }
-        function actualizar(){
+        function actualizar(opciones){
             if(!permitido())return;
             // Los guardados en lote pueden producir varias confirmaciones.
             // Invalidar de inmediato y agrupar la comprobación en una lectura.
             invalidar();
-            avisar('haiku:memoria-actualizada');
+            avisar(opciones?.informeCloudbeds?'haiku:memoria-informe':'haiku:memoria-actualizada');
             vista.estado({estado:'revisando'});
             programar(450);
         }
@@ -138,7 +144,15 @@
         w.addEventListener('online',()=>programar(350));
         w.addEventListener('load',sesion,{once:true});
         if(doc.readyState==='complete')sesion();
-        return Object.freeze({actualizar});
+        return Object.freeze({actualizar,
+            anteriores:aviso=>permitido()?modelo?.anteriores?.(aviso)??null:null,
+            abrir(){
+                if(!permitido()||!w.HAIKU_ASISTENTE?.abrir)return false;
+                w.HAIKU_ASISTENTE.abrir();
+                void revisar(true);
+                return true;
+            }
+        });
     }
     if(typeof module!=='undefined')module.exports={instalar};
     if(root.document)root.HAIKU_LIBRO_MEMORIA_V1=instalar(root);

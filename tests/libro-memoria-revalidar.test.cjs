@@ -127,3 +127,81 @@ test('tres adultos y un niño frente a cinco personas conserva la alerta antes d
     assert.equal(corregido.revisionServicios.reservas.length,1);
     assert.equal(corregido.serviciosContexto[0].estado,'faltante');
 });
+
+test('dos desgloses con totales distintos se revisan aunque no haya un cambio de edades declarado',async()=>{
+    for(const texto of ['', 'DEJAR BATAS']){
+        const h=memoria(texto);
+        Object.assign(h.registro.actual,{adultos:3,ninos:1});
+        Object.assign(h.estadia,{adultos:5,ninos:0});
+        const pendiente=await h.revisar();
+        assert.match(pendiente.items[0]?.alertaOcupacion,/4 huéspedes.*5/);
+        assert.equal(pendiente.items[0].accionable,false);
+        assert.deepEqual(pendiente.resueltos,[]);
+        assert.deepEqual(pendiente.revisionServicios.reservas,[]);
+        h.estadia.adultos=4;
+        const corregido=await h.revisar();
+        assert.equal(corregido.items[0]?.alertaOcupacion,undefined);
+        assert.equal(corregido.revisionServicios.reservas.length,texto?1:0);
+        if(!texto)assert.deepEqual(corregido.resueltos,['alta']);
+    }
+});
+
+function salida(dias){
+    const h=memoria('DEJAR BATAS'), r=h.registro;
+    const hoy=new Intl.DateTimeFormat('sv-SE',{timeZone:'America/Santiago'}).format(new Date());
+    const fin=S.sumarDias(hoy,dias), inicio=S.sumarDias(fin,-1);
+    Object.assign(h.estadia,{fecha_ingreso:inicio,fecha_salida:fin,estado_estadia:'hospedada'});
+    h.estadia.reservas.estado_reserva='hospedada';
+    Object.assign(r.actual,{fecha_checkin:inicio,fecha_checkout:fin,estado_operativo:'checked_out'});
+    r.tipo='modificacion';
+    r.anterior={...r.actual,estado_operativo:'hospedada',servicios:[]};
+    r.cambios=[{campo:'estado_operativo',antes:'hospedada',ahora:'checked_out'},
+        {campo:'servicios',antes:[],ahora:r.actual.servicios,operacionesAlta:true}];
+    return h;
+}
+
+test('una nota junto a una salida vencida con H hospedada no oculta el conflicto ni se ofrece para guardar',async()=>{
+    const h=salida(-1);
+    const pendiente=await h.revisar(), item=pendiente.items[0];
+    assert.equal(item.alertaSalida,'El Libro indica salida y en Proyecto H sigue hospedado.');
+    assert.deepEqual(item.revision.motivos,[item.alertaSalida]);
+    assert.equal(item.estado,'revision');
+    assert.equal(item.accionable,false);
+    assert.equal(item.sistema.estado_operativo,'hospedada');
+    assert.deepEqual(item.cambios.map(c=>c.campo),['estado_operativo','servicios']);
+    assert.deepEqual(pendiente.resueltos,[]);
+    assert.deepEqual(pendiente.reservas,[]);
+    assert.deepEqual(pendiente.revisionServicios.reservas,[]);
+    h.estadia.estado_estadia=h.estadia.reservas.estado_reserva='checked_out';
+    h.state.db.notas.push({id:'nota1',texto:'Dejar batas',reserva_id:h.estadia.reserva_id,estadia_id:h.estadia.id});
+    const corregido=await h.revisar();
+    assert.deepEqual(corregido.items,[]);
+    assert.deepEqual(corregido.resueltos,['alta']);
+});
+
+test('la salida de hoy en Chile sigue su flujo habitual aunque incluya una nota',async()=>{
+    const out=await salida(0).revisar();
+    assert.equal(out.items[0].alertaSalida,undefined);
+    assert.equal(out.revisionServicios.reservas.length,1);
+});
+
+test('una salida vencida y una ocupación contradictoria generan un solo caso con ambos motivos',async()=>{
+    const h=salida(-1);
+    Object.assign(h.registro.actual,{adultos:3,ninos:1});
+    h.estadia.adultos=5;
+    const out=await h.revisar(), item=out.items[0];
+    assert.equal(out.total,1);
+    assert.match(item.alertaSalida,/sigue hospedado/);
+    assert.match(item.alertaOcupacion,/4 huéspedes.*5/);
+    assert.deepEqual(item.revision.motivos,[item.alertaSalida,item.alertaOcupacion]);
+    assert.deepEqual(out.revisionServicios.reservas,[]);
+});
+
+test('un alta con salida ya registrada no se reabre por comparar desgloses históricos',async()=>{
+    const h=memoria();
+    Object.assign(h.registro.actual,{estado_operativo:'checked_out',adultos:3,ninos:1});
+    Object.assign(h.estadia,{estado_estadia:'checked_out',adultos:5});
+    const terminado=await h.revisar();
+    assert.deepEqual(terminado.resueltos,['alta']);
+    assert.deepEqual(terminado.items,[]);
+});

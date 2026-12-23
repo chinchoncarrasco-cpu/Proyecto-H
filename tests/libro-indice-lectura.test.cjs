@@ -86,8 +86,11 @@ test('índice de nombres nuevo conserva ausencia de línea base y readonly',asyn
 });
 test('historial de cambios reutiliza el almacén local y no crea otra base ni tabla',()=>{
     const source=fs.readFileSync(path.join(__dirname,'../js/supabase-libro-reserva-v1.js'),'utf8');
-    assert.match(source,/almacen\.get\("cambios_detectados"\)/);
-    assert.match(source,/almacen\.put\(registro, "cambios_detectados"\)/);
+    assert.match(source,/const CLAVE_CAMBIOS = "cambios_detectados"/);
+    assert.match(source,/const clave = nombre => cuenta \? nombre \+ ":" \+ cuenta : nombre/);
+    assert.match(source,/almacen\.get\(clave\(CLAVE_CAMBIOS\)\)/);
+    assert.match(source,/almacen\.put\(registro, clave\(CLAVE_CAMBIOS\)\)/);
+    assert.doesNotMatch(source,/almacen\.put\(registro, "cambios_detectados"\)/);
     assert.match(source,/leerCambiosDetectados/);assert.match(source,/guardarCambiosDetectados/);
     assert.equal((source.match(/indexedDB\.open\("haiku-libro-reserva-local"/g)||[]).length,1);
 });

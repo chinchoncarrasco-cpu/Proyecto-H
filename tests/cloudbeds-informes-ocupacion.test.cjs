@@ -146,3 +146,171 @@ test("Dos tramos con idéntica evidencia y estado distinto conservan la revisió
     hojas[1].reservas.pop();
     assert.equal(ocupacion(cruzar().libro),undefined);
 });
+
+// Ejecuta el mismo analizar() del panel, con documentos sintéticos y lecturas
+// locales. El cliente no ofrece RPC, actualizaciones ni operaciones de escritura.
+function panelCotejo(cambios = {}) {
+    const fs = require("node:fs"), vm = require("node:vm");
+    const r = {...libro, tipo_estadia:"alojamiento", id:"Dic26!C10", adultos:3, ninos:1,
+        coordenadas_origen:{hoja:"Dic26",celda:"C10"}, ...cambios};
+    const estado = {generacion:1,version:"copia-a",cargado:true};
+    const hoja = {hoja:"Dic26",cobertura:{geometria:true},fechas:[entrada,salida],reservas:[r]};
+    const eventos = new Map(), memoria = {avisos:0,actualizar(){this.avisos++;}};
+    const window = {
+        document:{currentScript:{src:"https://example.invalid/js/informes.js"}},
+        fetch:async()=>({ok:true,text:async()=>""}), addEventListener:(e,f)=>eventos.set(e,f),
+        HAIKU_CLOUDBEDS_INFORMES_V1:api, HAIKU_LIBRO_SEMANTICA:require("../js/haiku-libro-semantica-v1.js"),
+        HAIKU_LIBRO_MEMORIA_V1:memoria,
+        HAIKU_LIBRO_RESERVA_V1:{estado:()=>({...estado}),crearLectura:async()=>{
+            const copia = {...estado};
+            return {estado:()=>copia,listarHojas:()=>["Dic26"],consultarHojas:async()=>[hoja]};
+        }},
+        haikuSesion:{auth:{id:"cuenta-a"},usuario:{activo:true}}, haikuTienePermiso:p=>p==="reservas.ver"
+    };
+    vm.runInNewContext(fs.readFileSync(require.resolve("../js/supabase-asistente-cloudbeds-informes-v1.js"),"utf8"),
+        {window, URL, AbortController, setTimeout, clearTimeout});
+    const cliente = {
+        auth:{getSession:async()=>({data:{session:{user:{id:window.haikuSesion.auth.id}}}})},
+        from:()=>({select(){return this;},gte(){return this;},lte(){return this;},in(){return this;},order(){return this;},
+            range:async()=>({data:[]})})
+    };
+    const leer=(filas,archivos=[])=>window.HAIKU_ASISTENTE_CLOUDBEDS_INFORMES_V1.analizar(archivos,cliente,null,[{filas}]);
+    return {r,estado,hoja,memoria,window,cliente,leer,eventos,cotejo:window.HAIKU_CLOUDBEDS_COTEJO_V1};
+}
+
+test("El listado alerta por 4 frente a 5 antes del alta. Solo otro cotejo válido permite levantar el aviso", async () => {
+    const {r, leer, cotejo, memoria, hoja} = panelCotejo();
+    assert.equal(cotejo.consultar(r),null);
+    await leer([{...fila,soloLectura:true}]);
+    const alerta = cotejo.consultar(structuredClone(r));
+    assert.equal(alerta.estado,"conflicto");
+    assert.match(alerta.motivo,/Libro 4.*Cloudbeds 5/);
+    assert.ok(!JSON.stringify(alerta).includes(nombre) && !JSON.stringify(alerta).includes(fila.id));
+    assert.equal(memoria.avisos,1);
+    for (const diferencias of [{titular:"Otros Datos"},{cabana:3},{fecha_checkout:"2026-12-27"},
+        {adultos:4},{coordenadas_origen:{hoja:"Dic26",celda:"D10"}}]) {
+        assert.equal(cotejo.consultar({...r,...diferencias}),null);
+    }
+    const coincide = {...fila,personas:4};
+    for (const filas of [
+        [fila], [{...coincide,tipo:"nota",desdeListado:false}], [{...coincide,id:"9000000000002"}],
+        [{...coincide,estado:"no_show"}],[{...coincide,id:null}],[{...coincide,estado:"cancelada",tipo:"cancelacion"}],
+        [{...coincide,personas:null}],[{...coincide,fullDay:true}],[{...coincide,titular:"Otras Personas"}],
+        [coincide,coincide], [coincide, fila], [coincide,{...coincide,id:"9000000000002"}]
+    ]) await leer(filas);
+    await leer([coincide],[{file:{name:"cortado.xlsx",arrayBuffer:async()=>{throw Error("Incompleto");}}}]);
+    hoja.cobertura.geometria = false;
+    await leer([coincide]);
+    assert.deepEqual(cotejo.consultar(r),alerta);
+    assert.equal(cotejo.revision(),1);
+    assert.equal(memoria.avisos,1);
+    hoja.cobertura.geometria = true;
+    await leer([coincide]);
+    assert.equal(cotejo.consultar(r).estado,"coincide");
+    assert.equal(memoria.avisos,2);
+    assert.equal(cotejo.revision(),2);
+});
+
+test("Si difiere la salida el aviso compara fechas. El Full Day, grupos e identidades dudosas no generan alertas", async () => {
+    const {r,leer,cotejo}=panelCotejo({fecha_checkout:"2026-12-27",noches:3});
+    await leer([fila]);
+    assert.equal(cotejo.consultar(r).estado,"conflicto");
+    assert.match(cotejo.consultar(r).motivo,/Libro .*27-12-2026.*Cloudbeds .*26-12-2026/);
+    for (const cambios of [{tipo_estadia:"full_day",fecha_checkout:entrada,noches:0},
+        {huespedes_grupo:8},{geometria_inequivoca:false},{ocupacion_contradictoria:true},{titular:"Otra Persona"}]) {
+        const p=panelCotejo(cambios);
+        await p.leer([fila]);
+        assert.equal(p.cotejo.consultar(p.r),null);
+        assert.equal(p.memoria.avisos,0);
+    }
+});
+
+test("Cotejos aislados por cuenta, autorización, generación y versión del Libro", async () => {
+    for (const cambiar of [p=>p.estado.generacion++,p=>p.estado.version="copia-b",p=>p.window.haikuSesion.auth.id="b",
+        p=>p.window.haikuTienePermiso=()=>false,p=>p.eventos.get("haiku:memoria-fin-sesion")(),
+        p=>p.eventos.get("haiku:libro-cambio")()]) {
+        const p=panelCotejo();
+        await p.leer([fila]);
+        assert.equal(p.cotejo.consultar(p.r).estado,"conflicto");
+        cambiar(p);
+        assert.equal(p.cotejo.consultar(p.r),null);
+        assert.equal(p.cotejo.revision(),2);
+    }
+});
+
+test("El listado horizontal leído por el panel solo aporta el cotejo de una alta con Proyecto H disponible", async () => {
+    const cab=[entrada,"Web","-",fila.id,"Cabaña Dos|Ambientes (8)","Amalia|Robles","120000.0","0.0","120000.0","100840.0","2","5"];
+    const estado=[salida,"Confirmed","-","-","0","Yes","Base","Base","-","-"];
+    const {filas}=api.parsearPDF([pagina(1,3,null),pagina(2,3,0,[cab]),pagina(3,3,1,[estado])],"sintetico.pdf");
+    const p=panelCotejo();
+    const from=p.cliente.from;
+    p.cliente.from=()=>{throw Error("Proyecto no disponible");};
+    await p.leer(filas);
+    assert.equal(p.cotejo.consultar(p.r),null);
+    p.cliente.from=tabla=>({...from(), range:async()=>({data:tabla==="reserva_estadias"?[{
+        id:"e",reserva_id:"r",fecha_ingreso:entrada,fecha_salida:salida,estado_estadia:"confirmada",
+        cabanas:{numero:8},reservas:{id:"r",titular_nombre:nombre,cloudbeds_id:fila.id,estado_reserva:"confirmada"}
+    }]:[]})});
+    await p.leer(filas);
+    assert.equal(p.cotejo.consultar(p.r),null);
+    p.cliente.from=from;
+    const informe=await p.leer(filas);
+    assert.equal(informe.filas[0].propuestaReserva,null);
+    assert.equal(p.cotejo.consultar(p.r).estado,"conflicto");
+    assert.equal(p.memoria.avisos,1);
+    const igual=panelCotejo({adultos:4});
+    await igual.leer(filas);
+    assert.equal(igual.cotejo.consultar(igual.r),null);
+    assert.equal(igual.memoria.avisos,0);
+    await p.leer([{...filas[0],personas:4}]);
+    assert.equal(p.cotejo.consultar(p.r).estado,"conflicto");
+    await p.leer([{...fila,personas:4,resumenReservas:undefined}]);
+    assert.equal(p.cotejo.consultar(p.r).estado,"conflicto");
+});
+
+test("Una coincidencia queda invalidada ante referencias ambiguas, sin afectar a otras estadías o alertas", async () => {
+    const igual={...fila,personas:4};
+    const otra={...igual,id:"9000000000002"};
+    for (const nuevas of [[igual,otra],[otra,igual],[igual,fila],[otra],
+        [igual,{...otra,salida:"2026-12-27",noches:3}]]) {
+        const p=panelCotejo();
+        const siguiente={...p.r,fecha_checkin:"2026-12-28",fecha_checkout:"2026-12-30",
+            coordenadas_origen:{hoja:"Dic26",celda:"K10"},id:"Dic26!K10"};
+        p.hoja.reservas.push(siguiente);
+        p.hoja.fechas.push(siguiente.fecha_checkin,siguiente.fecha_checkout);
+        await p.leer([igual,{...igual,id:"9000000000003",entrada:siguiente.fecha_checkin,salida:siguiente.fecha_checkout}]);
+        assert.equal(p.cotejo.consultar(p.r).estado,"coincide");
+        await p.leer(nuevas);
+        assert.equal(p.cotejo.consultar(p.r),null);
+        assert.equal(p.cotejo.consultar(siguiente).estado,"coincide");
+        assert.equal(p.memoria.avisos,2);
+    }
+    const p=panelCotejo();
+    await p.leer([igual]);
+    await p.leer([{...otra,personas:5}]);
+    assert.equal(p.cotejo.consultar(p.r).estado,"conflicto");
+    await p.leer([igual,otra]);
+    await p.leer([igual]);
+    assert.equal(p.cotejo.consultar(p.r).estado,"conflicto");
+    await p.leer([otra]);
+    assert.equal(p.cotejo.consultar(p.r).estado,"coincide");
+});
+
+test("Una consulta que llegó tarde no borra la discrepancia de una lectura posterior", async () => {
+    const p=panelCotejo();
+    let terminar;
+    const pausa = new Promise(resolve=>{terminar=resolve;});
+    const crear = p.window.HAIKU_LIBRO_RESERVA_V1.crearLectura;
+    let primera=true;
+    p.window.HAIKU_LIBRO_RESERVA_V1.crearLectura=async()=>{
+        const copia=await crear();
+        if(primera){primera=false;await pausa;}
+        return copia;
+    };
+    const previa=p.leer([{...fila,personas:4}]);
+    await p.leer([fila]);
+    terminar();
+    await previa;
+    assert.equal(p.cotejo.consultar(p.r).estado,"conflicto");
+    assert.equal(p.memoria.avisos,1);
+});

@@ -184,7 +184,126 @@
         return data.session.user.id;
     }
 
-    async function analizar(archivos, cliente, avance, documentos = []) {
+    // Referencias de esta pestaña para las altas del Libro. No conservar las
+    // filas, nombres, identificadores del informe ni el contenido de las celdas.
+    const cotejos = new Map();
+    let alcance, revision = 0, secuencia = 0, sesion = 0;
+    function descartarCotejos() {
+        sesion++;
+        if (cotejos.size) revision++;
+        cotejos.clear();
+        alcance = null;
+    }
+    root.addEventListener?.("haiku:memoria-fin-sesion", descartarCotejos);
+    root.addEventListener?.("haiku:libro-cambio", descartarCotejos);
+
+    function vigenteCotejo(autor, fuente) {
+        const actual = root.HAIKU_LIBRO_RESERVA_V1?.estado?.();
+        return autor && autor === root.haikuSesion?.auth?.id && root.haikuSesion.usuario?.activo === true &&
+            permisos().verReservas && fuente?.cargado && fuente.version && actual?.cargado &&
+            fuente.version === actual.version && Number.isInteger(fuente.generacion) && fuente.generacion === actual.generacion;
+    }
+    // Discriminador local adicional a la versión, coordenadas y estadía.
+    function marca(texto) {
+        let n = 2166136261;
+        for (const c of String(texto)) n = Math.imul(n ^ c.codePointAt(0), 16777619);
+        return n;
+    }
+    const celda = origen => origen?.hoja && origen.celda ? origen.hoja + "!" + origen.celda : null;
+    function claveCotejo(r) {
+        const id = celda(r?.coordenadas_origen);
+        if (!id || r.id && r.id !== id || !r.titular || !r.cabana || !r.fecha_checkin || !r.fecha_checkout ||
+            !r.geometria_inequivoca || r.continuidad_mensual_por_revisar || r.ocupacion_contradictoria ||
+            r.huespedes_grupo || r.reparto_grupo || ["full_day", "fullday"].includes(r.tipo_estadia) ||
+            ["cancelada", "no_show", "checked_out"].includes(informes.estado(r.estado_operativo))) return null;
+        return JSON.stringify([id, r.cabana, r.fecha_checkin, r.fecha_checkout,
+            root.HAIKU_LIBRO_SEMANTICA.totalPersonas(r), marca(informes.normalizar(r.titular))]);
+    }
+    function consultar(reservaLibro) {
+        if (!alcance) return null;
+        if (!vigenteCotejo(alcance.autor, alcance)) {
+            descartarCotejos();
+            return null;
+        }
+        return cotejos.get(claveCotejo(reservaLibro))?.resultado || null;
+    }
+    root.HAIKU_CLOUDBEDS_COTEJO_V1 = Object.freeze({ consultar, revision: () => revision });
+
+    function evaluarCotejo(f, r) {
+        const semantica = root.HAIKU_LIBRO_SEMANTICA;
+        if (f.continuidadLibroPendiente || f.proyecto?.estado !== "falta" ||
+            !["dato_distinto", "coincide"].includes(f.libro?.estado) || f.cabana !== r.cabana ||
+            !semantica.mismaPersona(f.titular, r.titular)) return null;
+        const diferencias = lista(f.libro.diferencias);
+        const fechas = diferencias.find(d => d.campo === "fechas");
+        if (fechas) return {estado: "conflicto", motivo: "Fechas distintas. Libro " + fechas.fuente + " · Cloudbeds " + fechas.cloudbeds};
+        const total = semantica.totalPersonas(r);
+        if (!Number.isSafeInteger(total) || total < 1 || !Number.isSafeInteger(f.personas) || f.personas < 1 ||
+            f.entrada !== r.fecha_checkin || f.salida !== r.fecha_checkout) return null;
+        // El PDF horizontal y el listado clásico solo sirven para alertar.
+        if (total === f.personas) return !f.soloLectura && f.resumenReservas ? {estado: "coincide"} : null;
+        if (!diferencias.some(d => d.campo === "huéspedes")) return null;
+        return {estado: "conflicto", motivo: "Huéspedes distintos. Libro " + total + " · Cloudbeds " + f.personas};
+    }
+    function registrarCotejos(filas, libro, autor, turno) {
+        const fuente = libro?.estado, semantica = root.HAIKU_LIBRO_SEMANTICA;
+        if (!filas.some(f => f.desdeListado && f.tipo === "reserva") || !semantica?.totalPersonas ||
+            !semantica.consolidarEstadiasMensuales || !semantica.mismaPersona ||
+            !vigenteCotejo(autor, fuente)) return;
+        const reservas = libro.hojas.flatMap(h => lista(h.reservas));
+        const porCelda = new Map(), nuevos = new Map();
+        for (const r of semantica.consolidarEstadiasMensuales(reservas)) {
+            const id = celda(r.coordenadas_origen);
+            if (id) porCelda.set(id, porCelda.has(id) ? null : r);
+        }
+        for (const f of filas) {
+            if (f.tipo !== "reserva" || !f.desdeListado || !informes.idCloudbeds(f.id) || !f.entrada || !f.salida ||
+                f.multiple || f.fullDay || !["confirmada","pendiente","hospedada"].includes(f.estado)) continue;
+            if (f.identidadCompartida || f.conflicto || f.repetida) {
+                // El comparador no asigna una celda si hay varias referencias.
+                // Localizar solo los posibles positivos que dejan de ser seguros.
+                for (const posible of porCelda.values()) {
+                    if (!posible || posible.cabana !== f.cabana ||
+                        (posible.fecha_checkin !== f.entrada && posible.fecha_checkout !== f.salida) ||
+                        !semantica.mismaPersona(f.titular, posible.titular)) continue;
+                    const clave = claveCotejo(posible);
+                    if (clave) nuevos.set(clave, null);
+                }
+                continue;
+            }
+            const r = porCelda.get(celda(f.libro?.origen));
+            if (!r) continue;
+            const clave = claveCotejo(r);
+            const resultado = clave && evaluarCotejo(f, r);
+            if (!resultado) continue;
+            // Dos filas distintas para la misma estadía no desempatan por orden.
+            nuevos.set(clave, nuevos.has(clave) ? null : {referencia: marca(f.id), resultado: Object.freeze(resultado)});
+        }
+        if (!nuevos.size) return;
+        if (alcance && !vigenteCotejo(alcance.autor, alcance)) descartarCotejos();
+        let cambio = false;
+        for (const [clave, nuevo] of nuevos) {
+            const previo = cotejos.get(clave);
+            if (previo?.turno > turno) continue;
+            let siguiente = nuevo;
+            if (!nuevo || previo?.referencia != null && previo.referencia !== nuevo.referencia) {
+                // Una referencia distinta no resuelve una advertencia. Si hay
+                // ambigüedad, invalidar el positivo y no revivirlo con una lectura tardía.
+                siguiente = previo?.resultado?.estado === "conflicto" ? previo :
+                    nuevo?.resultado.estado === "conflicto" ? nuevo : null;
+            }
+            cotejos.set(clave, {...siguiente, turno});
+            if (previo?.resultado?.estado !== siguiente?.resultado.estado || previo?.resultado?.motivo !== siguiente?.resultado.motivo) cambio = true;
+        }
+        alcance = {autor, generacion: fuente.generacion, version: fuente.version, cargado: true};
+        if (!cambio) return;
+        revision++;
+        // Una vista de pendientes que se esté cerrando no invalida el informe.
+        try { root.HAIKU_LIBRO_MEMORIA_V1?.actualizar?.({informeCloudbeds:true}); } catch (_) {}
+    }
+
+    async function analizar(archivos, cliente, avance, documentos = [], nuevoInforme = false) {
+        const turno = ++secuencia, inicio = sesion;
         void cargarEstilos().catch(() => {});
         const autor = await usuario(cliente);
         const acceso = permisos();
@@ -255,6 +374,7 @@
                 }
             }catch(error){for(const f of conComprobantes){f.pagosLibroPreparados=[];f.revisionPagosLibro=[error?.message||"No se pudo preparar el pago con el Libro."];}}
         }
+        if (nuevoInforme && inicio === sesion && !errores.length) registrarCotejos(comparadas, libro, autor, turno);
         return { documentos, errores, filas: comparadas, preparacionPagosLibro,
             proyectoDisponible: proyecto?.disponible === true, hojas: (libro?.hojas || []).map(h => h.hoja),
             autor, fuenteLibro: libro?.estado };
@@ -1204,5 +1324,10 @@
         contenedor.replaceChildren(anfitrion);
     }
 
-    root.HAIKU_ASISTENTE_CLOUDBEDS_INFORMES_V1 = Object.freeze({ analizar, montar });
+    // Las revalidaciones internas de informes abiertos no deben sustituir un
+    // listado más reciente ni trasladar un cotejo a otra cuenta o copia del Libro.
+    root.HAIKU_ASISTENTE_CLOUDBEDS_INFORMES_V1 = Object.freeze({
+        analizar: (archivos, cliente, avance, documentos) => analizar(archivos, cliente, avance, documentos, true),
+        montar
+    });
 })(window);
