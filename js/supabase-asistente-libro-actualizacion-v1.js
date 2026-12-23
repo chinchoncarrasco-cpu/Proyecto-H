@@ -309,6 +309,7 @@
     function detallePendiente(item,generacion,fechasVisibles){
         if(item.alertaSalida)return '<p><strong>'+escapar(motivoRevision(item))+'</strong></p><p>Comprueba la salida en la ficha y vuelve a revisar el Libro.</p>';
         if(item.alertaOcupacion)return '<p><strong>'+escapar(item.alertaOcupacion)+'</strong></p><p>Revisa la ocupación en la ficha y vuelve a comprobar el Libro. Los demás cambios se conservan.</p>';
+        if(item.alertaMemoria)return '<p><strong>'+escapar(item.alertaMemoria)+'</strong></p>';
         const e=explicarPendiente(item,generacion,fechasVisibles);
         const c=item.contexto,avisos=lista(c?.avisos),hechos=lista(c?.hechos);
         const pendienteFuente=avisos.find(x=>['libro_no_verificado','cancelada_en_libro'].includes(x.codigo));
@@ -711,6 +712,8 @@
     }
     const claveReservaAviso=r=>JSON.stringify([r?.id,normalizar(r?.titular),normalizar(r?.rut_documento),
         Number(r?.cabana),r?.fecha_checkin,r?.fecha_checkout]);
+    const operacionLista=(x,permiso)=>x.estado==='faltante'&&x.ingresoPendiente&&x.canonico&&
+        Boolean(x.item_id)&&root.haikuTienePermiso?.(permiso)===true;
     function clasificarIncorporacionAviso(pendientes,{incluirListos=false}={}) {
         const listos=[],porRevisar=[],operacionesListas=[],reservasListas=[];
         const seleccion=new Set();
@@ -724,8 +727,7 @@
                 if(!x.ingresoPendiente||!x.reserva?.id||!x.canonico)continue;
                 const firma=claveReservaAviso(x.reserva);
                 if(!operaciones.has(firma))operaciones.set(firma,[]);
-                operaciones.get(firma).push({tipo,detalle:x,listo:x.estado==='faltante'&&Boolean(x.item_id)&&
-                    root.haikuTienePermiso?.(permiso)===true});
+                operaciones.get(firma).push({tipo,detalle:x,listo:operacionLista(x,permiso)});
             }
         }
         for(const item of lista(pendientes.items)){
@@ -860,7 +862,15 @@
                 const api=root.HAIKU_LIBRO_CONSULTAS;
                 if(!estado.inicial)estado.inicial=await estado.cache.obtener(informe,{revalidar:true});
                 if((alcance?.cuenta||alcance?.automatico)&&!estado.reservasTerminadas&&!estado.plan&&!estado.recibos.length){
-                    const items=registrosBurbuja(lista(estado.inicial.items));
+                    const cuenta=alcance.cuenta||alcance.autor;
+                    let alertas;
+                    try{
+                        alertas=await revisionesCuenta(cuenta,estado.inicial);
+                    }catch(_){
+                        throw Object.assign(Error('No pude comprobar los pendientes de tu cuenta. Vuelve a comprobar el Libro.'),{haikuConflictoDatos:true});
+                    }
+                    if(alertas)await validarSesion();
+                    const items=registrosBurbuja(lista(estado.inicial.items),estado.inicial,alertas);
                     const {incorporacion}=clasificarIncorporacionAviso({...estado.inicial,items});
                     // La misma selección puede volver en otro orden. Nunca ampliar
                     // ni reducir en silencio lo que la persona acaba de confirmar.
@@ -1015,7 +1025,8 @@
     }
     const revisionCotejo=()=>root.HAIKU_CLOUDBEDS_COTEJO_V1?.revision?.()??0;
     const fuentesAviso=new WeakMap();
-    const motivoRevision=item=>[item.alertaSalida,item.alertaOcupacion,item.alertaCloudbeds].filter(Boolean).join(' ');
+    const motivoRevision=item=>[item.alertaSalida,item.alertaOcupacion,item.alertaCloudbeds,
+        !item.alertaSalida&&!item.alertaCloudbeds&&item.alertaMemoria,item.alertaServicio].filter(Boolean).join(' ');
     function cotejarAlta(item){
         if(item.tipo!=='nueva'||!item.actual||!permisoMemoria())return item;
         let cotejo;
@@ -1023,8 +1034,47 @@
         if(cotejo?.estado==='conflicto')return {...item,alertaCloudbeds:cotejo.motivo||'El Libro y Cloudbeds difieren.'};
         return item;
     }
-    function registrosBurbuja(registros) {
-        const items=lista(registros).map(cotejarAlta);
+    function revisionesCuenta(cuenta,pendientes){
+        if(cuenta&&permisoMemoria())return root.HAIKU_LIBRO_MEMORIA_CUENTA_V1?.consultarRevisiones?.(root,cuenta,lista(pendientes.items));
+    }
+    function listasDeServicios(detalles){
+        const listos=new Map();
+        for(const x of lista(detalles)){
+            if(!x.reserva?.id||!x.servicio?.concepto||!operacionLista(x,'servicios.crear'))continue;
+            const clave=claveReservaAviso(x.reserva);
+            if(!listos.has(clave))listos.set(clave,[]);
+            listos.get(clave).push(x);
+        }
+        return listos;
+    }
+    function registrosBurbuja(registros,pendientes={},alertas) {
+        // Una operación que exige revisión puede carecer de ingresoPendiente
+        // precisamente porque ya existe un servicio con datos distintos.
+        const ambito=new Set(lista(pendientes.revisionServicios?.reservas).map(claveReservaAviso));
+        const dudas=new Set();
+        // Conservar la incorporación parcial de prestaciones independientes.
+        // Un jacuzzi completo puede registrarse si falta agendar otro servicio.
+        // Una nota sola jamás habilita esa excepción, ni se aplica a diferencias
+        // con servicios ya registrados.
+        const servicios=listasDeServicios(pendientes.serviciosContexto);
+        for(const [detalles,permiso] of [[pendientes.serviciosContexto,'servicios.crear'],[pendientes.notasContexto,'notas.gestionar']]){
+            for(const x of lista(detalles)){
+                if(!x.canonico||!x.reserva?.id||x.estado==='en_sistema')continue;
+                const clave=claveReservaAviso(x.reserva);
+                if(!ambito.has(clave)||operacionLista(x,permiso))continue;
+                const concepto=normalizar(x.servicio?.concepto);
+                if(permiso==='servicios.crear'&&x.estado==='revisar'&&x.ingresoPendiente&&concepto&&
+                    servicios.get(clave)?.every(y=>y.item_id!==x.item_id&&normalizar(y.servicio?.concepto)!==concepto))continue;
+                dudas.add(clave);
+            }
+        }
+        const items=lista(registros).map(cotejarAlta).map(item=>{
+            const alertaMemoria=alertas?.get(item.actual?.id);
+            if(alertaMemoria)return {...item,alertaMemoria};
+            if(item.retirosServicios?.length)return {...item,alertaServicio:'Verificar cambio de servicio'};
+            if(dudas.has(claveReservaAviso(item.actual)))return {...item,alertaServicio:'Servicio o nota por revisar'};
+            return item;
+        });
         // Una nota y un alta de la misma estadía no deben eludir una alerta.
         const bloqueadas=new Set(items.filter(motivoRevision).map(i=>claveReservaAviso(i.actual||i.anterior)));
         return items.flatMap(item => {
@@ -1038,8 +1088,8 @@
             return cambios.length === originales.length ? [item] : [{...item, cambios, accionable:false, requiereInformeCompleto:true}];
         });
     }
-    function proyectarBurbuja(resultado, registros, opciones) {
-        const visibles = registrosBurbuja(registros);
+    function proyectarBurbuja(resultado, registros, opciones, pendientes, alertas) {
+        const visibles = registrosBurbuja(registros,pendientes,alertas);
         if (!visibles.length) return null;
         const aviso = proyectarPendientesAviso(resultado, visibles.map(item=>({...item})), opciones);
         aviso.soloNovedades = true;
@@ -1065,7 +1115,7 @@
             esAdministrador()&&root.haikuTienePermiso?.('reservas.ver')===true);
     }
     function resumenMemoria(pendientes,hoy){
-        const registros=registrosBurbuja(lista(pendientes.items));
+        const registros=registrosBurbuja(lista(pendientes.items),pendientes);
         const listos=[],revisar=[],grupos=new Set(),posibles=new Map();
         let incompleto=false;
         for(const item of registros){
@@ -1265,12 +1315,13 @@
             const cache = burbuja ? crearCachePendientes({soloAviso:true,consultarHistorialYFinanzas:false}) : cachePendientesCompartida;
             const [pendientes]=await Promise.all([cache.obtener(resultado),comprobacionAbonos]);
             if (!burbuja) registroLeido.set(resultado,pendientes.registrosAviso);
-            const aviso=proyectar(resultado,pendientes.registrosAviso,{resueltos:lista(pendientes.resueltos).length>0});
+            const alertas=burbuja?await revisionesCuenta(cuenta,pendientes):null;
+            const aviso=proyectar(resultado,pendientes.registrosAviso,{resueltos:lista(pendientes.resueltos).length>0},pendientes,alertas);
             if (!aviso) return null;
             if(burbuja&&cuenta!==root.haikuSesion?.auth?.id)return null;
             const fuente={cuenta,version:root.HAIKU_LIBRO_RESERVA_V1?.estado?.().version,revisionCotejo:revisionCotejo()};
             if(burbuja&&permisoMemoria())fuentesAviso.set(aviso,fuente);
-            const alcance = burbuja ? {...pendientes, items:registrosBurbuja(pendientes.items)} : pendientes;
+            const alcance = burbuja ? {...pendientes, items:registrosBurbuja(pendientes.items,pendientes,alertas)} : pendientes;
             const {incorporacion,seleccion,porRevisar}=clasificarIncorporacionAviso(alcance);
             incorporacion.pendientes=burbuja ? [] : listarPendientesIngreso(resultado,porRevisar);
             if(burbuja){

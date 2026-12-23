@@ -576,8 +576,12 @@
             'No pudimos comprobar los pendientes del Libro.');
         const {listos,revisar,sincronizacion:sync}=datos;
         const parcial=datos.incompleto||sync&&(sync.estado!=='cuenta'||sync.sinCoincidencia>0);
-        const advertencia=parcial?(sync?.estado==='local'?'Solo se revisó este equipo. Falta sincronizar con tu cuenta.':
-            'Revisión parcial. Quedan cambios por comprobar.'):'';
+        let advertencia='';
+        if(sync?.estado==='local')advertencia='Solo se revisó este equipo. Falta sincronizar con tu cuenta.';
+        else if(sync?.sinCoincidencia>0){
+            const cantidad=sync.sinCoincidencia===1?'1 ficha':sync.sinCoincidencia+' fichas';
+            advertencia='Revisión parcial. No pude identificar '+cantidad+' en esta copia del Libro. Actualiza el Libro y vuelve a comprobar.';
+        }else if(parcial)advertencia='Revisión parcial. Quedan cambios por comprobar.';
         if(!listos.length&&!revisar.length)return mensaje(advertencia||'Sin pendientes en la copia revisada.');
         // Conservar la identidad del resultado, su alcance y su validación
         // de cuenta, versión y contenido. Las revisiones nunca entran al lote.
@@ -700,7 +704,7 @@
             const listos=lista(incorporacion?.listos),pendientesIniciales=lista(incorporacion?.pendientes);
             const automatico=resultado?.soloNovedades&&!resultado.desdeMemoria;
             const novedades=automatico?[...lista(resultado.nuevas),...lista(resultado.modificadas)]:[];
-            const alertas=novedades.filter(x=>x.alertaOcupacion||x.alertaSalida||x.alertaCloudbeds);
+            const alertas=novedades.filter(x=>x.alertaOcupacion||x.alertaSalida||x.alertaCloudbeds||x.alertaMemoria||x.alertaServicio);
             const vistaAviso=nodo(toast,'div','haku-libro-auto__aviso-incorporado');
             const marca=nodo(vistaAviso,'strong','haku-libro-auto__marca',
                 consulta||automatico?'Haku · Libro de Reserva':resultado?.desdeMemoria?'Haku · Pendientes del Libro':incorporacion?'Haku · Libro de Reserva':'Haku');
@@ -1005,7 +1009,7 @@
             let vistaFechas;
             const revisiones=datos?lista(datos.revisar):listos.length?alertas.map(x=>({
                 titular:x.actual.titular,cabana:x.actual.cabana,entrada:x.actual.fecha_checkin,salida:x.actual.fecha_checkout,
-                detalle:x.motivoBurbuja||x.alertaOcupacion||x.alertaSalida||x.alertaCloudbeds
+                detalle:x.motivoBurbuja||x.alertaOcupacion||x.alertaSalida||x.alertaCloudbeds||x.alertaMemoria||x.alertaServicio
             })):[];
             if (burbuja) {
                 const resumido=listos.length||pendientesIniciales.length||revisiones.length;

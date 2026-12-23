@@ -507,3 +507,115 @@ test('Un cambio de informe o una discrepancia sobrevenida detiene la selección 
         assert.deepEqual(s.escritos,[]);
     }
 });
+
+function notaConServicio(estado='en_sistema',ingresoPendiente=false){
+    const s=entorno(),ficha=alta(7),reserva=ficha.actual;
+    s.cambios={modificadas:[{...ficha,cambios:[{campo:'servicios',antes:[],ahora:[],operacionesAlta:true}]}]};
+    s.ajuste=x=>({...x,sistema:{estado_operativo:'hospedada'},accionable:false,estado:'revision'});
+    s.api=s.abrir();
+    s.servicio={reserva,canonico:true,item_id:'s1',estado,ingresoPendiente};
+    const consultas=s.w.HAIKU_LIBRO_CONSULTAS,revalidar=consultas.revalidarCambiosDetectados;
+    consultas.revalidarCambiosDetectados=async xs=>({...await revalidar(xs),
+        revisionServicios:{reservas:[reserva]},serviciosContexto:[s.servicio],
+        notasContexto:[{reserva,canonico:true,item_id:'n1',estado:'faltante',ingresoPendiente:true,texto:'Dejar batas'}]});
+    s.w.HAIKU_LIBRO_CONFIRM_CANCEL_FIX_V4={crearIncorporacionAviso:()=>async()=>{
+        s.escritos.push('n1');
+        return {ok:true,notas_creadas:1};
+    }};
+    return s;
+}
+for(const [estado,ingreso] of [['revisar',true],['revisar',false],['diferente',false]]){
+    test(`Una nota lista no oculta un servicio en duda (${estado}, ingreso pendiente ${ingreso})`,async()=>{
+        const s=notaConServicio(estado,ingreso);
+        const memoria=await s.api.obtenerMemoria(),automatico=await s.api.obtenerResultadoAviso({soloBurbuja:true});
+        assert.equal(memoria.listos.length,0);
+        assert.deepEqual(Array.from(memoria.revisar,x=>x.cabana),[7]);
+        assert.equal(memoria.seleccionar(['l0']),null);
+        assert.equal(s.api.puedeIncorporar(automatico),false);
+        assert.equal(automatico.incorporacion.operacionesListas.length,0);
+        assert.deepEqual(s.escritos,[]);
+    });
+}
+test('Una nota lista con el servicio ya registrado se ofrece en ambos accesos, sin duplicar el servicio',async()=>{
+    const s=notaConServicio(),m=await s.api.obtenerMemoria();
+    assert.deepEqual(cabanas(m),[7]);
+    assert.equal(m.revisar.length,0);
+    for(const aviso of [m.seleccionar([m.listos[0].clave]),await s.api.obtenerResultadoAviso({soloBurbuja:true})]){
+        assert.equal(s.api.puedeIncorporar(aviso),true);
+        assert.deepEqual(Array.from(aviso.incorporacion.operacionesListas,x=>x.id),['n1']);
+    }
+    assert.deepEqual(s.escritos,[]);
+});
+test('Al confirmar una nota, un conflicto nuevo en el servicio detiene tanto memoria como el aviso automático',async()=>{
+    for(const automatico of [false,true]){
+        const s=notaConServicio(),m=await s.api.obtenerMemoria();
+        const aviso=automatico?await s.api.obtenerResultadoAviso({soloBurbuja:true}):m.seleccionar([m.listos[0].clave]);
+        assert.equal(s.api.puedeIncorporar(aviso),true);
+        s.servicio.estado='diferente';
+        await assert.rejects(s.api.incorporarDesdeAviso(aviso),e=>e.haikuConflictoDatos===true);
+        assert.deepEqual(s.escritos,[]);
+    }
+});
+
+test('Una revisión sin detalle llega una sola vez a ambos equipos y queda fuera del lote',async()=>{
+    const {abrir,datos,existentes}=dosEquipos();
+    const origen=abrir([1]),destino=abrir([1,2]);
+    origen.ajuste=x=>({...x,requiereInformeCompleto:true,accionable:false});
+    await origen.api.obtenerMemoria();
+    for(const equipo of [destino,abrir(),destino]){
+        const m=await equipo.api.obtenerMemoria();
+        assert.deepEqual(cabanas(m),[2]);
+        assert.deepEqual(Array.from(m.revisar,x=>x.cabana),[1]);
+        assert.match(m.revisar[0].detalle,/detalle del cambio/);
+        assert.equal(m.sincronizacion.sinCoincidencia,0);
+        assert.deepEqual(Array.from(m.seleccionar(['l0']).incorporacion.reservasListas),['Dic26!C2']);
+        assert.deepEqual(equipo.escritos,[]);
+    }
+    existentes.add('Dic26!C1');
+    assert.equal((await abrir().api.obtenerMemoria()).revisar.length,0);
+    assert.equal(datos.get('u').size,3);
+});
+test('Un conflicto encontrado al cargar el informe frena el lote abierto en otro PC, incluso tras recargar',async()=>{
+    const {abrir,envios}=dosEquipos(),a=abrir([1,2]),b=abrir();
+    const m=await a.api.obtenerMemoria();
+    const seleccion=m.seleccionar(['l0','l1']),aviso=await a.api.obtenerResultadoAviso({soloBurbuja:true});
+    b.w.HAIKU_CLOUDBEDS_COTEJO_V1={consultar:r=>r.cabana===1?{estado:'conflicto',motivo:'Libro 4, informe 5'}:null};
+    const conInforme=await b.api.obtenerMemoria();
+    assert.deepEqual(cabanas(conInforme),[2]);
+    assert.match(conInforme.revisar[0].detalle,/Libro 4, informe 5/);
+    for(const lote of [seleccion,aviso]){
+        await assert.rejects(a.api.incorporarDesdeAviso(lote),e=>e.haikuConflictoDatos===true);
+        assert.deepEqual(a.escritos,[]);
+    }
+    for(const equipo of [a,abrir(),abrir([1])]){
+        const despues=await equipo.api.obtenerMemoria();
+        assert.deepEqual(cabanas(despues),[2]);
+        assert.equal(despues.revisar.length,1);
+        assert.match(despues.revisar[0].detalle,/informe anterior/);
+        assert.equal(despues.revisar[0].cabana,1);
+    }
+    const automatico=await a.api.obtenerResultadoAviso({soloBurbuja:true});
+    assert.deepEqual(Array.from(automatico.incorporacion.reservasListas),['Dic26!C2']);
+    assert.match(automatico.nuevas.find(x=>x.actual.cabana===1).motivoBurbuja,/informe anterior/);
+    assert.doesNotMatch(JSON.stringify(envios),/Libro 4|informe 5|Prueba|PAX/);
+    a.w.HAIKU_CLOUDBEDS_COTEJO_V1={consultar:()=>({estado:'coincide'})};
+    assert.deepEqual(cabanas(await a.api.obtenerMemoria()),[1,2]);
+});
+test('La salida de ayer sigue visible tras cinco días y desaparece al cerrar la estadía',async()=>{
+    const {abrir,existentes}=dosEquipos(),a=abrir(),b=abrir();
+    a.cambios={nuevas:[{actual:a.filas[0]}]};
+    for(const e of [a,b]){
+        Object.assign(e.filas[0],{fecha_checkin:'2026-12-19',fecha_checkout:'2026-12-21',estado_operativo:'checked_out'});
+        e.ajuste=x=>({...x,alertaSalida:'Aún figura hospedado',sistema:{estado_operativo:'hospedada'},accionable:false});
+    }
+    assert.equal((await a.api.obtenerMemoria()).revisar.length,1);
+    b.hoy='2026-12-26';
+    for(let i=0;i<2;i++){
+        const m=await b.api.obtenerMemoria();
+        assert.deepEqual(cabanas(m),[]);
+        assert.equal(m.revisar.length,1);
+        assert.equal(m.revisar[0].detalle,'Aún figura hospedado');
+    }
+    existentes.add(a.filas[0].id);
+    assert.equal((await b.api.obtenerMemoria()).revisar.length,0);
+});

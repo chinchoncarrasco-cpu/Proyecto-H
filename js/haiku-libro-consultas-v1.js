@@ -3371,6 +3371,17 @@
     async function revalidarCambiosDetectados(registros,cliente,{generacion}={}){
         let lista=(Array.isArray(registros)?registros:[]).map(r=>r.tipo==='modificacion'||r.tipo==='nueva'&&r.cambios?.length?
             {...r,cambios:cambiosGlosaHistorica(r)}:r);
+        // Una marca antigua sin detalle no demuestra ni un alta ni una baja.
+        // Contrastar sólo la evidencia tipada que aún figura en la ficha.
+        // Estas comparaciones nunca son instrucciones para escribir.
+        for(const r of lista){
+            if(!r.alertaMemoria||r.tipo!=='modificacion'||r.cambios.length||!r.actual)continue;
+            const f=r.actual;
+            r.cambios=[];
+            if(f.notas_importantes?.length)r.cambios.push({campo:'notas_importantes',ahora:f.notas_importantes});
+            if(f.servicios?.length||f.menciones_servicio?.length)
+                r.cambios.push({campo:'servicios',ahora:f.servicios||[],operacionesAlta:true});
+        }
         if(!lista.length)return {items:[],resueltos:[],total:0,reservas:[],comparacion:[],generacion,q:null};
         const hoy=fechaCalendarioChile(new Date());
         const reaparecidas=lista.filter(r=>r.tipo==='retiro'&&r.actual&&r.fuente_vigente?.estado==='verificada');
@@ -3519,7 +3530,7 @@
                         continue;
                     }
                     const evaluacion=evaluarFilaHistorial(resultado,comparacion);
-                    const accionable=resultado?.estado==='sin_coincidencia'&&evaluacion.accionable&&
+                    const accionable=!registro.alertaMemoria&&resultado?.estado==='sin_coincidencia'&&evaluacion.accionable&&
                         (!registro.fuente_vigente||registro.fuente_vigente.estado==='verificada');
                     const item={...registro,estado:accionable?'pendiente':'revision',accionable,revision:evaluacion.revision,
                         altaSinCoincidencia:resultado?.estado==='sin_coincidencia'&&!canceladas.length,
@@ -3552,6 +3563,9 @@
                     const canceladas=(comparacion.snapshot?.estadias_todas||[]).filter(s=>
                         mismasFechas(grupo.reserva,s)&&Number(grupo.reserva.cabana)===Number(s.cabana)&&identidad(grupo.reserva,s).compatible&&
                         /cancelad|no.?show/.test(S.normalizar(`${s.estado_reserva} ${s.estado_operativo}`)));
+                    if(registro.alertaMemoria&&canceladas.length===1&&resultado?.estado==='sin_coincidencia'){
+                        resueltos.push(registro.id);continue;
+                    }
                     items.push({...registro,estado:'revision',accionable:false,revision:evaluarFilaHistorial(resultado,comparacion).revision,proyecto:canceladas.length===1?
                         'Esta estadía figura cancelada o No Show en Proyecto H. Requiere revisar su estado; no se reactivará ni recibirá servicios automáticamente.':
                         'No se pudo asociar de forma segura'});continue;
@@ -3562,7 +3576,13 @@
                     if(detalle.pendiente)pendientes.push({...cambio,proyecto:detalle.proyecto,accionable:detalle.accionable,
                         ...(detalle.serviciosRetirados?{serviciosRetirados:detalle.serviciosRetirados}:{})});
                 }
-                if(!pendientes.length){
+                if(registro.alertaMemoria&&sistemaHistorico.estado_operativo!=='checked_out'&&
+                    (pendientes.length||!registro.cambios?.length)){
+                    items.push({...registro,estado:'revision',accionable:false,sistema:sistemaHistorico,
+                        cambios:pendientes,revision:{motivos:[registro.alertaMemoria]}});
+                    continue;
+                }
+                if(!pendientes.length||registro.alertaMemoria&&sistemaHistorico.estado_operativo==='checked_out'){
                     resueltos.push(registro.id);
                     if(registro.fuente_vigente?.estado==='verificada')resueltosDetalle.push({...registro,sistema:sistemaHistorico,motivo:'ya_coincide'});
                     continue;
@@ -3621,7 +3641,7 @@
         const preparable = reserva => !bloqueadas.has(firmaReservaHistorial(reserva));
         if (bloqueadas.size) prep=comparacionPreparacionHistorial(unicas.filter(x => preparable(x.libro)),comparacion);
         const reservasPrep=[...new Map(reservasPreparacion.filter(preparable).map(x=>[firmaReservaHistorial(x),x])).values()];
-        const fichasOperativas=new Map(items.filter(x=>x.sistema&&!x.alertaOcupacion&&!x.alertaSalida&&!x.requiereConfirmarEstadia&&(x.cambios||[]).some(c=>c.campo==='servicios'))
+        const fichasOperativas=new Map(items.filter(x=>x.sistema&&!x.alertaOcupacion&&!x.alertaSalida&&!x.alertaMemoria&&!x.requiereConfirmarEstadia&&(x.cambios||[]).some(c=>c.campo==='servicios'))
             .map(x=>[firmaReservaHistorial(x.actual),x.actual]));
         return {items,resueltos,resueltosDetalle,reemplazos:reemplazos.filter(r=>!resueltos.includes(r.id)),total:items.length,reservas:reservasPrep,comparacion:prep,generacion,
             serviciosContexto:comparacion.serviciosDetalle||[],notasContexto:comparacion.notasDetalle||[],
