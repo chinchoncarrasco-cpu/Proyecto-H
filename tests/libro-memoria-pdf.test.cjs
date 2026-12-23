@@ -419,6 +419,61 @@ test('Una ampliación antigua solo se recupera con la fila previa completa o se 
         assert.doesNotMatch(JSON.stringify(burbuja),/Nota privada/);
     }
 });
+function ampliacionConPreparacionPrevia(r,notas){
+    const cambio=extensionConNota(r,false,true);
+    const anterior=cambio.anterior;
+    anterior.texto_original+=' // '+notas.join(' // ');
+    anterior.notas_importantes=notas;
+    cambio.cambios.find(c=>c.campo==='notas_importantes').antes=notas;
+    const primera=A.fusionarHistorialCambios(null,{nuevas:[{actual:anterior}]},1);
+    const [local]=A.fusionarHistorialCambios(primera,{modificadas:[cambio]},2).cambios;
+    // Las versiones antiguas conservaban los ids y las notas, sin este control.
+    delete local.ampliacionComprobada;
+    local.fuente_vigente={estado:'verificada'};
+    return {local,anterior};
+}
+test('Una preparación que sigue íntegra tras ampliar la estadía solo se ofrece por elección explícita y con PDF vigente',async t=>{
+    const {abrir,refs}=await conPreparacion(t,undefined,3),inicial=structuredClone(refs);
+    const Q=require('../js/haiku-libro-consultas-v1.js');
+    const db={auth:{getSession:async()=>({data:{session:{user:{id:'a'}}}})},from:()=>({select(){return this},lte(){return this},
+        gte(){return this},in(){return this},order(){return this},range:async()=>({data:[]})})};
+    for(const notas of [['1PERRO'],['1CAMAADICIONAL'],['1PERRO','1CAMAADICIONAL'],['1 cama adicional // 1 perro']]){
+        refs.splice(0,refs.length,...structuredClone(inicial));
+        const b=abrir(),r=b.copia[2],{local,anterior}=ampliacionConPreparacionPrevia(r,notas);
+        const intacto=structuredClone(local);
+        b.w.HAIKU_ASISTENTE_LIBRO_ACTUALIZACION_V1=A;
+        b.w.HAIKU_LIBRO_RESERVA_V1.consultarHoja=async()=>({cobertura:{geometria:true},reservas:[anterior]});
+        const leer=async probar=>(await b.leer([local],undefined,probar)).find(x=>x.actual.id===r.id);
+        const informe=await leer(false),opcion=await leer(true);
+        assert.ok(!informe.altaDesdeFicha&&!informe.accionable);
+        assert.ok(opcion.fichaActualOpcional&&opcion.conservaNotasPrevias&&!opcion.accionable);
+        assert.equal(opcion.salidaAnteriorAlta,anterior.fecha_checkout);
+        const {items}=await Q.revalidarCambiosDetectados([opcion],db,{generacion:1,desdeBurbuja:true});
+        assert.equal(items.length,1);
+        assert.ok(items[0].fichaActualOpcional&&items[0].accionable);
+        assert.deepEqual(items[0].actual.notas_importantes,r.notas_importantes);
+        assert.equal(items[0].actual.mascotas,1);
+        assert.equal(items[0].actual.camas_adicionales,1);
+        delete refs[2].pdf;
+        const sinPDF=await leer(true);
+        assert.ok(!sinPDF.fichaActualOpcional&&!sinPDF.altaDesdeFicha&&!sinPDF.accionable);
+        assert.deepEqual(local,intacto);
+    }
+});
+test('No se ofrece la ampliación si cambió una cantidad, falta otra indicación o se retiró texto de la nota',async t=>{
+    const {abrir,refs}=await conPreparacion(t,undefined,3),inicial=structuredClone(refs);
+    for(const notas of [['2PERROS'],['1 perro // 2 camas adicionales'],['1PERRO','2PERROS'],
+        ['1PERRO // Texto privado'],['Texto privado'],['Sin 1 perro'],['1 cama adicional?']]){
+        refs.splice(0,refs.length,...structuredClone(inicial));
+        const b=abrir(),r=b.copia[2],{local}=ampliacionConPreparacionPrevia(r,notas);
+        b.w.HAIKU_ASISTENTE_LIBRO_ACTUALIZACION_V1=A;
+        b.w.HAIKU_LIBRO_RESERVA_V1.consultarHoja=async()=>({cobertura:{geometria:true},reservas:[r]});
+        const caso=(await b.leer([local],undefined,true)).find(x=>x.actual.id===r.id);
+        assert.ok(caso.alertaMemoria&&!caso.altaDesdeFicha&&!caso.fichaActualOpcional&&!caso.accionable);
+        assert.doesNotMatch(caso.alertaMemoria,/Texto privado/);
+    }
+    assert.equal(S.conservaPreparacion(['1PERRO','1CAMAADICIONAL'],['1PERRO']),false);
+});
 test('Un alta ampliada con el id anterior del perro se puede elegir sin cambiar el historial ni incorporarse sola',async t=>{
     const {abrir,refs}=await conPreparacion(t,undefined,3),inicio=structuredClone(refs);
     for(const modo of ['repetida','sinCopia','incompatible','otraNota','otrosHuespedes','servicio','advertencia','incompleta']){

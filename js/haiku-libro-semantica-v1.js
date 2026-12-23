@@ -134,6 +134,14 @@
     function soloPreparacionAlojamiento(notas) {
         return Array.isArray(notas) && notas.every(n => typeof n === 'string') && analizarPreparacion(notas).completa;
     }
+    // Separar o juntar los fragmentos rojos no equivale a retirar un pedido.
+    // No basta con que la nota actual sea válida: cada indicación anterior
+    // debe seguir presente con su cantidad, sin preguntas ni texto libre.
+    function conservaPreparacion(antes, ahora) {
+        if (!soloPreparacionAlojamiento(antes) || !soloPreparacionAlojamiento(ahora)) return false;
+        const anterior = preparacionAlojamiento(antes), actual = preparacionAlojamiento(ahora);
+        return ['mascotas','camas_adicionales'].every(k => anterior[k] == null || anterior[k] === actual[k]);
+    }
     function preparacionAlojamiento(partes, mascotas = null) {
         const {perros, camas} = analizarPreparacion(partes);
         // No sumar repeticiones ni suplir una cantidad explícita de mascotas.
@@ -2435,7 +2443,7 @@
 
     root.HAIKU_LIBRO_SEMANTICA = Object.freeze({ soloTotal, totalPersonas, distinguirReparto, mapearConceptoServicio, referenciaServicioLibro, fuenteServicioIncorporado, analizarTitular, normalizarHoja, normalizar, normalizarDocumento, documentoCanon, evidenciaTransferencia, separarCampos, iso, sumarDias, fechaTexto, meses, mesHoja, hojasContiguasParaReservas, consolidarEstadiasMensuales, asociar, compararVersiones, mismaPersona, reservaYCancelacionCoinciden, clavesTitular, varianteTitular, fuente, monto,
         servicios, interpretarConceptoPago, clasificarFragmentoServicio, clasificarIntencionFinanciera, promocionReserva, parsearUnidadesMasaje, horasDeServicio, esNotaPrecaucionMasaje, textoSinHorasParaFecha, SEMANTICA_SERVICIO, INTENCION_FINANCIERA,
-        evidenciaIntencionOperativaServicio, leerOcupacion, preparacionAlojamiento, soloPreparacionAlojamiento, releerNotasFullDay });
+        evidenciaIntencionOperativaServicio, leerOcupacion, preparacionAlojamiento, soloPreparacionAlojamiento, conservaPreparacion, releerNotasFullDay });
     if (typeof module !== "undefined") module.exports = root.HAIKU_LIBRO_SEMANTICA;
 })(typeof self !== "undefined" ? self : globalThis);
 
