@@ -4,6 +4,8 @@
     'use strict';
     function instalar(w){
         const api=()=>w.HAIKU_ASISTENTE_LIBRO_ACTUALIZACION_V1;
+        const burbuja=()=>w.HAIKU_ASISTENTE_LIBRO_AUTO_V1;
+        const enviarLectura=lectura=>burbuja()?.lectura?.(lectura);
         const libro=()=>w.HAIKU_LIBRO_RESERVA_V1;
         const doc=w.document;
         let revision=0,programada,modelo,ultima,cuenta,desconectada=false,verificacion=false;
@@ -13,18 +15,10 @@
         const avisar=nombre=>w.dispatchEvent(new w.CustomEvent(nombre));
         const vista=w.HAIKU_LIBRO_MEMORIA_VISTA_V1.crear({
             abrir:()=>revisar(true),
-            consultar,
-            verPendientes(){
-                if(!permitido()||cuenta!==w.haikuSesion?.auth?.id)return;
-                w.HAIKU_ASISTENTE.abrir();
-                if(abierta())return;
-                if(reciente())vista.mostrar(modelo);
-                else void revisar(true);
-            },
             previsualizar(claves){
                 const aviso=modelo?.seleccionar(claves);
                 if(!aviso){void revisar();return false;}
-                const abierto=w.HAIKU_ASISTENTE_LIBRO_AUTO_V1?.previsualizar(aviso);
+                const abierto=burbuja()?.previsualizar(aviso);
                 if(!abierto)w.haikuMostrarToast?.('Termina primero la revisión abierta en Haku.');
                 return abierto===true;
             },
@@ -58,19 +52,19 @@
         async function consultar(forzar,visible){
             const id=cuenta;
             const vigente=()=>visible()&&id&&id===cuenta&&id===w.haikuSesion?.auth?.id&&api()?.permisoMemoria?.();
-            if(!vigente()){vista.lanzador(false);return;}
-            if(w.navigator?.onLine===false){vista.resumen({estado:'error'});return;}
+            if(!vigente()){if(visible())salir();return;}
+            if(w.navigator?.onLine===false){enviarLectura({estado:'error'});return;}
             verificacion=false;
             try{
                 if(!libro().estado().cargado)await libro().listo();
                 if(!vigente())return;
-                if(!libro().estado().cargado){vista.resumen({estado:'sinLibro'});return;}
+                if(!libro().estado().cargado){enviarLectura({estado:'sinLibro'});return;}
                 // Una comprobación en curso actualizará también esta burbuja.
                 if(leyendo===revision)return;
-                if(!forzar&&reciente()){vista.resumen({estado:'listo',datos:modelo});return;}
+                if(!forzar&&reciente()){enviarLectura({estado:'listo',datos:modelo});return;}
                 await revisar();
             }catch(_){
-                if(vigente())vista.resumen({estado:'error'});
+                if(vigente())enviarLectura({estado:'error'});
             }
         }
         function cambioLibro(){
@@ -89,10 +83,14 @@
             leyendo=id;
             const vigente=()=>revision===id&&permitido()&&libro()===lector&&lector.estado().generacion===g&&
                 lector.estado().version===version&&usuario===w.haikuSesion?.auth?.id;
-            publicar(null);
+            // Mantener la última lectura visible al recuperar el foco. El aviso
+            // comprueba el lote antes de habilitar de nuevo la incorporación.
+            const discreta=!abrir&&!abierta()&&modelo&&ultima?.g===g&&ultima.version===version;
+            if(!discreta)publicar(null);
+            enviarLectura({estado:'revisando'});
             // La lista se abre al pulsar. Una actualización posterior puede
             // sustituir esta consulta, pero no la decisión de abrir o volver.
-            vista.estado({estado:'revisando',abrir});
+            if(!discreta)vista.estado({estado:'revisando',abrir});
             try{
                 if(w.navigator?.onLine===false)throw Error('Sin conexión');
                 const datos=await api().obtenerMemoria(vigente);
@@ -103,12 +101,13 @@
                 const total=datos.listos.length+datos.revisar.length;
                 const limitada=datos.sincronizacion&&datos.sincronizacion.estado!=='cuenta';
                 vista.estado({estado:'listo',total,incompleto:datos.incompleto||limitada});
-                vista.resumen?.({estado:'listo',datos});
+                enviarLectura({estado:'listo',datos});
                 if(abierta())vista.mostrar(datos);
             }catch(error){
                 if(vigente()){
-                    ultima=null;
+                    publicar(null);ultima=null;
                     vista.estado({estado:'error',copiaObsoleta:error?.lecturaCambiada===true});
+                    enviarLectura({estado:'error',copiaObsoleta:error?.lecturaCambiada===true});
                 }
             }finally{
                 if(leyendo===id)leyendo=undefined;
@@ -125,6 +124,7 @@
             // Los guardados en lote pueden producir varias confirmaciones.
             // Invalidar de inmediato y agrupar la comprobación en una lectura.
             invalidar();
+            enviarLectura({estado:'revisando'});
             avisar(opciones?.informeCloudbeds?'haiku:memoria-informe':'haiku:memoria-actualizada');
             vista.estado({estado:'revisando'});
             programar(450);
@@ -148,7 +148,7 @@
             cuenta=id;desconectada=false;
             const acceso=Boolean(api()?.permisoMemoria?.());
             vista.lanzador?.(acceso);
-            if(!acceso){cancelar();return;}
+            if(!acceso){cancelar();avisar('haiku:memoria-fin-sesion');return;}
             const turno=revision;
             Promise.resolve(libro().listo()).then(()=>{
                 if(turno===revision&&cuenta===id)alVolver();
@@ -158,8 +158,12 @@
         w.haikuSupabase?.auth?.onAuthStateChange?.(evento=>{if(evento==='SIGNED_OUT')salir();});
         w.addEventListener('haiku:libro-cambio',cambioLibro);
         w.addEventListener('haiku:libro-vista-actualizada',({detail})=>{
-            verificacion=detail?.soloVerificacion===true&&!w.HAIKU_ASISTENTE?.abierta?.()&&!doc.getElementById('haku-bubble-manual');
+            const consultando=burbuja()?.consultandoMemoria?.();
+            verificacion=detail?.soloVerificacion===true&&!w.HAIKU_ASISTENTE?.abierta?.()&&!consultando;
+            if(!detail?.cargado&&consultando)enviarLectura({estado:'sinLibro'});
             if(!detail?.cargado||verificacion){cancelar();return;}
+            if(detail.soloVerificacion&&consultando&&
+                (leyendo===revision||reciente()))return;
             programar(detail?.restaurado?900:1250);
         });
         w.addEventListener('haiku:libro-incorporado',actualizar);
@@ -176,13 +180,14 @@
         w.addEventListener('offline',()=>{
             if(!permitido())return;
             invalidar();
+            enviarLectura({estado:'error'});
             avisar('haiku:memoria-actualizada');
             vista.estado({estado:'error'});
         });
         w.addEventListener('online',()=>programar(350));
         w.addEventListener('load',sesion,{once:true});
         if(doc.readyState==='complete')sesion();
-        return Object.freeze({actualizar,
+        return Object.freeze({actualizar,consultar,
             anteriores:aviso=>permitido()?modelo?.anteriores?.(aviso)??null:null,
             abrir(){
                 if(!permitido()||!w.HAIKU_ASISTENTE?.abrir)return false;

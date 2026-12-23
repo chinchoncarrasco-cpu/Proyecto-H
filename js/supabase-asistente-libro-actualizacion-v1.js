@@ -1221,6 +1221,12 @@
             return {revisar:resumen.revisar.filter(anterior).length,listos:listos.filter(anterior).length};
         }
         return {listos:filas,revisar,anteriores,incompleto:incompleto||parcial,sincronizacion,
+            // Las categorías por fecha y los avisos de servicios incluyen
+            // también los casos en revisión. Esta proyección es solo visual.
+            vistaBurbuja(){
+                if(!actual())return null;
+                return proyectarBurbuja(informe,[...resumen.listos,...resumen.revisar].map(f=>f.item));
+            },
             seleccionar(claves){
                 if(!actual()||!Array.isArray(claves)||!claves.length)return null;
                 const items=[...new Set(claves)].map(k=>opciones.get(k));
@@ -1237,7 +1243,7 @@
                 alcancesIncorporacion.set(aviso,{informe:aviso,pendientesFuera:[],cuenta,version,generacion,hoy,revisionCotejo:revisionInforme});
                 return aviso;
             },
-            verInforme:()=>verInforme(vigente)};
+            verInforme:(visible=()=>true)=>verInforme(()=>vigente()&&visible())};
     }
     async function obtenerResultadoAviso(opciones) {
         const burbuja = opciones?.soloBurbuja === true;

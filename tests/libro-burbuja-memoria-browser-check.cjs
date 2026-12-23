@@ -22,12 +22,32 @@ async function ejemplo(){
     window.HAIKU_LIBRO_DIFERENCIAS_V1={...HAIKU_LIBRO_DIFERENCIAS_V1,hoyChile:()=>'2026-12-23',
         compararUltimasVersiones:async()=>({estado:'ok',libro_actual:{generacion:estado.generacion},
             nuevas:(estado.generacion===1?[3]:[1,2,8]).map(alta)})};
-    window.HAIKU_LIBRO_CONTEXTO_V1={actualizarDesdeLibro:async xs=>xs.map(x=>({...x,fuente_vigente:{estado:'verificada'}})),enriquecer:async xs=>xs};
+    const prueba=window.prueba={modo:'todos',lecturas:0,lotes:[]};
+    window.HAIKU_LIBRO_CONTEXTO_V1={actualizarDesdeLibro:async xs=>xs
+        .filter(x=>prueba.modo==='todos'||(prueba.modo==='revision'&&x.actual.cabana===8))
+        .map(x=>({...x,fuente_vigente:{estado:'verificada'}})),enriquecer:async xs=>xs};
+    window.HAIKU_LIBRO_MEMORIA_CUENTA_V1={sincronizar:async()=>({estado:'cuenta',sinCoincidencia:prueba.modo==='parcial'?1:0})};
     window.HAIKU_LIBRO_CONSULTAS={revalidarCambiosDetectados:async xs=>({
         items:xs.map(x=>({...x,accionable:true})),resueltos:[],reservas:xs.map(x=>x.actual),comparacion:[]})};
     const cliente={auth:{getSession:async()=>({data:{session:{user:{id:'demo'}}}})},
         from:()=>({select(){return this;},gte(){return this;},lte(){return this;},in(){return this;},order(){return this;},
             range:async()=>({data:[]})})};
+    // La clasificación y la selección son reales. Nunca se llama al guardado del proyecto.
+    const api=window.HAIKU_ASISTENTE_LIBRO_ACTUALIZACION_V1;
+    window.HAIKU_ASISTENTE_LIBRO_ACTUALIZACION_V1={...api,
+        async obtenerMemoria(vigente){
+            prueba.lecturas++;
+            const datos=await api.obtenerMemoria(vigente);
+            if(prueba.pausar){
+                prueba.pausar=false;
+                await new Promise(ok=>{prueba.continuar=()=>{delete prueba.continuar;ok();};});
+            }
+            return datos;
+        },
+        async incorporarDesdeAviso({incorporacion:{listos}}){
+            prueba.lotes.push(listos.map(x=>Number(x.cabana)).sort());
+            return {reservas_creadas:listos.length,confirmados:[],pendientes:[]};
+        }};
     await HAIKU_ASISTENTE_LIBRO_ACTUALIZACION_V1.obtenerMemoria();
     estado.generacion=2;estado.version='actual';
     const filas=[1,3,8].map(cabana=>({tipo:'reserva',id:'900000000000'+cabana,cabana,cabanas:[cabana],
@@ -67,7 +87,10 @@ async function conservarAviso(abrir,aviso){
 
 async function comprobarManual(p,manual,tema,nombre){
     assert.equal(await p.locator('.haku-libro-auto').count(),1);
-    assert.equal(await manual.getByRole('button',{name:/Incorporar/}).count(),0);
+    assert.equal(await manual.getByRole('button',{name:/Ver pendientes/}).count(),0);
+    assert.equal(await manual.getByRole('button',{name:/^Incorporar/}).count(),nombre==='pendientes'?1:0);
+    assert.equal(await manual.getByRole('button',{name:'Volver a comprobar',exact:true}).count(),1);
+    assert.equal(await manual.getByRole('button',{name:'Cerrar',exact:true}).count(),1);
     assert.ok(await manual.evaluate(el=>{
         const caja=el.getBoundingClientRect();
         return caja.left>=0&&caja.right<=innerWidth+1&&caja.top>=0&&caja.bottom<=innerHeight&&
@@ -80,6 +103,74 @@ async function comprobarManual(p,manual,tema,nombre){
         await p.screenshot({path:path.join(process.env.HAKU_BUBBLE_CAPTURAS,'manual-'+nombre+'-'+tema+'-'+width+'.png'),
             clip:{x,y,width:width-x,height:height-y}});
     }
+}
+
+async function revisarDiferencia(aviso){
+    const resumen=aviso.locator('summary').filter({hasText:'Requiere revisión (1)'});
+    await resumen.waitFor();
+    if(!await resumen.evaluate(el=>el.parentElement.open))await resumen.click();
+    const texto=await resumen.locator('..').innerText();
+    assert.match(texto,/Amalia Robles/);
+    assert.match(texto,/Libro 4.*Cloudbeds 5/);
+}
+
+async function pausarLectura(p,comprobar){
+    await p.evaluate(()=>{prueba.pausar=true;});
+    await comprobar.click();
+    await p.waitForFunction(()=>Boolean(prueba.continuar));
+}
+
+async function comprobarContinuidad(p,aviso,comprobar,incorporar){
+    const filas=aviso.locator('.haku-libro-auto__ver-detalle');
+    const mas=aviso.locator('summary').filter({hasText:'Ver más casos listos'});
+    assert.equal(await filas.count(),2);
+    await mas.click();
+    await filas.nth(2).waitFor();
+    assert.deepEqual(await filas.locator('strong').allInnerTexts(),['Ana Luna · CAB 1','Luis Soto · CAB 2','Simón Díaz · CAB 3']);
+    const ficha=filas.first();
+    await ficha.click();
+    const desplazamiento=await aviso.locator('.haku-libro-auto__cuerpo').evaluate(cuerpo=>{
+        // En móvil el detalle se abre en línea. En escritorio flota junto a la burbuja.
+        if(!cuerpo.querySelector('.haku-libro-auto__detalle-listo--flotante'))cuerpo.scrollTop=24;
+        return cuerpo.scrollTop;
+    });
+    if(p.viewportSize().width<720)assert.ok(desplazamiento>0);
+    const comprobarVista=async()=>{
+        assert.equal(await filas.count(),3);
+        assert.equal(await ficha.getAttribute('aria-expanded'),'true');
+        assert.ok(await aviso.locator('.haku-libro-auto__detalle-listo:visible').isVisible());
+        assert.doesNotMatch(await aviso.innerText(),/Comprobando pendientes/i);
+        assert.equal(await aviso.locator('.haku-libro-auto__cuerpo').evaluate(el=>el.scrollTop),desplazamiento);
+    };
+    await comprobarVista();
+    const antes=await p.evaluate(()=>prueba.lecturas);
+    await pausarLectura(p,comprobar);
+    assert.ok(await incorporar.isDisabled());
+    assert.ok(await comprobar.isDisabled());
+    await comprobarVista();
+    await p.evaluate(()=>prueba.continuar());
+    await comprobar.click({trial:true});
+    assert.ok(await incorporar.isEnabled());
+    await comprobarVista();
+    assert.equal(await p.evaluate(()=>prueba.lecturas),antes+1);
+    // Reproducir el regreso a la ventana tras el intervalo de ocho segundos.
+    // La revalidación debe conservar la fila abierta incluso si llega otra señal.
+    await p.evaluate(()=>{
+        const ahora=Date.now;
+        Date.now=()=>ahora()+10000;
+        prueba.pausar=true;
+        dispatchEvent(new Event('focus'));
+    });
+    await p.waitForFunction(()=>Boolean(prueba.continuar));
+    await p.evaluate(()=>dispatchEvent(new CustomEvent('haiku:libro-vista-actualizada',
+        {detail:{cargado:true,soloVerificacion:true}})));
+    await comprobarVista();
+    assert.ok(await incorporar.isDisabled());
+    await p.evaluate(()=>prueba.continuar());
+    await comprobar.click({trial:true});
+    await comprobarVista();
+    assert.ok(await incorporar.isEnabled());
+    assert.equal(await p.evaluate(()=>prueba.lecturas),antes+2);
 }
 (async()=>{
     const browser=await chromium.launch({headless:true,executablePath:process.env.HAKU_CHROMIUM_PATH||undefined});
@@ -108,21 +199,21 @@ async function comprobarManual(p,manual,tema,nombre){
                 'supabase-asistente-libro-prioridad-v1','supabase-asistente-libro-auto-v1','haiku-libro-memoria-vista-v1'])await cargar(f);
             await p.evaluate(ejemplo);
             await cargar('haiku-libro-memoria-v1');
-            const abrir=p.locator('#haku-bubble-abrir'),manual=p.locator('#haku-bubble-manual.haku-libro-auto');
-            const cerrar=manual.getByRole('button',{name:'Cerrar',exact:true});
-            const pendientes=manual.getByRole('button',{name:/Ver pendientes/});
+            const abrir=p.locator('#haku-bubble-abrir');
             const aviso=p.locator('body > .haku-libro-auto');
+            const cerrar=aviso.getByRole('button',{name:'Cerrar',exact:true});
+            const comprobar=aviso.getByRole('button',{name:'Volver a comprobar',exact:true});
+            const incorporar=aviso.getByRole('button',{name:'Incorporar (3)',exact:true});
             const previos=aviso.getByRole('button',{name:/Pendientes anteriores · 1 listo/});
             try{
                 // El acceso existe incluso si aún no hubo un aviso automático.
                 await comprobarAcceso(abrir);
                 await abrir.click();
-                await manual.getByText(/No hay un Libro/i).waitFor();
-                assert.equal(await pendientes.count(),0);
-                assert.doesNotMatch(await manual.innerText(),/Sin pendientes/i);
-                await comprobarManual(p,manual,tema,'sin-libro');
+                await aviso.getByText(/No hay un Libro/i).waitFor();
+                assert.doesNotMatch(await aviso.innerText(),/Sin pendientes/i);
+                await comprobarManual(p,aviso,tema,'sin-libro');
                 await p.keyboard.press('Escape');
-                await manual.waitFor({state:'hidden'});
+                await aviso.waitFor({state:'hidden'});
 
                 await p.evaluate(()=>cargarLibro());
                 await previos.waitFor();
@@ -152,61 +243,73 @@ async function comprobarManual(p,manual,tema,nombre){
                 await conservarAviso(abrir,aviso);
                 await aviso.getByRole('button',{name:'Seguir con mi consulta'}).click();
 
-                // Los cuatro casos de la memoria siguen disponibles al descartar la vista previa.
+                // El acceso manual usa las mismas filas y acciones que la burbuja automática.
                 const mensajes=p.locator('#haiku-asistente-mensajes'),historial=await mensajes.textContent();
                 await abrir.click();
-                await manual.getByRole('button',{name:'Ver pendientes (4)'}).waitFor();
-                await comprobarManual(p,manual,tema,'pendientes');
-                await pendientes.click();
-                await manual.waitFor({state:'hidden'});
-                await panel.getByText('Requieren revisión (1)').waitFor();
-                await panel.getByText('Listos para incorporar (3)').waitFor();
-                assert.equal(await panel.locator('input:checked').count(),0);
-                await p.locator('#haiku-asistente-cerrar').click();
+                await incorporar.waitFor();
+                assert.match(await aviso.locator('.haku-libro-auto__marca').innerText(),/Haku · Libro de Reserva/);
+                assert.ok(await aviso.getByRole('button',{name:'Ver informe',exact:true}).isVisible());
+                assert.equal(await panel.count(),0);
+                await revisarDiferencia(aviso);
+                await comprobarManual(p,aviso,tema,'pendientes');
+                await comprobarContinuidad(p,aviso,comprobar,incorporar);
+                assert.deepEqual(await p.evaluate(()=>prueba.lotes),[]);
 
-                // La siguiente comprobación ya no devuelve casos. No se guarda ni se envía un mensaje.
-                await abrir.click();
-                await pendientes.waitFor();
-                await p.evaluate(()=>{
-                    window.lecturas=0;
-                    window.HAIKU_ASISTENTE_LIBRO_ACTUALIZACION_V1={...HAIKU_ASISTENTE_LIBRO_ACTUALIZACION_V1,
-                        async obtenerMemoria(){window.lecturas++;return {listos:[],revisar:[],sincronizacion:{estado:'cuenta'}};}};
-                });
-                await manual.getByRole('button',{name:'Volver a comprobar'}).click();
-                await manual.getByText(/Sin pendientes/i).waitFor();
-                assert.match(await manual.innerText(),/copia/i);
-                assert.equal(await pendientes.count(),0);
-                assert.equal(await p.evaluate(()=>lecturas),1);
+                // Solo el doble de prueba recibe el lote. El caso de Amalia queda excluido.
+                await incorporar.click();
+                assert.deepEqual(await p.evaluate(()=>prueba.lotes),[[1,2,3]]);
                 await cerrar.click();
-                await manual.waitFor({state:'hidden'});
+                await aviso.waitFor({state:'hidden'});
 
-                // Al volver a llamar a Bubble con cero pendientes se reutiliza la lectura reciente.
                 await abrir.click();
-                await manual.getByText(/Sin pendientes/i).waitFor();
-                assert.equal(await pendientes.count(),0);
-                assert.equal(await p.evaluate(()=>lecturas),1);
-                await comprobarManual(p,manual,tema,'sin-pendientes');
+                await incorporar.waitFor();
+                await p.evaluate(()=>{prueba.modo='revision';});
+                await comprobar.click();
+                await incorporar.waitFor({state:'hidden'});
+                await revisarDiferencia(aviso);
+                assert.doesNotMatch(await aviso.innerText(),/Sin pendientes|Ana Luna|Luis Soto|Simón Díaz/i);
+                await comprobarManual(p,aviso,tema,'solo-revision');
+
+                // Cerrar durante una lectura no permite que la respuesta vuelva a abrir la burbuja.
+                await pausarLectura(p,comprobar);
+                await cerrar.click();
+                await aviso.waitFor({state:'hidden'});
+                await p.evaluate(()=>{prueba.continuar();return new Promise(requestAnimationFrame);});
+                assert.equal(await aviso.count(),0);
+
+                await abrir.click();
+                await revisarDiferencia(aviso);
+                await p.evaluate(()=>{prueba.modo='vacio';});
+                await comprobar.click();
+                await aviso.getByText(/Sin pendientes/i).waitFor();
+                assert.match(await aviso.innerText(),/copia/i);
+                assert.doesNotMatch(await aviso.innerText(),/Amalia Robles/);
+                const lecturas=await p.evaluate(()=>prueba.lecturas);
+                await cerrar.click();
+                await aviso.waitFor({state:'hidden'});
+                await abrir.click();
+                await aviso.getByText(/Sin pendientes/i).waitFor();
+                assert.equal(await p.evaluate(()=>prueba.lecturas),lecturas);
+                await comprobarManual(p,aviso,tema,'sin-pendientes');
 
                 // Ni una sincronización incompleta ni una desconexión representan un cero.
-                await p.evaluate(()=>{
-                    window.HAIKU_ASISTENTE_LIBRO_ACTUALIZACION_V1={...HAIKU_ASISTENTE_LIBRO_ACTUALIZACION_V1,
-                        async obtenerMemoria(){return {listos:[],revisar:[],sincronizacion:{estado:'cuenta',sinCoincidencia:1}};}};
-                });
-                await manual.getByRole('button',{name:'Volver a comprobar'}).click();
-                await manual.getByText(/Revisión parcial/).waitFor();
-                assert.doesNotMatch(await manual.innerText(),/Sin pendientes/i);
+                await p.evaluate(()=>{prueba.modo='parcial';});
+                await comprobar.click();
+                await aviso.getByText(/Revisión parcial/).waitFor();
+                assert.doesNotMatch(await aviso.innerText(),/Sin pendientes/i);
+                await comprobarManual(p,aviso,tema,'parcial');
 
                 await p.context().setOffline(true);
                 await p.waitForFunction(()=>!navigator.onLine);
-                await manual.getByText(/Sin conexión/i).waitFor();
+                await aviso.getByText(/Sin conexión/i).waitFor();
                 await cerrar.click();
                 await abrir.click();
-                await manual.getByText(/Sin conexión/i).waitFor();
-                assert.doesNotMatch(await manual.innerText(),/Sin pendientes/i);
-                assert.equal(await pendientes.count(),0);
+                await aviso.getByText(/Sin conexión/i).waitFor();
+                assert.doesNotMatch(await aviso.innerText(),/Sin pendientes/i);
+                await comprobarManual(p,aviso,tema,'sin-conexion');
                 // El círculo grande conserva el chat y sus borradores.
                 await p.locator('#haiku-asistente-boton').click();
-                await manual.waitFor({state:'hidden'});
+                await aviso.waitFor({state:'hidden'});
                 await abrir.waitFor({state:'hidden'});
                 await p.locator('#haiku-asistente-texto').fill('Borrador de prueba');
                 await p.locator('#haiku-asistente-cerrar').click();
@@ -214,6 +317,7 @@ async function comprobarManual(p,manual,tema,nombre){
                 await cerrar.click();
                 assert.equal(await p.locator('#haiku-asistente-texto').inputValue(),'Borrador de prueba');
                 assert.equal(await mensajes.textContent(),historial);
+                assert.deepEqual(await p.evaluate(()=>prueba.lotes),[[1,2,3]]);
                 assert.deepEqual(errores,[]);
                 console.log('PASS burbuja',width,tema);
             }catch(e){console.error(errores,await p.locator('body').innerText());throw e;}

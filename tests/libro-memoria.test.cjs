@@ -143,6 +143,7 @@ function panel(){
             s.lecturas++;if(s.espera)await s.espera;
             return {listos:[{}],revisar:[]};
         }},
+        HAIKU_ASISTENTE_LIBRO_AUTO_V1:{lectura:e=>{s.resumen=e;}},
         HAIKU_LIBRO_MEMORIA_VISTA_V1:{crear:acciones=>{
             s.acciones=acciones;
             return {estado:e=>{
@@ -150,7 +151,7 @@ function panel(){
                 if(e.abrir)s.vista={};
                 s.estados.push(e.estado);
             },mostrar:()=>s.estados.push('abierta'),
-            lanzador:activo=>{s.lanzador=activo;},resumen:e=>{s.resumen=e;}};
+            lanzador:activo=>{s.lanzador=activo;}};
         }}
     });
     s.emitir=(nombre,detail)=>w.dispatchEvent(new CustomEvent(nombre,{detail}));
@@ -245,16 +246,16 @@ test('Bubble comparte la lectura en curso y no necesita una nueva edición ni ab
     assert.equal(s.lanzador,true);
     assert.equal(s.lecturas,0);
     s.espera=pausa.promise;
-    const primera=s.acciones.consultar(false,()=>true);
-    await s.acciones.consultar(false,()=>true);
+    const primera=s.control.consultar(false,()=>true);
+    await s.control.consultar(false,()=>true);
     s.emitir('focus');await s.avanzar();
     assert.equal(s.lecturas,1);
     pausa.resolve();await primera;
     assert.equal(s.resumen.datos.listos.length,1);
-    await s.acciones.consultar(false,()=>true);
+    await s.control.consultar(false,()=>true);
     assert.equal(s.lecturas,1);
     s.hoy='2026-12-23';
-    await s.acciones.consultar(false,()=>true);
+    await s.control.consultar(false,()=>true);
     assert.equal(s.lecturas,2);
     assert.equal(s.estados.includes('abierta'),false);
 });
@@ -263,7 +264,7 @@ test('Cerrar sesión mientras Bubble espera la copia retira el acceso y descarta
     s.w.HAIKU_LIBRO_RESERVA_V1={estado:()=>({cargado:false}),listo:()=>pausa.promise};
     s.emitir('haiku:auth-ready');
     assert.equal(s.lanzador,true);
-    const consulta=s.acciones.consultar(false,()=>true);
+    const consulta=s.control.consultar(false,()=>true);
     s.auth('SIGNED_OUT');pausa.resolve();await consulta;
     assert.equal(s.lanzador,false);
     assert.equal(s.lecturas,0);
@@ -432,6 +433,30 @@ test('La burbuja separa una novedad de lo recuperado cinco días después, sin s
     assert.deepEqual(s.escritos,['r3']);
     s.w.haikuSesion.auth.id='otra';
     assert.equal(m.anteriores(aviso),null);
+});
+test('La burbuja muestra los 14 casos y confirma únicamente los 9 listos en el entorno simulado',async()=>{
+    const s=entorno();
+    s.cambios={nuevas:Array.from({length:14},(_,i)=>{
+        const r=alta(i%11+1,i<11?'2026-12-24':'2026-12-27',i<11?'2026-12-26':'2026-12-29');
+        r.actual.id='estadia'+i;
+        r.actual.titular='Prueba '+i;
+        return r;
+    })};
+    const api=s.abrir();
+    s.ajuste=x=>Number(x.actual.id.slice(7))>=9?{...x,alertaOcupacion:'Revisar huéspedes'}:x;
+    const datos=await api.obtenerMemoria();
+    assert.equal(datos.revisar.length,5);
+    assert.equal(datos.listos.length,9);
+    const visual=datos.vistaBurbuja();
+    assert.equal(visual.nuevas.length,14);
+    assert.equal(api.puedeIncorporar(visual),false);
+    const lote=datos.seleccionar(datos.listos.map(f=>f.clave));
+    assert.equal(lote.incorporacion.listos.length,9);
+    assert.equal(lote.nuevas.length,9);
+    assert.deepEqual(s.escritos,[]);
+    await api.incorporarDesdeAviso(lote);
+    assert.deepEqual(s.escritos,Array.from({length:9},(_,i)=>'estadia'+i));
+    assert.equal((await api.obtenerMemoria()).listos.length,0);
 });
 test('Revisar la salida, las fechas y la ocupación tiene prioridad sobre altas, servicios y notas',async()=>{
     const s=entorno();
