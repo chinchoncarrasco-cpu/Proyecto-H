@@ -412,7 +412,7 @@
             !(r.fecha_checkin<salida.antes&&salida.antes<salida.ahora)||
             noches?.ahora!==r.noches||noches.antes!==(Date.parse(salida.antes)-Date.parse(r.fecha_checkin))/86400000||
             noches.ahora!==(Date.parse(salida.ahora)-Date.parse(r.fecha_checkin))/86400000||
-            !Array.isArray(nota?.antes)||nota.antes.length||
+            !Array.isArray(nota?.antes)||nota.antes.length&&(!examinarHistorial||!S.conservaPreparacion?.(nota.antes,nota.ahora))||
             JSON.stringify(nota.ahora)!==JSON.stringify(r.notas_importantes))return;
         const actual=S.separarCampos(r.texto_original||'');
         const notas=nota.ahora.flatMap(x=>S.separarCampos(x));
@@ -423,7 +423,7 @@
         }
         if(local.tipo!=='modificacion'||!a||a.fecha_checkout!==salida.antes||a.noches!==noches.antes||
             !confirmacion&&a.estado_confirmacion!==r.estado_confirmacion||
-            !Array.isArray(a.notas_importantes)||a.notas_importantes.length||a.advertencias?.length||
+            JSON.stringify(a.notas_importantes)!==JSON.stringify(nota.antes)||a.advertencias?.length||
             !['id','cabana','fecha_checkin','titular','tipo_estadia','estado_operativo',
                 'adultos','ninos','huespedes_total','huespedes_grupo','rut_documento','correo','telefono',
                 'servicios','menciones_servicio','pagos_pendientes','pagos_sin_asociacion'].every(
@@ -431,6 +431,8 @@
         // Un cambio tipado puede ocultar una glosa del mismo movimiento.
         // Comprobar el resto de la celda sin descartar texto libre.
         const anterior=S.separarCampos(a.texto_original||'');
+        const previas=nota.antes.flatMap(x=>S.separarCampos(x));
+        if(previas.length&&JSON.stringify(anterior.splice(-previas.length))!==JSON.stringify(previas))return;
         const resto=(xs,n)=>xs.filter(x=>!new RegExp('^'+n+'\\s*noches?$','i').test(x));
         if(!anterior.length||JSON.stringify(resto(anterior,a.noches))!==JSON.stringify(resto(actual.slice(0,-notas.length),r.noches)))return;
         return salida.antes;
@@ -477,10 +479,15 @@
                     'El historial de este equipo está incompleto o tiene otra alerta. Revisa la ampliación en el Libro.');
                 continue;
             }
+            const nota=lista(x.cambios).find(c=>c.campo==='notas_importantes');
+            if(nota?.antes?.length&&!S.conservaPreparacion?.(nota.antes,nota.ahora)){
+                aviso(S.soloPreparacionAlojamiento(nota.antes)?
+                    'Cambió la cantidad de perros o camas adicionales. Revisa la preparación en el Libro.':
+                    'La nota anterior tenía otra indicación. Comprueba si todavía corresponde antes de crear la reserva.');
+                continue;
+            }
             if(!salidaConPreparacion(x,extra,S,true)){
-                aviso(x.cambios?.some(c=>c.campo==='notas_importantes'&&c.antes?.length)?
-                    'Había notas antes de la ampliación. Comprueba qué indicaciones deben conservarse.':
-                    'No se pudo verificar la ampliación completa. Compara las fechas, la confirmación y las notas del Libro.');
+                aviso('No se pudo verificar la ampliación completa. Compara las fechas, la confirmación y las notas del Libro.');
                 continue;
             }
             if(!extraer||!libro.consultarHoja||!r.hoja){aviso('No se pudo abrir el historial del Libro. Vuelve a comprobar.');continue;}
@@ -515,12 +522,12 @@
                 continue;
             }
             const cambio={tipo:'modificacion',actual:r,anterior:a,cambios};
-            if(ids.length!==2||!comprobarAmpliacion(cambio,S)){
+            if(ids.length!==2||!salidaConPreparacion(cambio,cambio,S,true)){
                 aviso('La copia anterior contiene diferencias adicionales. Compara las dos fichas del Libro.');continue;
             }
             const alta=extraer({nuevas:[{actual:a}]})[0],edicion=extraer({modificadas:[cambio]})[0];
             if(x.id===id&&ids[0]===alta.id&&ids[1]===edicion.id)
-                controles.set(r.id,{firma,accion:x.fuente_vigente.soloEleccionManual?'elegir':'verificada'});
+                controles.set(r.id,{firma,accion:nota.antes.length||x.fuente_vigente.soloEleccionManual?'elegir':'verificada'});
             else aviso('La copia anterior no corresponde a la secuencia de cambios guardada. Revisa la ampliación en el Libro.');
         }
         return controles;
@@ -589,7 +596,8 @@
                 !local.alertaMemoria&&!local.alertaServicio&&!local.alertaCloudbeds&&!local.alertaOcupacion&&!local.alertaSalida){
                 resultado[i]={...local,...bloquear(extra.alertaMemoria),altaDesdeFicha:extra.altaDesdeFicha,
                     ...(salidaAnteriorAlta?{salidaAnteriorAlta}:{}),
-                    ...(opcional&&salidaAnteriorAlta?{fichaActualOpcional:true}:{})};
+                    ...(opcional&&salidaAnteriorAlta?{fichaActualOpcional:true,
+                        conservaNotasPrevias:lista(local.cambios).some(c=>c.campo==='notas_importantes'&&c.antes?.length)}:{})};
                 continue;
             }
             // La cuenta solo acredita el rótulo de la ficha actual. Preservar
@@ -789,7 +797,7 @@
             {motivo:'La sincronización quedó incompleta. Vuelve a comprobar antes de elegir la ficha.'}])):
             await contrastarAnteriores(w,libro,items,verificadas,S,comprobar);
         comprobar();
-        return {estado:parcial?'parcial':'cuenta',sinCoincidencia:omitidas.size,
+        return {estado:parcial?'parcial':'cuenta',sinCoincidencia:omitidas.size,comparacionesGuardadas:Boolean(recibos?.size),
             integrar:verificadas.length||cierres.size?(xs,probarFicha=false)=>combinar(xs,verificadas,cierres,S,controles,probarFicha):null};
     }
     const api=Object.freeze({sincronizar,consultarRevisiones,comprobarAmpliacion});

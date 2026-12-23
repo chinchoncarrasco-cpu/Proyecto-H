@@ -1495,7 +1495,7 @@
             if(r.mascotas)actuales.push(r.mascotas+(r.mascotas===1?' perro':' perros'));
             if(r.camas_adicionales)actuales.push(r.camas_adicionales+(r.camas_adicionales===1?' cama adicional':' camas adicionales'));
             const detalle='Libro y PDF coinciden. La salida pasó del '+fecha(i.salidaAnteriorAlta)+' al '+fecha(r.fecha_checkout)+
-                '. No se pueden comparar las notas anteriores.';
+                (i.conservaNotasPrevias?'. La nota actual conserva los pedidos anteriores.':'. No se pueden comparar las notas anteriores.');
             resumen.revisar.push({...f,item:{...i,accionable:false,alertaMemoria:detalle,requiereInformeCompleto:true},
                 detalle,fichaActual:actuales.join(' · '),...(puedeElegir()?{usarFichaActual:()=>cambiar(true)}:{})});
             return false;
@@ -1564,7 +1564,8 @@
                     pendientes=juntos;
                     integrarCuenta=datos.integrar;
                 }
-                sincronizacion={estado:datos.estado,sinCoincidencia:datos.sinCoincidencia};
+                sincronizacion={estado:datos.estado,sinCoincidencia:datos.sinCoincidencia,
+                    ...(datos.comparacionesGuardadas?{comparacionesGuardadas:true}:{})};
             }catch(error){
                 if(!actual()||error?.lecturaCambiada)throw error;
                 sincronizacion={estado:'local'};
@@ -1630,7 +1631,7 @@
             return {revisar:agruparConfirmaciones(resumen.revisar.filter(anterior)).length,listos:listos.filter(anterior).length};
         }
         return {listos:filas,revisar,anteriores,incompleto:incompleto||parcial,sincronizacion,
-            fuentePDF:root.HAIKU_CLOUDBEDS_COTEJO_V1?.fuentePDF?.(),
+            fuentePDF:root.HAIKU_CLOUDBEDS_COTEJO_V1?.fuentePDF?.(sincronizacion?.comparacionesGuardadas),
             incluyeEstadoPDF:propuesta=>actual()&&listos.some(f=>accionesEstado.get(f.item)?.propuesta===propuesta),
             motivoEstadoPDF:propuesta=>actual()&&motivosEstado.get(propuesta),
             // Las categorías por fecha y los avisos de servicios incluyen

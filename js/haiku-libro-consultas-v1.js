@@ -3545,7 +3545,8 @@
     function preparacionAltaVigente(registro,estadias){
         const cambios=registro.cambios||[],r=registro.actual;
         const nota=cambios.find(c=>c.campo==='notas_importantes');
-        if(!Array.isArray(nota?.antes)||nota.antes.length||
+        if(!Array.isArray(nota?.antes)||nota.antes.length&&(!registro.fichaActualOpcional||!registro.salidaAnteriorAlta||
+            !S.conservaPreparacion?.(nota.antes,nota.ahora))||
             JSON.stringify(nota.ahora)!==JSON.stringify(r.notas_importantes))return false;
         if(!registro.salidaAnteriorAlta)return cambios.length===1;
         const salida=cambios.find(c=>c.campo==='fecha_checkout'),noches=cambios.find(c=>c.campo==='noches');

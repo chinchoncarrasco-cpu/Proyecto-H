@@ -565,3 +565,65 @@ test("La comprobación sigue el reenvío más reciente aunque el anterior termin
     await assert.rejects(p.cotejo.prepararEstadosLote([anterior]));
     assert.equal(p.escrituras.length,0);
 });
+
+// Nueva ejecución del panel. Solo sobreviven la entrada del historial y
+// sessionStorage. La cuenta de prueba no suministra novedades ni destinos.
+async function pestanaPDF(){
+    const p=await panelPDF({dos:true});
+    const almacen=new Map();
+    let login="sesion-1";
+    delete p.cliente.rpc;
+    p.cliente.auth.getSession=async()=>({data:{session:{user:{id:p.sesion.auth.id,last_sign_in_at:login}}}});
+    Object.assign(p.window,{
+        crypto:require("node:crypto").webcrypto,TextEncoder,TextDecoder,atob,btoa,
+        HAIKU_ASISTENTE_LIBRO_ACTUALIZACION_V1:{permisoMemoria:()=>true},
+        performance:{getEntriesByType:()=>[{type:"reload"}]},
+        history:{state:null,replaceState(s){this.state=structuredClone(s);}},
+        sessionStorage:{getItem:k=>almacen.get(k),setItem:(k,v)=>almacen.set(k,v),removeItem:k=>almacen.delete(k)}
+    });
+    function reiniciar(){
+        const contexto=vm.createContext({window:p.window,URL,AbortController,setTimeout,clearTimeout,Date:p.Reloj});
+        for(const archivo of ["haiku-cloudbeds-sesion-v1","supabase-asistente-cloudbeds-informes-v1"]){
+            vm.runInContext(fs.readFileSync(require.resolve("../js/"+archivo+".js"),"utf8"),contexto);
+        }
+        return p.window.HAIKU_CLOUDBEDS_COTEJO_V1;
+    }
+    const inicial=reiniciar();
+    await p.abrir();
+    assert.equal(inicial.estadosParaLote().length,2);
+    assert.equal(almacen.size,1);
+    return {...p,reiniciar,almacen,cambiarSesion(){login="sesion-2";}};
+}
+
+test("Recargar recupera el ingreso Full Day y la confirmación solo después de comprobar otra vez el Libro y H",async()=>{
+    const p=await pestanaPDF();
+    const [dato]=p.almacen.values();
+    assert.ok(!dato.includes(p.reserva.titular_nombre)&&!dato.includes(p.reserva.cloudbeds_id));
+    const [clave]=Object.values(p.window.history.state);
+    assert.equal(clave.llave.extractable,false);
+    const lecturas={...p.lecturas};
+    let c=p.reiniciar();
+    assert.equal(c.estadosParaLote().length,0);
+    await Promise.all([c.revalidarPDF(p.cliente),c.revalidarPDF(p.cliente)]);
+    assert.ok(p.lecturas.libro>lecturas.libro&&p.lecturas.h>lecturas.h);
+    assert.match(c.fuentePDF(),/Libro \+ PDF de hoy/);
+    assert.deepEqual(Array.from(c.estadosParaLote(),x=>x.etiqueta).sort(),["Confirmar reserva","Registrar ingreso"]);
+    p.reserva.estado_reserva=p.e.estado_estadia="hospedada";
+    c=p.reiniciar();
+    await c.revalidarPDF(p.cliente);
+    assert.deepEqual(Array.from(c.estadosParaLote(),x=>x.etiqueta),["Confirmar reserva"]);
+    assert.equal(p.escrituras.length,0);
+});
+
+test("No recuperar un PDF de otra sesión, cuenta, día, permisos o con la lectura alterada",async()=>{
+    for(const modificar of [p=>p.cambiarSesion(),p=>p.sesion.auth.id="cuenta-b",p=>p.Reloj.instante+=86400000,
+        p=>p.rol.editar=false,p=>p.rol.pagos=false,p=>{for(const [k,v] of p.almacen)p.almacen.set(k,(v[0]==="A"?"B":"A")+v.slice(1));}]){
+        const p=await pestanaPDF();
+        modificar(p);
+        const c=p.reiniciar();
+        await c.revalidarPDF(p.cliente);
+        assert.equal(c.estadosParaLote().length,0);
+        assert.equal(p.almacen.size,0);
+        assert.equal(p.escrituras.length,0);
+    }
+});

@@ -195,9 +195,32 @@
     // La sesión conserva la última lectura local para poder revalidarla. La
     // vista del informe puede cerrarse o desmontarse sin perder el lote.
     // No retener el archivo, el panel, las fichas de H ni el modelo de la vista.
-    let pdfActivo, publicacion, cuentaSesion=0, enCurso;
+    const recarga=root.HAIKU_CLOUDBEDS_SESION_V1;
+    let pdfActivo, publicacion, cuentaSesion=0, enCurso, restauracion;
+    function conservarLectura(cliente,ref){
+        if(!recarga)return;
+        if(!ref||!autorizada(ref.autor))return recarga.limpiar();
+        return recarga.guardar(cliente,ref,()=>ref===pdfActivo&&autorizada(ref.autor)&&ref.pagos===permisos().verPagos);
+    }
+    // El resumen de la cuenta nunca se convierte en un documento local.
+    // Recuperar solamente lo adjuntado en esta sesión, sin destinos ni
+    // selecciones. Las opciones se calculan después, con el Libro y H actuales.
+    async function recuperarLectura(cliente){
+        const autor=root.haikuSesion?.auth?.id;
+        if(!recarga||pdfActivo||!cliente||!autorizada(autor))return;
+        if(restauracion)return restauracion;
+        const inicio=cuentaSesion,pagos=permisos().verPagos;
+        restauracion=recarga.recuperar(cliente,autor,pagos).then(ref=>{
+            if(!ref||inicio!==cuentaSesion||pdfActivo||!autorizada(autor)||pagos!==permisos().verPagos)return;
+            if(cuentaVigente()?.hasta>ref.emision)return recarga.limpiar();
+            if(pdfVigente(ref.documentos[0].filas,Date.now())===ref.emision)pdfActivo=ref;
+        });
+        return restauracion;
+    }
     function olvidarPDF(){
         cuentaSesion++;
+        restauracion=undefined;
+        recarga?.limpiar();
         publicacion?.terminar();
         publicacion=undefined;
         pdfActivo=enCurso=cuentaPDF=consultaCuenta=undefined;
@@ -250,13 +273,17 @@
         return actual || null;
     }
     const horaChile=new Intl.DateTimeFormat("es-CL",{timeZone:"America/Santiago",hour:"2-digit",minute:"2-digit",hourCycle:"h23"});
-    function fuentePDF(){
-        const ms=alcance?.ultimaEmision,cuenta=cuentaVigente();
-        if(cuenta&&(!ms||cuenta.hasta>ms))return "Libro · PDF de tu cuenta · "+horaChile.format(cuenta.hasta);
-        if(ms&&pdfDeHoy(ms,Date.now())&&vigenteCotejo(alcance.autor,alcance))
+    function fuentePDF(comparacionesGuardadas=false){
+        const ref=pdfActivo,cuenta=cuentaVigente();
+        const ms=ref?.vetos&&vigenteCotejo(ref.autor,ref.fuente)?ref.emision:
+            alcance&&vigenteCotejo(alcance.autor,alcance)?alcance.ultimaEmision:null;
+        if(cuenta&&(!ms||cuenta.hasta>ms))return "Libro · PDF de tu cuenta · "+horaChile.format(cuenta.hasta)+" · Solo lectura";
+        if(ms&&pdfDeHoy(ms,Date.now()))
             return "Libro + PDF de hoy · "+horaChile.format(ms)+(pdfActivo?.soloLocal?" · Solo en este equipo":"");
-        return pdfActivo&&pdfDeHoy(pdfActivo.emision,Date.now())&&
-            pdfActivo.autor===root.haikuSesion?.auth?.id?"PDF sin verificar · Vuelve a comprobar":"Libro · Sin PDF vigente en esta pestaña";
+        if(ref&&pdfDeHoy(ref.emision,Date.now())&&ref.autor===root.haikuSesion?.auth?.id)
+            return "PDF sin verificar · Vuelve a comprobar";
+        return comparacionesGuardadas?"Libro · Comparaciones guardadas. Adjunta el PDF para verificar cambios de estado.":
+            "Libro · Sin PDF vigente en esta pestaña";
     }
     function pdfVigente(filas,ahora){
         const ms=filas[0]?.pdfCanal?.emitido;
@@ -529,6 +556,7 @@
                 guardadas.add(opcion);
                 (ref.aplicadas??=new Set()).add(indices.get(opcion));
                 ref.opciones.delete(indices.get(opcion));
+                if(ref===pdfActivo)await conservarLectura(cliente,ref);
                 return mensaje;
             }finally{enEnvio.delete(opcion);}
         }};
@@ -578,6 +606,7 @@
     }
     async function revalidarAbierto(cliente){
         const autor=root.haikuSesion?.auth?.id;
+        if(!pdfActivo&&recarga)await recuperarLectura(cliente);
         if(pdfActivo&&(pdfActivo.autor!==autor||!pdfDeHoy(pdfActivo.emision,Date.now())||
             !permisos().verReservas||root.haikuSesion?.usuario?.activo!==true))olvidarPDF();
         if(autorizada(autor)){
@@ -588,6 +617,7 @@
             }
             await consultaCuenta.lectura;
         }
+        if(cuentaVigente()?.hasta>pdfActivo?.emision)recarga?.limpiar();
         if(publicacion||cuentaVigente()?.hasta>pdfActivo?.emision)return;
         const ref=pdfActivo;
         if(!cliente||!ref||!pdfDeHoy(ref.emision,Date.now()))return;
@@ -832,6 +862,7 @@
         publicacion?.terminar();
         publicacion=carga;
         try{
+            if(!pdfActivo&&recarga)await recuperarLectura(cliente);
             return await analizar(archivos,cliente,avance,documentos,carga);
         }finally{
             carga.terminar();
@@ -947,7 +978,12 @@
                 }
                 prepararOpciones(ref,modelo,libro,proyecto);
             }
-            if(listado)pdfActivo=ref;
+            if(listado){
+                pdfActivo=ref;
+                if(recarga)await conservarLectura(cliente,ref);
+                if(publicacion!==nuevoInforme||cuentaInicial!==cuentaSesion||!permisos().verReservas||
+                    autor!==root.haikuSesion?.auth?.id)return modelo;
+            }
             if(emision&&(inicio!==sesion||!modelo.proyectoDisponible||!vigenteCotejo(autor,libro?.estado))){
                 // Si una fuente falló al adjuntar el PDF, los totales y salidas
                 // anteriores ya no sirven. Conservar las diferencias pendientes.
