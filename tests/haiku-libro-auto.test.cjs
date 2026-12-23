@@ -792,6 +792,36 @@ test('Pendientes anteriores conserva el aviso hasta mostrar el lote completo en 
     assert.equal(h.calls(),1);
 });
 
+test('Bubble indica la fuente del PDF aunque solo cambie el cotejo y conserva la vista si se repite',()=>{
+    const h=interfaz(()=>assert.fail('No debe abrir informes ni incorporar'));
+    const bubble=h.window.HAIKU_ASISTENTE_LIBRO_AUTO_V1;
+    h.window.HAIKU_LIBRO_MEMORIA_V1={consultar(){}};
+    bubble.abrir();
+    const fuente=()=>h.nodos().filter(n=>n.className?.includes('haku-libro-auto__fuente-pdf'));
+    const mostrar=(fuentePDF,revisar)=>bubble.lectura({estado:'listo',datos:{listos:[],revisar,fuentePDF}});
+    for(const revisar of [[{titular:'Persona Prueba',cabana:5,detalle:'Revisar salida'}],[]]){
+        mostrar(undefined,revisar);
+        assert.equal(fuente().length,0);
+        for(const texto of ['Sin PDF de hoy en esta pestaña','PDF de hoy · 13:51','PDF de hoy · 14:00']){
+            mostrar(texto,revisar);
+            const vista=h.document.body.children[0],indicador=fuente()[0];
+            assert.equal(fuente().length,1);
+            assert.equal(indicador.textContent,texto);
+            assert.equal(indicador.parentElement.className,'haku-libro-auto__cuerpo');
+            assert.equal(indicador.parentElement.children[0],indicador);
+            assert.equal(vista['aria-describedby'],indicador.id);
+            assert.match(textoNodo(vista),revisar.length?/Persona Prueba/:/Sin pendientes/);
+            bubble.lectura({estado:'revisando'});
+            assert.equal(fuente()[0],indicador);
+            mostrar(texto,revisar);
+            assert.equal(h.document.body.children[0],vista);
+        }
+    }
+    bubble.lectura({estado:'error'});
+    assert.equal(fuente().length,0);
+    assert.equal(h.abierto(),0);
+});
+
 test('Revisar salida abre solo la ficha validada con la lectura vigente de la misma Bubble',async()=>{
     const h=interfaz(()=>assert.fail('No debe comparar ni enviar el Libro'));
     const bubble=h.window.HAIKU_ASISTENTE_LIBRO_AUTO_V1, llamadas=[];

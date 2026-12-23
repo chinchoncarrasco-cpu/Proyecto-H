@@ -178,3 +178,49 @@ test('Una nota sin interpretar conserva su revisión aunque los datos principale
     const reserva=(await abrir().leer()).find(x=>x.actual.cabana===3);
     assert.ok(reserva.alertaMemoria&&!reserva.altaDesdeFicha);
 });
+
+test('Una preparación ya presente en la ficha se propone una vez aunque este PC recuerde la nota añadida', async t=>{
+    const {abrir,refs}=await conPreparacion(t);
+    const db={auth:{getSession:async()=>({data:{session:{user:{id:'a'}}}})},from:()=>({select(){return this},lte(){return this},
+        gte(){return this},in(){return this},order(){return this},range:async()=>({data:[]})})};
+    const Q=require('../js/haiku-libro-consultas-v1.js');
+    for(const tipo of ['nueva','modificacion']){
+        const b=abrir(),r=b.copia[2],local={...item(r),tipo,id:'nota-local',
+            anterior:tipo==='nueva'?null:{...r,notas_importantes:[]},
+            cambios:[{campo:'notas_importantes',antes:[],ahora:r.notas_importantes}]};
+        const original=structuredClone(local);
+        const unida=(await b.leer([local])).find(x=>x.actual.cabana===3);
+        assert.ok(unida.altaDesdeFicha);
+        const out=await Q.revalidarCambiosDetectados([unida],db,{generacion:1,desdeBurbuja:true});
+        const [alta]=out.items;
+        assert.equal(out.items.length,1);
+        assert.equal(alta.tipo,'nueva');
+        assert.equal(alta.accionable,true);
+        assert.equal(alta.actual.mascotas,1);
+        assert.equal(alta.actual.camas_adicionales,1);
+        assert.deepEqual(alta.actual.notas_importantes,r.notas_importantes);
+        assert.deepEqual(local,original);
+        const elegida=new Map([[r.id,alta.altaDesdeFicha]]);
+        assert.equal((await consultarRevisiones(b.w,'a',[alta],undefined,elegida)).size,0);
+        const pdf=refs[2].pdf;
+        delete refs[2].pdf;
+        assert.equal((await consultarRevisiones(b.w,'a',[alta],undefined,elegida)).size,1);
+        refs[2].pdf=pdf;
+    }
+});
+
+test('La relectura de preparación no absorbe notas retiradas, otro titular, servicios ni cambios de salida',async t=>{
+    const {abrir,refs}=await conPreparacion(t);
+    const inicial=structuredClone(refs);
+    for(const mutar of [i=>i.cambios[0].antes.push('Aviso previo'),i=>i.anterior.titular='Otra persona',
+        i=>i.cambios.push({campo:'fecha_checkout',antes:'2030-12-26',ahora:i.actual.fecha_checkout}),
+        i=>i.cambios.push({campo:'servicios',antes:[],ahora:[]}),i=>i.alertaServicio='Pendiente',
+        i=>i.requiereConfirmarEstadia=true,i=>i.cambios[0].ahora=['otra nota']]){
+        refs.splice(0,refs.length,...structuredClone(inicial));
+        const b=abrir(),r=b.copia[2],local={...item(r),tipo:'modificacion',id:'nota-local',
+            anterior:{...r,notas_importantes:[]},cambios:[{campo:'notas_importantes',antes:[],ahora:r.notas_importantes}]};
+        mutar(local);
+        const unida=(await b.leer([local])).find(x=>x.actual.cabana===3);
+        assert.ok(!unida.altaDesdeFicha&&unida.alertaMemoria,String(mutar));
+    }
+});

@@ -191,14 +191,26 @@
     const pdfDeHoy = (emitido, ahora) => Number.isFinite(emitido) && emitido <= ahora &&
         diaChile.format(emitido) === diaChile.format(ahora);
     let alcance, revision = 0, secuencia = 0, sesion = 0;
+    // Recuperar el informe que Haku aún tiene abierto, nunca los resultados de
+    // una generación anterior. La burbuja no guarda otra copia de sus filas.
+    let pdfAbierto, turnoAdjunto=0, cuentaSesion=0, enCurso;
+    const modelosEnPantalla=new WeakMap();
+    function olvidarPDF(){
+        cuentaSesion++;
+        pdfAbierto=enCurso=undefined;
+        descartarCotejos();
+    }
     function descartarCotejos() {
         sesion++;
         if (cotejos.size) revision++;
         cotejos.clear();
         alcance = null;
     }
-    root.addEventListener?.("haiku:memoria-fin-sesion", descartarCotejos);
+    root.addEventListener?.("haiku:memoria-fin-sesion", olvidarPDF);
     root.addEventListener?.("haiku:libro-cambio", descartarCotejos);
+    root.addEventListener?.("haiku:libro-vista-actualizada",e=>{
+        if(e.detail?.cargado===false)olvidarPDF();
+    });
 
     function vigenteCotejo(autor, fuente) {
         const actual = root.HAIKU_LIBRO_RESERVA_V1?.estado?.();
@@ -234,7 +246,43 @@
         if (actual?.pdf && !pdfDeHoy(actual.leido, Date.now())) return null;
         return actual || null;
     }
-    root.HAIKU_CLOUDBEDS_COTEJO_V1 = Object.freeze({ consultar, revision: () => revision });
+    const horaChile=new Intl.DateTimeFormat("es-CL",{timeZone:"America/Santiago",hour:"2-digit",minute:"2-digit",hourCycle:"h23"});
+    function fuentePDF(){
+        const ms=alcance?.ultimaEmision;
+        if(ms&&pdfDeHoy(ms,Date.now())&&vigenteCotejo(alcance.autor,alcance))
+            return "Libro + PDF de hoy · "+horaChile.format(ms);
+        return pdfAbierto?.modelo.deref()&&pdfDeHoy(pdfAbierto.emision,Date.now())&&
+            pdfAbierto.autor===root.haikuSesion?.auth?.id?"PDF sin verificar · Vuelve a comprobar":"Libro · Sin PDF vigente en esta pestaña";
+    }
+    function pdfVigente(filas,ahora){
+        const ms=filas[0]?.pdfCanal?.emitido;
+        return pdfDeHoy(ms,ahora)&&filas.every(f=>f.soloLectura&&f.resumenReservas&&
+            f.pdfCanal?.emitido===ms&&f.origenes?.length===2)?ms:null;
+    }
+    async function revalidarPDF(cliente){
+        const ref=pdfAbierto,modelo=ref?.modelo.deref();
+        if(!cliente||!modelo||!pdfDeHoy(ref.emision,Date.now()))return;
+        const actual=root.HAIKU_LIBRO_RESERVA_V1?.estado?.();
+        if(!vigenteCotejo(ref.autor,actual)||ref.pagos!==permisos().verPagos||
+            alcance?.ultimaEmision===ref.emision&&vigenteCotejo(ref.autor,alcance))return;
+        if(enCurso?.ref===ref&&enCurso.g===actual.generacion&&enCurso.version===actual.version)
+            return enCurso.lectura;
+        // Una actualización de Drive invalida las coincidencias aunque el
+        // PDF siga abierto. Volver a leer ambas fuentes sin cambiar el panel.
+        const inicio=sesion,turno=++secuencia;
+        const lectura=(async()=>{
+            try{
+                const nuevo=await analizar([],cliente,null,modelo.documentos,false,true);
+                if(pdfAbierto!==ref||inicio!==sesion||ref.autor!==nuevo.autor||ref.pagos!==permisos().verPagos||
+                    !vigenteCotejo(ref.autor,actual)||!nuevo.proyectoDisponible||nuevo.errores.length||
+                    pdfVigente(nuevo.filas,Date.now())!==ref.emision)return;
+                registrarCotejos(nuevo.filas,nuevo.libroParaCotejo,ref.autor,turno,Date.now(),false);
+            }catch(_){ /* El Libro sigue funcionando sin acreditar el PDF. */ }
+        })();
+        enCurso={ref,g:actual.generacion,version:actual.version,lectura};
+        try{await lectura;}finally{if(enCurso?.lectura===lectura)enCurso=undefined;}
+    }
+    root.HAIKU_CLOUDBEDS_COTEJO_V1 = Object.freeze({ consultar, revision: () => revision, revalidarPDF, fuentePDF });
 
     function avisoConfirmacion(f) {
         const d = lista(f.libro?.diferencias).find(d => d.campo === "estado");
@@ -308,7 +356,7 @@
         return !f.soloLectura && f.resumenReservas && !diferencias.some(d => d.campo === "estado")
             ? {estado:"coincide"} : null;
     }
-    function registrarCotejos(filas, libro, autor, turno, leido) {
+    function registrarCotejos(filas, libro, autor, turno, leido, notificar=true) {
         const fuente = libro?.estado, semantica = root.HAIKU_LIBRO_SEMANTICA;
         if (!filas.some(f => f.desdeListado && (f.tipo === "reserva" || f.pdfCanal)) || !semantica?.totalPersonas ||
             !semantica.consolidarEstadiasMensuales || !semantica.mismaPersona ||
@@ -316,8 +364,7 @@
         const reservas = libro.hojas.flatMap(h => lista(h.reservas));
         const porCelda = new Map(), nuevos = new Map();
         const emision = filas[0]?.pdfCanal?.emitido;
-        const pdfActual = pdfDeHoy(emision, leido) && filas.every(f =>
-            f.soloLectura && f.resumenReservas && f.pdfCanal?.emitido === emision && f.origenes?.length === 2);
+        const pdfActual = Boolean(pdfVigente(filas,leido));
         if (alcance && !vigenteCotejo(alcance.autor, alcance)) descartarCotejos();
         // Reabrir un archivo no vuelve más reciente su contenido.
         if (pdfActual && alcance?.ultimaEmision > emision) return;
@@ -411,11 +458,11 @@
         if (!cambio) return;
         revision++;
         // Una vista de pendientes que se esté cerrando no invalida el informe.
-        try { root.HAIKU_LIBRO_MEMORIA_V1?.actualizar?.({informeCloudbeds:true}); } catch (_) {}
+        if(notificar)try { root.HAIKU_LIBRO_MEMORIA_V1?.actualizar?.({informeCloudbeds:true}); } catch (_) {}
     }
 
-    async function analizar(archivos, cliente, avance, documentos = [], nuevoInforme = false) {
-        const turno = ++secuencia, inicio = sesion, leido = Date.now();
+    async function analizar(archivos, cliente, avance, documentos = [], nuevoInforme = false, relectura=false) {
+        const turno = ++secuencia, inicio = sesion, cuentaInicial=cuentaSesion, leido = Date.now();
         void cargarEstilos().catch(() => {});
         const autor = await usuario(cliente);
         const acceso = permisos();
@@ -486,10 +533,28 @@
                 }
             }catch(error){for(const f of conComprobantes){f.pagosLibroPreparados=[];f.revisionPagosLibro=[error?.message||"No se pudo preparar el pago con el Libro."];}}
         }
-        if (nuevoInforme && inicio === sesion && !errores.length) registrarCotejos(comparadas, libro, autor, turno, leido);
-        return { documentos, errores, filas: comparadas, preparacionPagosLibro,
+        const modelo={ documentos, errores, filas: comparadas, preparacionPagosLibro,
             proyectoDisponible: proyecto?.disponible === true, hojas: (libro?.hojas || []).map(h => h.hoja),
             autor, fuenteLibro: libro?.estado };
+        if(relectura)return {...modelo,libroParaCotejo:libro};
+        if(nuevoInforme&&cuentaInicial===cuentaSesion&&!errores.length&&turno>=turnoAdjunto){
+            const emision=pdfVigente(comparadas,leido);
+            if(emision&&Math.max(pdfAbierto?.emision||0,alcance?.ultimaEmision||0)>emision)return modelo;
+            if(comparadas.some(f=>f.desdeListado&&(f.tipo==="reserva"||f.pdfCanal))){
+                turnoAdjunto=turno;
+                pdfAbierto=emision&&typeof WeakRef==="function"?
+                    {modelo:new WeakRef(modelo),autor,emision,pagos:acceso.verPagos}:undefined;
+            }
+            if(emision&&(inicio!==sesion||!modelo.proyectoDisponible||!vigenteCotejo(autor,libro?.estado))){
+                // Si una fuente falló al adjuntar el PDF, los totales y salidas
+                // anteriores ya no sirven. Conservar las diferencias pendientes.
+                for(const [k,v] of cotejos)if(v.resultado?.estado!=="conflicto")cotejos.delete(k);
+                if(alcance)alcance.ultimaEmision=undefined;
+                revision++;
+                root.HAIKU_LIBRO_MEMORIA_V1?.actualizar?.({informeCloudbeds:true});
+            }else if(inicio===sesion)registrarCotejos(comparadas,libro,autor,turno,leido);
+        }
+        return modelo;
     }
 
     function elemento(tag, clase, texto) {
@@ -1077,7 +1142,11 @@
         const cerrar = elemento("button", "", "×");
         cerrar.type = "button";
         cerrar.setAttribute("aria-label", "Cerrar informe Cloudbeds");
-        cerrar.addEventListener("click", () => contenedor.remove());
+        if(pdfAbierto?.modelo.deref()===modelo)modelosEnPantalla.set(anfitrion,modelo);
+        cerrar.addEventListener("click", () => {
+            if(pdfAbierto?.modelo.deref()===modelo)pdfAbierto=undefined;
+            contenedor.remove();
+        });
         cabecera.append(titulo, cerrar);
         articulo.append(cabecera);
 

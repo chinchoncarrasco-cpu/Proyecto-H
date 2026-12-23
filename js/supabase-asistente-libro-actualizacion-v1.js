@@ -1249,6 +1249,10 @@
         const libro=root.HAIKU_LIBRO_RESERVA_V1, d=root.HAIKU_LIBRO_DIFERENCIAS_V1;
         if(!permisoMemoria()||!d||!instalar())throw Error('No se puede comprobar el Libro en esta sesión.');
         await libro.listo();
+        const autor=root.haikuSesion?.auth?.id;
+        if(!vigente()||!permisoMemoria())throw Error('La sesión cambió.');
+        await root.HAIKU_CLOUDBEDS_COTEJO_V1?.revalidarPDF?.(root.haikuSupabase);
+        if(autor!==root.haikuSesion?.auth?.id)throw Error('La sesión cambió.');
         const {generacion,version,cargado}=libro.estado(),cuenta=root.haikuSesion?.auth?.id;
         const hoy=d.hoyChile(),ventana=d.ventanaActualizacion(hoy),revisionInforme=revisionCotejo();
         const mismaFuente=()=>permisoMemoria()&&cuenta===root.haikuSesion?.auth?.id&&
@@ -1360,6 +1364,7 @@
             return {revisar:agruparConfirmaciones(resumen.revisar.filter(anterior)).length,listos:listos.filter(anterior).length};
         }
         return {listos:filas,revisar,anteriores,incompleto:incompleto||parcial,sincronizacion,
+            fuentePDF:root.HAIKU_CLOUDBEDS_COTEJO_V1?.fuentePDF?.(),
             // Las categorías por fecha y los avisos de servicios incluyen
             // también los casos en revisión. Esta proyección es solo visual.
             vistaBurbuja(){

@@ -3550,7 +3550,7 @@
                 (grupo.reserva.servicios?.length || grupo.reserva.menciones_servicio?.length))campos.add('servicios');
             // Un alta necesita las notas vigentes completas, aunque el historial
             // sólo contenga el retiro obsoleto y no haya cambios de campo aislados.
-            const notasAlta=grupo.registros.some(x=>x.tipo==='nueva');
+            const notasAlta=grupo.registros.some(x=>x.tipo==='nueva'||x.altaDesdeFicha);
             const r={...structuredClone(grupo.reserva),_historial_indice:indice,
                 _notasFuenteVigente:grupo.reserva,
                 pagos:campos.has('servicios')?grupo.reserva.pagos||[]:[],
@@ -3593,6 +3593,16 @@
                 // Un alta pendiente puede recibir cambios después de que otro
                 // operador ya guardó la reserva. Esos campos aún se comprueban.
                 let registro=detectado;
+                // La nota ya forma parte del alta desde la ficha íntegra. No
+                // convertirla en un segundo cambio ni modificar el historial.
+                if(desdeBurbuja&&detectado.altaDesdeFicha&&detectado.alertaMemoria&&
+                    grupo.registros.length===1&&resultado?.estado==='sin_coincidencia'&&
+                    !resultado.sistema&&!resultado.candidatos?.length&&!resultado.candidatosDetalle?.length&&
+                    detectado.cambios?.length===1&&detectado.cambios[0].campo==='notas_importantes'&&
+                    detectado.cambios[0].antes?.length===0&&
+                    JSON.stringify(detectado.cambios[0].ahora)===JSON.stringify(detectado.actual.notas_importantes)){
+                    registro={...detectado,tipo:'nueva',anterior:null,cambios:[]};
+                }
                 if(detectado.tipo==='nueva'&&resultado?.estado==='asociada'){
                     const cambios=[...detectado.cambios||[]];
                     if(operacionesAltaVerificada(detectado)&&resultado.sistema?.estado_operativo!=='checked_out'){

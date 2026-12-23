@@ -44,7 +44,7 @@ async function ejemplo(){
             }
             if(prueba.modo==='salida'){
                 const lectura=prueba.lecturas;
-                return {...datos,revisar:[{
+                return {...datos,fuentePDF:'PDF de hoy · 13:51',revisar:[{
                     titular:'Persona Prueba',cabana:5,entrada:'2026-12-20',salida:'2026-12-22',
                     detalle:'El Libro y Cloudbeds registran la salida. En Proyecto H sigue hospedado.',
                     verReserva(boton){
@@ -58,7 +58,7 @@ async function ejemplo(){
                     }
                 }]};
             }
-            return datos;
+            return {...datos,fuentePDF:'Sin PDF de hoy en esta pestaña'};
         },
         async incorporarDesdeAviso({incorporacion:{listos}}){
             prueba.lotes.push(listos.map(x=>Number(x.cabana)).sort());
@@ -107,6 +107,14 @@ async function comprobarManual(p,manual,tema,nombre){
     assert.equal(await manual.getByRole('button',{name:/^Incorporar/}).count(),nombre==='pendientes'?1:0);
     assert.equal(await manual.getByRole('button',{name:'Volver a comprobar',exact:true}).count(),1);
     assert.equal(await manual.getByRole('button',{name:'Cerrar',exact:true}).count(),1);
+    const fuente=manual.locator('.haku-libro-auto__fuente-pdf');
+    if(['sin-libro','sin-conexion'].includes(nombre))assert.equal(await fuente.count(),0);
+    else{
+        assert.equal(await fuente.innerText(),nombre==='salida'?'PDF de hoy · 13:51':'Sin PDF de hoy en esta pestaña');
+        assert.ok(await fuente.evaluate(el=>el.clientHeight<=parseFloat(getComputedStyle(el).lineHeight)+1&&
+            el.scrollWidth<=el.clientWidth+1&&el.closest('[role="dialog"]').getAttribute('aria-describedby')===el.id),
+            'El indicador de la fuente debe caber en una línea y describir la burbuja');
+    }
     assert.ok(await manual.evaluate(el=>{
         const caja=el.getBoundingClientRect();
         return caja.left>=0&&caja.right<=innerWidth+1&&caja.top>=0&&caja.bottom<=innerHeight&&
@@ -262,6 +270,7 @@ async function comprobarContinuidad(p,aviso,comprobar,incorporar){
                 await p.evaluate(()=>cargarLibro());
                 await previos.waitFor();
                 assert.doesNotMatch(await aviso.innerText(),/Cloudbeds|sin cotejo/i);
+                assert.equal(await aviso.locator('.haku-libro-auto__fuente-pdf').count(),0);
                 assert.equal(await aviso.getByRole('button',{name:'Incorporar (3)'}).count(),1);
                 await conservarAviso(abrir,aviso);
                 await p.evaluate(async()=>{await cargarListado();});
@@ -298,6 +307,7 @@ async function comprobarContinuidad(p,aviso,comprobar,incorporar){
                 await panel.getByRole('button',{name:'Ver selección (3)'}).click();
                 await aviso.getByRole('button',{name:'Incorporar (3)'}).waitFor();
                 assert.doesNotMatch(await aviso.innerText(),/Amalia Robles|anteriores/);
+                assert.equal(await aviso.locator('.haku-libro-auto__fuente-pdf').count(),0);
                 await p.locator('#haiku-asistente-cerrar').click();
                 await conservarAviso(abrir,aviso);
                 await aviso.getByRole('button',{name:'Seguir con mi consulta'}).click();

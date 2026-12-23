@@ -569,12 +569,13 @@
     // La consulta y la notificación se dibujan con mostrar(). El contenido
     // informativo puede incluir más casos que el lote autorizado para guardar.
     function avisoDeLectura({estado,datos,copiaObsoleta}) {
-        const mensaje=texto=>({consulta:true,texto});
+        const mensaje=(texto,fuentePDF='')=>({consulta:true,texto,fuentePDF,firma:JSON.stringify([texto,fuentePDF])});
         if(root.navigator?.onLine===false)return mensaje('Sin conexión. Vuelve a comprobar cuando tengas internet.');
         if(estado==='sinLibro')return mensaje('No hay un Libro cargado en este equipo. Abre el Libro de reservas para consultarlo.');
         if(estado!=='listo')return mensaje(copiaObsoleta?'La copia del Libro cambió. Recarga la página para ver los pendientes.':
             'No pudimos comprobar los pendientes del Libro.');
         const {listos,revisar,sincronizacion:sync}=datos;
+        const fuentePDF=typeof datos.fuentePDF==='string'?datos.fuentePDF.trim():'';
         const parcial=datos.incompleto||sync&&(sync.estado!=='cuenta'||sync.sinCoincidencia>0);
         let advertencia='';
         if(sync?.estado==='local')advertencia='Solo se revisó este equipo. Falta sincronizar con tu cuenta.';
@@ -582,16 +583,16 @@
             const cantidad=sync.sinCoincidencia===1?'1 ficha':sync.sinCoincidencia+' fichas';
             advertencia='Revisión parcial. No pude identificar '+cantidad+' en esta copia del Libro. Actualiza el Libro y vuelve a comprobar.';
         }else if(parcial)advertencia='Revisión parcial. Quedan cambios por comprobar.';
-        if(!listos.length&&!revisar.length)return mensaje(advertencia||'Sin pendientes en la copia revisada.');
+        if(!listos.length&&!revisar.length)return mensaje(advertencia||'Sin pendientes en la copia revisada.',fuentePDF);
         // Conservar la identidad del resultado, su alcance y su validación
         // de cuenta, versión y contenido. Las revisiones nunca entran al lote.
         const resultado=listos.length?datos.seleccionar(listos.map(f=>f.clave)):null;
         if(listos.length&&!resultado)return mensaje('Los cambios ya no coinciden. Vuelve a comprobar el Libro.');
         const visual=datos.vistaBurbuja?.()||resultado;
         const burbuja=visual?describirBurbuja(visual):null;
-        const firma=JSON.stringify([visual?.libro_actual?.generacion,visual?.hoy,resultado?.incorporacion,revisar,advertencia,burbuja],
+        const firma=JSON.stringify([visual?.libro_actual?.generacion,visual?.hoy,resultado?.incorporacion,revisar,advertencia,burbuja,fuentePDF],
             (clave,valor)=>clave==='detectadoEn'?undefined:clave==='verReserva'?typeof valor==='function':valor);
-        return {consulta:true,burbuja,resultado,datos,firma,advertencia};
+        return {consulta:true,burbuja,resultado,datos,firma,advertencia,fuentePDF};
     }
     let previsualizarMemoria,abrirBurbuja,recibirLectura;
     function instalar() {
@@ -709,6 +710,11 @@
             const marca=nodo(vistaAviso,'strong','haku-libro-auto__marca',
                 consulta||automatico?'Haku · Libro de Reserva':resultado?.desdeMemoria?'Haku · Pendientes del Libro':incorporacion?'Haku · Libro de Reserva':'Haku');
             const cuerpoAviso=nodo(vistaAviso,'div','haku-libro-auto__cuerpo');
+            if(consulta&&aviso.fuentePDF){
+                const fuente=nodo(cuerpoAviso,'span','haku-libro-auto__aviso haku-libro-auto__fuente-pdf',aviso.fuentePDF);
+                fuente.id='haku-fuente-pdf-'+(++numeroAviso);
+                toast.setAttribute('aria-describedby',fuente.id);
+            }
             let vistaLista, aperturaDetalle;
             const cancelarAperturaDetalle=boton=>{
                 if(!aperturaDetalle||(boton&&aperturaDetalle.boton!==boton))return false;
@@ -761,7 +767,7 @@
                     const nuevo=avisoDeLectura(lectura);
                     // Mantener el desplegable, el desplazamiento y el foco si
                     // solo cambió la lectura, renovando el lote que se validará.
-                    if(consulta&&(nuevo.firma?aviso.firma===nuevo.firma:texto===nuevo.texto)){
+                    if(consulta&&aviso.firma===nuevo.firma){
                         resultado=nuevo.resultado;
                         datos=nuevo.datos;
                         ocupar(false);
