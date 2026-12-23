@@ -3346,6 +3346,65 @@
         prep.snapshot=comparacion.snapshot;prep.meta={...(comparacion.meta||{}),libro:prep.grupos.length,estadias_libro:filas.length};
         return prep;
     }
+    // El total de un PDF abierto aquí sólo respalda esta propuesta. Ni la
+    // ficha del Libro ni la memoria de cuenta reciben la cifra prestada.
+    const totalesPDFPorComparacion=new WeakMap();
+    function respaldoTotalPDF(r){
+        if(!r?.id||r.tipo_estadia!=='alojamiento'||!r.geometria_inequivoca||r.estado_operativo!=='sin_checkin'||
+            r.adultos!=null||r.ninos!=null||r.huespedes_total!=null||r.huespedes_grupo!=null||r.reparto_grupo||
+            r.resolucion_manual||r.ocupacion_contradictoria||r.advertencias?.length||
+            !root.HAIKU_ASISTENTE_LIBRO_ACTUALIZACION_V1?.permisoMemoria?.()||
+            root.haikuTienePermiso?.('reservas.crear')!==true)return null;
+        const cuenta=root.haikuSesion?.auth?.id;
+        let cotejo;
+        try{cotejo=root.HAIKU_CLOUDBEDS_COTEJO_V1?.consultar?.(r);}catch(_){return null;}
+        if(!cuenta||cotejo?.estado!=='revisar'||cotejo.pdf!==true||!Number.isSafeInteger(cotejo.leido)||
+            !Number.isSafeInteger(cotejo.totalSugerido)||cotejo.totalSugerido<1)return null;
+        return {cuenta,leido:cotejo.leido,total:cotejo.totalSugerido};
+    }
+    function mismoTotalPDF(r,anterior){
+        const actual=respaldoTotalPDF(r);
+        return actual&&actual.cuenta===anterior.cuenta&&actual.leido===anterior.leido&&actual.total===anterior.total;
+    }
+    function altaIndividualPDF(g){
+        const [fila]=g.items;
+        return g.estado==='sin_coincidencia'&&g.items.length===1&&fila.estado==='sin_coincidencia'&&
+            !fila.sistema&&!fila.candidatos?.length&&!fila.candidatosDetalle?.length;
+    }
+    async function sugerirTotalesPDF(entradas,comparacion,generacion,cliente){
+        const sugeridas=new Map();
+        if(generacion===undefined||!root.HAIKU_CLOUDBEDS_COTEJO_V1||!root.HAIKU_LIBRO_RESOLUCIONES_V1)return sugeridas;
+        const candidatas=[];
+        for(const g of comparacion.grupos.filter(altaIndividualPDF)){
+            const [fila]=g.items;
+            const {reserva,registros}=entradas[fila.libro._historial_indice];
+            const [aviso]=registros;
+            if(registros.length!==1||aviso.tipo!=='nueva'||aviso.fuente_vigente?.estado!=='verificada'||
+                aviso.anterior||aviso.altaDesdeFicha||aviso.alertaMemoria||aviso.alertaCloudbeds||aviso.alertaSalida||
+                aviso.alertaOcupacion||aviso.alertaServicio||aviso.requiereInformeCompleto||aviso.requiereConfirmarEstadia||
+                aviso.retirosServicios?.length)continue;
+            const respaldo=respaldoTotalPDF(reserva);
+            if(respaldo&&usuariosComparacion.get(comparacion)===respaldo.cuenta&&
+                !entradas.some(e=>e.reserva!==reserva&&e.reserva.id===reserva.id))
+                candidatas.push({fila,reserva,respaldo});
+        }
+        if(!candidatas.length)return sugeridas;
+        // La resolución manual se identifica por la ficha completa, no por
+        // la proyección de notas y servicios que se usa en el historial.
+        let efectivas;
+        try{
+            efectivas=await root.HAIKU_LIBRO_RESOLUCIONES_V1.efectivos(candidatas.map(x=>x.reserva),generacion,cliente);
+        }catch(_){return sugeridas;}
+        candidatas.forEach(({fila,reserva,respaldo},i)=>{
+            if(efectivas[i]?.id===reserva.id&&mismoTotalPDF(efectivas[i],respaldo))
+                sugeridas.set(fila,{...respaldo,original:reserva});
+        });
+        return sugeridas;
+    }
+    function cambioTotalPDF(){
+        return Object.assign(Error('Cambió el respaldo de huéspedes del PDF. Vuelve a comprobar el Libro antes de incorporar.'),
+            {haikuConflictoDatos:true});
+    }
     function evaluarFilaHistorial(fila,comparacion){
         if(!fila)return {accionable:false,revision:{motivos:['No pude leer todos los datos de esta reserva. Revisa su entrada, salida y cabaña en el Libro.'],candidatos:[]}};
         const plan=crearPlanIncorporacion([fila.libro],comparacionPreparacionHistorial([fila],comparacion));
@@ -3450,7 +3509,7 @@
             return revisar('Compara las notas y el texto anterior de la ficha con el Libro.');
         return {conciliado:true};
     }
-    async function revalidarCambiosDetectados(registros,cliente,{generacion}={}){
+    async function revalidarCambiosDetectados(registros,cliente,{generacion,desdeBurbuja=false}={}){
         let lista=(Array.isArray(registros)?registros:[]).map(r=>r.tipo==='modificacion'||r.tipo==='nueva'&&r.cambios?.length?
             {...r,cambios:cambiosGlosaHistorica(r)}:r);
         // Una marca antigua sin detalle no demuestra ni un alta ni una baja.
@@ -3526,6 +3585,8 @@
         // compararSistema filtra fichas incompletas. Tras ese filtro el orden
         // de las filas ya no identifica el elemento original de la memoria.
         const porIndice=new Map(Array.from(comparacion,x=>[x.libro?._historial_indice,x]));
+        const sugeridas=desdeBurbuja===true?await sugerirTotalesPDF(entradas,comparacion,generacion,cliente):null;
+        const totalesPDF=new Map();
         for(let indice=0;indice<entradas.length;indice++){
             const grupo=entradas[indice],resultado=porIndice.get(indice);
             for(const detectado of grupo.registros){
@@ -3612,7 +3673,19 @@
                             proyecto:'Existen varias reservas canceladas con esa identidad y estadía. Revisa cuál corresponde; no se creará otra reserva.'});
                         continue;
                     }
-                    const evaluacion=evaluarFilaHistorial(resultado,comparacion);
+                    const pdf=!canceladas.length&&!vigentesCompatibles.length&&sugeridas?.get(resultado);
+                    const evaluacion=evaluarFilaHistorial(pdf?
+                        {...resultado,libro:{...resultado.libro,huespedes_total:pdf.total}}:resultado,comparacion);
+                    // Una marca antigua sin detalle no sirve para actualizar.
+                    // El alta solo se obtiene de la ficha actual y del plan normal
+                    // tras descartar candidatos, cancelaciones y ocupación previa.
+                    if(registro.altaDesdeFicha&&registro.alertaMemoria&&registro.fuente_vigente?.estado==='verificada'&&
+                        !registro.anterior&&!registro.cambios?.length&&!registro.retirosServicios?.length&&
+                        !registro.requiereConfirmarEstadia&&!registro.alertaServicio&&!registro.alertaOcupacion&&
+                        !registro.alertaSalida&&!registro.alertaCloudbeds&&resultado?.estado==='sin_coincidencia'&&
+                        !canceladas.length&&!vigentesCompatibles.length&&!resultado.candidatosDetalle?.length&&evaluacion.accionable){
+                        registro={...registro,alertaMemoria:null,requiereInformeCompleto:false};
+                    }
                     const accionable=!registro.alertaMemoria&&resultado?.estado==='sin_coincidencia'&&evaluacion.accionable&&
                         (!registro.fuente_vigente||registro.fuente_vigente.estado==='verificada');
                     const item={...registro,estado:accionable?'pendiente':'revision',accionable,revision:evaluacion.revision,
@@ -3621,6 +3694,10 @@
                         proyecto:canceladas.length?'Encontré una reserva cancelada y otras estadías de esta persona. Revisa cuál corresponde antes de guardar cambios.':resultado?.estado||'sin coincidencia'};
                     items.push(item);
                     if(accionable){
+                        if(pdf){
+                            item.vistaIncorporacion.campos.push({etiqueta:'Huéspedes (PDF)',propuesto:String(pdf.total)});
+                            totalesPDF.set(resultado.libro.id,pdf);
+                        }
                         filasPreparacion.push(resultado);reservasPreparacion.push(resultado.libro);
                         const alta = altaConRut(evaluacion.propuesta?.reserva);
                         if (alta) altasRut.push({alta,item,fila:resultado});
@@ -3731,6 +3808,7 @@
         const preparable = reserva => !bloqueadas.has(firmaReservaHistorial(reserva));
         if (bloqueadas.size) prep=comparacionPreparacionHistorial(unicas.filter(x => preparable(x.libro)),comparacion);
         const reservasPrep=[...new Map(reservasPreparacion.filter(preparable).map(x=>[firmaReservaHistorial(x),x])).values()];
+        if(totalesPDF.size)totalesPDFPorComparacion.set(prep,totalesPDF);
         const fichasOperativas=new Map(items.filter(x=>x.sistema&&!x.alertaOcupacion&&!x.alertaSalida&&!x.alertaMemoria&&!x.requiereConfirmarEstadia&&(x.cambios||[]).some(c=>c.campo==='servicios'))
             .map(x=>[firmaReservaHistorial(x.actual),x.actual]));
         return {items,resueltos,resueltosDetalle,reemplazos:reemplazos.filter(r=>!resueltos.includes(r.id)),total:items.length,reservas:reservasPrep,comparacion:prep,generacion,
@@ -6383,8 +6461,19 @@
         const contexto = await verificarFuenteConsulta(result), generacion = result.generacion;
         const seleccion = reservasVigentes(result,contexto);
         const revision = contexto.verificada;
+        const totalesPDF=totalesPDFPorComparacion.get(result.comparacion);
+        const conPDF=totalesPDF?result.reservas.filter(r=>totalesPDF.has(r.id)):[];
+        if(conPDF.length&&(!root.HAIKU_LIBRO_RESOLUCIONES_V1||generacion!==revision||
+            conPDF.some(r=>!seleccion.includes(r)||!mismoTotalPDF(r,totalesPDF.get(r.id)))))throw cambioTotalPDF();
+        const paraResolver=conPDF.length?seleccion.map(r=>totalesPDF.get(r.id)?.original||r):seleccion;
         let reservasOriginales = root.HAIKU_LIBRO_RESOLUCIONES_V1 && result.generacion !== undefined
-            ? await root.HAIKU_LIBRO_RESOLUCIONES_V1.efectivos(seleccion, result.generacion, cliente, () => estadoFuente(result)) : seleccion;
+            ? await root.HAIKU_LIBRO_RESOLUCIONES_V1.efectivos(paraResolver, result.generacion, cliente, () => estadoFuente(result)) : seleccion;
+        if(conPDF.length)reservasOriginales=seleccion.map((r,i)=>{
+            const pdf=totalesPDF.get(r.id),efectiva=reservasOriginales[i];
+            if(!pdf)return efectiva;
+            if(efectiva?.id!==r.id||!mismoTotalPDF(efectiva,pdf))throw cambioTotalPDF();
+            return {...r,huespedes_total:pdf.total};
+        });
         const comprobante = result.pagoInformeCloudbeds?.comprobante;
         if (comprobante) {
             // El lector verifica la reserva original. El cotejo sólo completa el
@@ -6523,6 +6612,19 @@
         if (plan.items.some(item => item.titularPorRut && !item.titularPorRut.confirmado)) {
             plan.confirmarTitularPorRut = id => confirmarTitularPorRut(plan,id,decisiones,
                 () => prepararIncorporacion(result,decisiones,aprobados,cliente,0,incluirCambios));
+        }
+        for(const r of conPDF){
+            const pdf=totalesPDF.get(r.id);
+            const grupo=comparacion.grupos.find(g=>g.principal.id===r.id);
+            if(!grupo||!altaIndividualPDF(grupo)||decisiones.has(grupo.clave)||!mismoTotalPDF(r,pdf)||
+                comparacion.snapshot.estadias.some(s=>identidad(r,s).compatible)||
+                comparacion.snapshot.estadias_todas.some(s=>mismasFechas(r,s)&&Number(r.cabana)===Number(s.cabana)&&
+                    identidad(r,s).compatible))throw cambioTotalPDF();
+            const alta=plan.items.find(i=>i.id==='reserva:'+grupo.clave);
+            const datos=alta?.payload?.estadias?.[0]?.datos;
+            if(usuariosComparacion.get(comparacion)!==pdf.cuenta||alta?.categoria!=='nuevas'||!alta.seleccionado||
+                alta.payload?.estadias?.length!==1||datos?.huespedes_total!==pdf.total||
+                datos.adultos!==null||datos.ninos!==null)throw cambioTotalPDF();
         }
         return plan;
     }

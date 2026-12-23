@@ -8,13 +8,16 @@ const Q=app('haiku-libro-consultas');
 const casos=require('./fixtures/libro-banco-ocupacion.cjs');
 // Solo una hoja en memoria y un cliente de lectura ficticio. Sin credenciales.
 
-function leer(texto) {
+function leerHoja(texto,runs) {
  const hoja={celdas:[
  {r:1,c:2,valor:'24 oct',fechaISO:'2026-10-24'},{r:1,c:6,valor:'25 oct',fechaISO:'2026-10-25'},
  {r:1,c:10,valor:'26 oct',fechaISO:'2026-10-26'},{r:2,c:0,valor:'cabaña 7'},
- {r:2,c:2,valor:texto,estiloId:0},{r:24,c:2,valor:'Pagos de arriendos de hoy'}],
+ {r:2,c:2,valor:texto,estiloId:0,runs},{r:24,c:2,valor:'Pagos de arriendos de hoy'}],
  combinaciones:[{s:{r:2,c:2},e:{r:2,c:4}}],estilos:[{fill:{fgColor:{rgb:'FFB4A7D6'}},font:{color:{rgb:'FF000000'}}}]};
- const salida=L.corregirResultado(C.corregirResultado(S.normalizarHoja(hoja,'Oct26')));
+ return L.corregirResultado(C.corregirResultado(S.normalizarHoja(hoja,'Oct26')));
+}
+function leer(texto) {
+ const salida=leerHoja(texto);
  const r=salida.reservas[0];
  if(salida.reservas.length!==1||salida.anotaciones.some(x=>x.tipo==='reserva_por_identificar'))
   return {resultado:'sin una única reserva',n:salida.reservas.length};
@@ -44,6 +47,67 @@ for(const c of casos)test(c.id+' · '+c.area+' · '+c.entrada,async()=>{
     const datos=c.area==='Comparación de notas'?await nota(c.entrada):leer(c.entrada);
     for(const [campo,esperado] of Object.entries(c.esperado))
         assert.equal(datos[campo],esperado,campo+' en '+c.id);
+});
+function leerPreparacion(nota,encabezado='Amalia Robles // 2 ADL // 1 noche // '){
+ const texto=encabezado+nota;
+ const {reservas}=leerHoja(texto,[{texto:encabezado},{texto:nota,font:{color:{rgb:'FFFF0000'}}}]);
+ assert.equal(reservas.length,1,nota);
+ const [r]=reservas;
+ assert.equal(r.texto_original,texto);
+ assert.deepEqual(r.notas_importantes,[nota]);
+ assert.deepEqual(r.servicios,[]);
+ return r;
+}
+test('Perro y cama adicional escritos juntos o separados se leen sin sumar huéspedes ni crear servicios',()=>{
+ for(const nota of ['1PERRO // 1CAMAADICIONAL','1 PERRO // 1 CAMA ADICIONAL',
+   '1perro1camaadicional','1 camaadicional + 1 perro','1PERRO, 1CAMA ADICIONAL',
+   '1 perro y 1 cama adicional','1perro // 1 perro // 1camaadicional // 1 cama adicional']){
+   const r=leerPreparacion(nota);
+   assert.equal(r.titular,'Amalia Robles');
+   assert.equal(r.huespedes_total,2);
+   assert.equal(r.mascotas,1,nota);
+   assert.equal(r.mascotas_por_perro,true);
+   assert.equal(r.camas_adicionales,1,nota);
+   assert.equal(S.soloPreparacionAlojamiento(r.notas_importantes),true);
+   assert.deepEqual(S.preparacionAlojamiento(r.notas_importantes),{mascotas:1,mascotas_por_perro:true,camas_adicionales:1});
+   if(nota==='1PERRO // 1CAMAADICIONAL')assert.deepEqual(r.menciones_servicio,[]);
+ }
+});
+test('Se conserva la cantidad explícita de mascotas y el desglose de personas',()=>{
+ const r=leerPreparacion('1 mascota // 1perro // 1camaadicional','Amalia Robles // 2 ADL 1 KID // ');
+ assert.equal(r.huespedes_total,3);
+ assert.equal(r.ninos,1);
+ assert.equal(r.mascotas,1);
+ assert.equal(r.mascotas_por_perro,undefined);
+ assert.equal(r.camas_adicionales,1);
+});
+test('Precios, negaciones, cantidades ambiguas y apellidos no son instrucciones de preparación',()=>{
+ for(const nota of ['Sin 1 perro // No requiere 1 cama adicional','1PERRO por confirmar // ¿1CAMAADICIONAL?',
+   '$10.000 1PERRO // 1CAMAADICIONAL $20.000','1 perro // 2 perros // 1 cama adicional // 2 camas adicionales',
+   '1PERROSA // 1CAMAADICIONALMENTE','0PERRO // 0 CAMA ADICIONAL']){
+   const r=leerPreparacion(nota,'Amalia Perro // 3 pax // ');
+   assert.equal(r.titular,'Amalia Perro');
+   assert.equal(r.huespedes_total,3);
+   assert.equal(r.adultos,null);
+   assert.equal(r.mascotas,null,nota);
+   assert.equal(r.mascotas_por_perro,undefined);
+   assert.equal(r.camas_adicionales,undefined,nota);
+   assert.equal(S.soloPreparacionAlojamiento(r.notas_importantes),false);
+ }
+});
+test('Una instrucción reconocida no valida una nota mixta ni datos contradictorios',()=>{
+ const conocidas=['1 perro // 1CAMAADICIONAL','1 PERRO','1 cama adicional'];
+ assert.equal(S.soloPreparacionAlojamiento(conocidas),true);
+ assert.equal(S.soloPreparacionAlojamiento(['2 perros\n2 camas adicionales']),true);
+ for(const notas of [null,[],['// '],['1PERRO',null],['1perro // 2 perros'],['1 cama adicional // 2 camas adicionales'],
+   ['1PERRO // Retirar las llaves'],['1CAMAADICIONAL // 1PERRO por confirmar'],[...conocidas,'1 cama pagada'],
+   [...conocidas,'Entrega pendiente'],[...conocidas,'2 ADL'],[...conocidas,'$15000']]){
+   assert.equal(S.soloPreparacionAlojamiento(notas),false);
+ }
+ const r=leerPreparacion('1PERRO // 1CAMAADICIONAL // Traer almohada');
+ assert.equal(S.soloPreparacionAlojamiento(r.notas_importantes),false);
+ assert.equal(r.mascotas,1);
+ assert.equal(r.camas_adicionales,1);
 });
 const A=require('../js/supabase-asistente-libro-actualizacion-v1.js');
 function reserva(cabana,texto){

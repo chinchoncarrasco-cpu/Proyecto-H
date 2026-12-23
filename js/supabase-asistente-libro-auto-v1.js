@@ -590,7 +590,7 @@
         const visual=datos.vistaBurbuja?.()||resultado;
         const burbuja=visual?describirBurbuja(visual):null;
         const firma=JSON.stringify([visual?.libro_actual?.generacion,visual?.hoy,resultado?.incorporacion,revisar,advertencia,burbuja],
-            (clave,valor)=>clave==='detectadoEn'?undefined:valor);
+            (clave,valor)=>clave==='detectadoEn'?undefined:clave==='verReserva'?typeof valor==='function':valor);
         return {consulta:true,burbuja,resultado,datos,firma,advertencia};
     }
     let previsualizarMemoria,abrirBurbuja,recibirLectura;
@@ -735,7 +735,7 @@
                 if(vistaLista?.flotante)cerrarDetalleListo();
             },{passive:true});
             let guardando=false,finalizado=false,estadoGuardado,vistaPendientes,avisoSiguiente,comprobando=false;
-            const botonesIncorporar=[];
+            const botonesIncorporar=[],actualizarSalidas=[];
             let botonComprobar,informeBurbuja,consultarPendientes,enlacePendientes;
             const memoria=root.HAIKU_LIBRO_MEMORIA_V1;
             if((consulta||automatico&&api?.permisoMemoria?.())&&memoria?.consultar){
@@ -747,6 +747,7 @@
                     comprobando=valor;
                     comprobar.disabled=valor;
                     comprobar.setAttribute('aria-busy',String(valor));
+                    for(const actualizar of actualizarSalidas)actualizar();
                     for(const boton of [informeBurbuja,enlacePendientes,...botonesIncorporar]){
                         if(!boton)continue;
                         boton.incorporacionBloqueada=valor;
@@ -1074,11 +1075,36 @@
                 detalle.open=!listos.length||revisiones.length<=2;
                 nodo(detalle,'summary','',(revisiones.length===1?'Requiere revisión':'Requieren revisión')+' ('+revisiones.length+')');
                 const filas=nodo(detalle,'ul','haku-libro-auto__movimientos');
-                for(const r of revisiones){
+                for(const [indice,r] of revisiones.entries()){
                     const fila=nodo(filas,'li','haku-libro-auto__movimiento');
                     const fechas=[...new Set([r.entrada,r.salida].filter(Boolean))].map(d=>fechaCorta(d)).join(' → ');
-                    nodo(fila,'strong','',[notaBreve(r.titular||'Reserva'),r.cabana&&'CAB '+r.cabana,fechas].filter(Boolean).join(' · '));
+                    const titulo=nodo(fila,'strong','',[notaBreve(r.titular||'Reserva'),r.cabana&&'CAB '+r.cabana,fechas].filter(Boolean).join(' · '));
                     nodo(fila,'span','',ocultarDatosAviso(r.detalle));
+                    if(typeof r.verReserva!=='function')continue;
+                    const boton=nodo(nodo(fila,'div',''),'button','haku-libro-auto__revisar-salida','Revisar salida');
+                    boton.type='button';
+                    titulo.id='haku-revision-'+(++numeroAviso);
+                    boton.setAttribute('aria-describedby',titulo.id);
+                    const mensaje=nodo(fila,'span','');
+                    mensaje.setAttribute('role','status');
+                    let abriendo=false;
+                    actualizarSalidas.push(()=>{
+                        boton.disabled=comprobando||abriendo;
+                        mensaje.textContent='';
+                    });
+                    boton.addEventListener('click',async()=>{
+                        if(toast!==actual||boton.disabled||comprobando||guardando||consultando())return;
+                        // Una lectura con la misma presentación renueva la acción sin recrear el botón.
+                        const vigente=datos?datos.revisar[indice]:r;
+                        abriendo=boton.disabled=true;
+                        mensaje.textContent='';
+                        let abierta=false;
+                        try{abierta=await vigente.verReserva(boton)!==false;}catch(_){}
+                        abriendo=false;
+                        boton.disabled=comprobando;
+                        if(!abierta&&toast===actual&&!comprobando&&(!datos||vigente===datos.revisar[indice]))
+                            mensaje.textContent='Vuelve a comprobar los pendientes.';
+                    });
                 }
             }
             if(aviso.advertencia)nodo(vistaCambios,'p','haku-libro-auto__aviso',aviso.advertencia);

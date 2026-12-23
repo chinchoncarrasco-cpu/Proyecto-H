@@ -787,3 +787,27 @@ test('Una coincidencia PDF aclara las fechas y conserva por separado el cambio s
     assert.doesNotMatch(m.revisar[0].detalle,/Carga el informe/);
     assert.deepEqual(b.escritos,[]);
 });
+
+test('La salida respaldada abre la ficha de la misma sesión sin incorporarla al lote',async()=>{
+    const {abrir}=dosEquipos(),a=abrir([1]);
+    const destinos=[];
+    Object.assign(a.filas[0],{fecha_checkin:'2026-12-19',fecha_checkout:'2026-12-21',estado_operativo:'checked_out'});
+    a.ajuste=x=>({...x,alertaSalida:'Salida según el Libro',sistema:{estado_operativo:'hospedada',reserva_id:'ficha'},accionable:false});
+    a.w.HAIKU_INSPECTOR_V1={abrirReserva:id=>destinos.push(id)};
+    const sinPDF=await a.api.obtenerMemoria();
+    assert.equal(sinPDF.revisar[0].verReserva,undefined);
+    let salidaVerificada=true;
+    a.w.HAIKU_CLOUDBEDS_COTEJO_V1={consultar:()=>({pdf:true,estado:'revisar',salidaVerificada})};
+    const m=await a.api.obtenerMemoria();
+    assert.equal(m.listos.length,0);
+    assert.match(m.revisar[0].detalle,/Libro y Cloudbeds registran la salida/);
+    assert.equal(m.seleccionar(['l0']),null);
+    m.revisar[0].verReserva({});
+    salidaVerificada=false;
+    assert.equal(m.revisar[0].verReserva({}),false);
+    salidaVerificada=true;
+    a.w.haikuSesion.auth.id='otra';
+    assert.equal(m.revisar[0].verReserva({}),false);
+    assert.deepEqual(destinos,['ficha']);
+    assert.deepEqual(a.escritos,[]);
+});

@@ -196,6 +196,7 @@ function interfaz(comparar,{proyectar=false}={}) {
             this.classList={add(){},remove(){},toggle(){}};
         }
         get parentElement(){return this.parent;}
+        focus(){document.activeElement=this;}
         appendChild(x){x.remove();x.parent=this;this.children.push(x);return x;}
         contains(x){return this===x||this.children.some(h=>h.contains(x));}
         insertBefore(x,otro){x.remove();x.parent=this;this.children.splice(this.children.indexOf(otro),0,x);return x;}
@@ -789,4 +790,58 @@ test('Pendientes anteriores conserva el aviso hasta mostrar el lote completo en 
     assert.equal(h.document.body.children.length,1);
     assert.equal(h.abierto(),0);
     assert.equal(h.calls(),1);
+});
+
+test('Revisar salida abre solo la ficha validada con la lectura vigente de la misma Bubble',async()=>{
+    const h=interfaz(()=>assert.fail('No debe comparar ni enviar el Libro'));
+    const bubble=h.window.HAIKU_ASISTENTE_LIBRO_AUTO_V1, llamadas=[];
+    h.window.HAIKU_LIBRO_MEMORIA_V1={consultar(){}};
+    const mostrar=verReserva=>bubble.lectura({estado:'listo',datos:{
+        listos:[],revisar:[{titular:'Otro caso',detalle:'Falta la cantidad de huéspedes'},
+            {titular:'Persona Prueba',cabana:5,detalle:'Salida por verificar',verReserva}],
+        seleccionar:()=>assert.fail('Una salida en revisión no es incorporable')
+    }});
+    const botones=()=>h.nodos().filter(n=>n.textContent==='Revisar salida');
+    bubble.abrir();
+    mostrar(()=>llamadas.push('anterior'));
+    assert.equal(botones().length,1);
+    const boton=botones()[0];
+    assert.equal(boton.type,'button');
+    assert.match(h.nodos().find(n=>n.id===boton['aria-describedby']).textContent,/Persona Prueba.*CAB 5/);
+    bubble.lectura({estado:'revisando'});
+    boton.dispatchEvent({type:'click'});
+    assert.deepEqual(llamadas,[]);
+    mostrar(async origen=>{llamadas.push(origen);return true;});
+    assert.equal(botones()[0],boton);
+    boton.dispatchEvent({type:'click'});
+    boton.dispatchEvent({type:'click'});
+    await tick();
+    assert.deepEqual(llamadas,[boton]);
+    mostrar(undefined);
+    assert.equal(botones().length,0);
+    boton.dispatchEvent({type:'click'});
+    assert.deepEqual(llamadas,[boton]);
+    assert.equal(h.abierto(),0);
+    assert.equal(h.document.body.children.length,1);
+    assert.doesNotMatch(textoNodo(h.document.body),/Incorporar/);
+});
+
+test('Si ya no se puede abrir la ficha, Bubble pide comprobar sin exponer el error ni saltar al chat',async()=>{
+    const h=interfaz(()=>assert.fail('No debe enviar nada'));
+    const bubble=h.window.HAIKU_ASISTENTE_LIBRO_AUTO_V1;
+    h.window.HAIKU_LIBRO_MEMORIA_V1={consultar(){}};
+    bubble.abrir();
+    for(const verReserva of [()=>false,async()=>{throw Error('Dato privado');}]){
+        bubble.lectura({estado:'listo',datos:{listos:[],revisar:[
+            {titular:'Persona Prueba',cabana:5,detalle:'Salida por verificar',verReserva}
+        ]}});
+        const boton=h.nodos().find(n=>n.textContent==='Revisar salida');
+        assert.doesNotMatch(textoNodo(h.document.body),/Vuelve a comprobar/);
+        boton.dispatchEvent({type:'click'});
+        await tick();
+        assert.ok(h.nodos().some(n=>n.role==='status'&&n.textContent==='Vuelve a comprobar los pendientes.'));
+        assert.doesNotMatch(textoNodo(h.document.body),/Dato privado/);
+        assert.equal(boton.disabled,false);
+        assert.equal(h.abierto(),0);
+    }
 });

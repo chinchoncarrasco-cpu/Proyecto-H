@@ -598,7 +598,7 @@
                         comprobar();
                     }
                     const resultadoPendientes=memoria&&!vigentes.length?{items:[],resueltos:[]}:
-                        await revalidarCambios(vigentes,{generacion:g});
+                        await revalidarCambios(vigentes,{generacion:g,desdeBurbuja:memoria||soloAviso});
                     if(!resultadoPendientes)throw new Error('No pude revalidar los cambios detectados contra Proyecto H.');
                     if(contexto){
                         resultadoPendientes.items=await contexto.enriquecer(lista(resultadoPendientes.items),root.haikuSupabase,{
@@ -755,7 +755,11 @@
                 }));
                 const notas=preparados.filter(x=>x.tipo==='nota').map(({detalle:x})=>x.texto).filter(Boolean);
                 const accionReserva=alta?'Reserva nueva':'Actualizar reserva';
+                const totalPDF=alta&&lista(reserva?.campos).find(c=>c.etiqueta==='Huéspedes (PDF)')?.propuesto;
                 const resumen=[...(puedeGuardarReserva?[accionReserva]:[]),
+                    ...(totalPDF?[totalPDF+(String(totalPDF)==='1'?' persona':' personas')+' según PDF']:[]),
+                    ...(alta&&r.mascotas_por_perro&&r.mascotas?[r.mascotas+(r.mascotas===1?' perro':' perros')]:[]),
+                    ...(alta&&r.camas_adicionales?[r.camas_adicionales+(r.camas_adicionales===1?' cama adicional':' camas adicionales')]:[]),
                     ...(!alta?lista(reserva?.campos).map(c=>c.etiqueta):[]),
                     ...(!alta&&(lista(reserva?.notas?.añadidas).length||lista(reserva?.notas?.retiradas).length)?['Notas']:[]),
                     ...(servicios.length?[`${servicios.length} ${servicios.length===1?'servicio':'servicios'}`]:[]),
@@ -869,7 +873,8 @@
                     const cuenta=alcance.cuenta||alcance.autor;
                     let alertas;
                     try{
-                        alertas=await revisionesCuenta(cuenta,estado.inicial);
+                        alertas=await revisionesCuenta(cuenta,estado.inicial,undefined,alcance.altasReleidas);
+                        if(alcance.altasReleidas?.size&&!alertas)throw Error('Sin comprobación de la cuenta.');
                     }catch(_){
                         throw Object.assign(Error('No pude comprobar los pendientes de tu cuenta. Vuelve a comprobar el Libro.'),{haikuConflictoDatos:true});
                     }
@@ -1032,14 +1037,20 @@
     const motivoRevision=item=>[item.alertaSalida,item.alertaOcupacion,item.alertaCloudbeds,
         !item.alertaSalida&&!item.alertaCloudbeds&&item.alertaMemoria,item.alertaServicio].filter(Boolean).join(' ');
     function cotejarAlta(item){
-        if(item.tipo!=='nueva'||!item.actual||!permisoMemoria())return item;
+        if((item.tipo!=='nueva'&&!item.alertaSalida)||!item.actual||!permisoMemoria())return item;
         let cotejo;
         try{cotejo=root.HAIKU_CLOUDBEDS_COTEJO_V1?.consultar(item.actual);}catch(_){}
+        if(item.alertaSalida){
+            if(!cotejo?.pdf||!cotejo.salidaVerificada||item.actual.estado_operativo!=='checked_out'||
+                item.sistema?.estado_operativo!=='hospedada'||!item.sistema.reserva_id)return item;
+            return {...item,accionable:false,salidaCotejada:true,
+                alertaSalida:'El Libro y Cloudbeds registran la salida. Sigue hospedado en Proyecto H.'};
+        }
         if(cotejo?.estado==='conflicto')return {...item,alertaCloudbeds:cotejo.motivo||'El Libro y Cloudbeds difieren.'};
         return item;
     }
-    function revisionesCuenta(cuenta,pendientes,rotulos){
-        if(cuenta&&permisoMemoria())return root.HAIKU_LIBRO_MEMORIA_CUENTA_V1?.consultarRevisiones?.(root,cuenta,lista(pendientes.items),rotulos);
+    function revisionesCuenta(cuenta,pendientes,rotulos,altas){
+        if(cuenta&&permisoMemoria())return root.HAIKU_LIBRO_MEMORIA_CUENTA_V1?.consultarRevisiones?.(root,cuenta,lista(pendientes.items),rotulos,altas);
     }
     function listasDeServicios(detalles){
         const listos=new Map();
@@ -1297,7 +1308,19 @@
         }
         const {listos,incompleto}=resumen;
         const revisionesVisibles=agruparConfirmaciones(resumen.revisar);
-        const revisar=revisionesVisibles.map(({item,...fila})=>fila);
+        const revisar=revisionesVisibles.map(({item,...fila})=>{
+            if(item.salidaCotejada){
+                // El acceso solo abre la ficha. La salida conserva su flujo,
+                // permisos y confirmación y jamás forma parte del lote.
+                fila.verReserva=boton=>{
+                    const panel=root.HAIKU_INSPECTOR_V1||root.HAIKU_PANELES_V1;
+                    if(!actual()||!panel?.abrirReserva||
+                        !root.HAIKU_CLOUDBEDS_COTEJO_V1?.consultar(item.actual)?.salidaVerificada)return false;
+                    return panel.abrirReserva(item.sistema.reserva_id,boton);
+                };
+            }
+            return fila;
+        });
         const opciones=new Map();
         const filas=listos.map(({item,...r},i)=>{
             const clave='l'+i;
@@ -1356,7 +1379,9 @@
                 aviso.incorporacion={...incorporacion,pendientes:[]};
                 // El mismo flujo de confirmación de siempre, acotado al conjunto
                 // seleccionado y sin autorizar datos del resto del historial.
-                alcancesIncorporacion.set(aviso,{informe:aviso,pendientesFuera:[],cuenta,version,generacion,hoy,revisionCotejo:revisionInforme});
+                const altasReleidas=new Map(items.filter(i=>i.altaDesdeFicha).map(i=>[i.actual.id,i.altaDesdeFicha]));
+                alcancesIncorporacion.set(aviso,{informe:aviso,pendientesFuera:[],cuenta,version,generacion,hoy,
+                    revisionCotejo:revisionInforme,altasReleidas});
                 return aviso;
             },
             verInforme:(visible=()=>true)=>verInforme(()=>vigente()&&visible())};

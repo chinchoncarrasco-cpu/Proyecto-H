@@ -10,7 +10,7 @@ const informe=(estado='coincide',emision=leido)=>({estado,leido:emision,pdf:true
 const item=actual=>({actual,tipo:'nueva',fuente_vigente:{estado:'verificada'}});
 const bloqueadas=items=>items.filter(x=>x.alertaMemoria).map(x=>x.actual.cabana).sort();
 
-async function entorno(t){
+async function entorno(t,preparar=()=>{}){
     t.mock.timers.enable({apis:['Date'],now:ahora});
     const filas=[1,2,3,4].map(cabana=>({
         id:'Dic30!B'+cabana,cabana,hoja:'Dic30',fecha_checkin:'2030-12-26',fecha_checkout:'2030-12-27',
@@ -19,6 +19,7 @@ async function entorno(t){
         estado_confirmacion:'confirmada_por_color',estado_operativo:'sin_checkin',notas_importantes:[],
         ...(cabana<3?{huespedes_grupo:4,reparto_grupo:{cabanas:[1,2],clave:'grupo',conflicto:false}}:{})
     }));
+    preparar(filas);
     const refs=[],recibos=[];
     function abrir(consultar=()=>null,cuenta='a'){
         const copia=structuredClone(filas);
@@ -48,7 +49,7 @@ async function entorno(t){
     }
     await abrir().leer(filas.map(r=>({...item(r),alertaCloudbeds:true})));
     assert.equal(refs.length,4);
-    return {abrir,refs,recibos};
+    return {abrir,refs,recibos,filas};
 }
 
 test('El mismo PDF se valida una vez y tras recargar o cambiar de equipo se conserva también la ausencia',async t=>{
@@ -117,4 +118,63 @@ test('Un PDF posterior con cobertura dispar retira la coincidencia de ambas caba
     assert.deepEqual(recibos.slice(4).map(x=>x.pdf.estado),['revisar','revisar']);
     assert.deepEqual(bloqueadas(await abrir().leer()),[1,2]);
     assert.equal((await abrir().revisar()).size,2);
+});
+
+async function conPreparacion(t,nota='1PERRO // 1CAMAADICIONAL'){
+    const e=await entorno(t,filas=>Object.assign(filas[2],{
+        titular:'Amalia Robles',texto_original:'Amalia Robles // 2ADL // 1 NOCHE // '+nota,
+        analisis_titular:{estado:'identificado'},notas_importantes:[nota],adultos:2,ninos:null,
+        noches:1,noches_texto_efectivas:1,mascotas:null,servicios:[],menciones_servicio:[],
+        pagos:[],pagos_sin_asociacion:[],advertencias:[],pagos_pendientes:[]
+    }));
+    // El lector anterior no distinguía estos preparativos. Su firma histórica
+    // y las dos revisiones se generan antes de habilitar el reconocimiento.
+    e.refs.push({...e.refs[2],campos:0});
+    await e.abrir(()=>informe()).leer();
+    Object.assign(e.filas[2],S.preparacionAlojamiento([nota]));
+    return e;
+}
+test('El alta se reconstruye con la ficha actual sin borrar la revisión y se vuelve a comprobar al seleccionar',async t=>{
+    const {abrir,refs}=await conPreparacion(t);
+    const b=abrir();
+    const candidato=(await b.leer()).find(x=>x.actual.cabana===3);
+    assert.ok(candidato.altaDesdeFicha);
+    assert.ok(candidato.alertaMemoria);
+    assert.equal(candidato.accionable,false);
+    const db={auth:{getSession:async()=>({data:{session:{user:{id:'a'}}}})},from:()=>({select(){return this},lte(){return this},gte(){return this},in(){return this},
+        order(){return this},range:async()=>({data:[]})})};
+    const Q=require('../js/haiku-libro-consultas-v1.js');
+    const out=await Q.revalidarCambiosDetectados([candidato],db,{generacion:1});
+    const lista=out.items[0];
+    assert.ok(lista.altaSinCoincidencia&&lista.accionable);
+    assert.equal(lista.actual.mascotas,1);
+    assert.equal(lista.actual.camas_adicionales,1);
+    assert.deepEqual(lista.actual.notas_importantes,['1PERRO // 1CAMAADICIONAL']);
+    const seleccion=new Map([[lista.actual.id,lista.altaDesdeFicha]]);
+    const alertas=()=>consultarRevisiones(b.w,'a',[lista],undefined,seleccion);
+    assert.equal((await alertas()).size,0);
+    assert.equal((await consultarRevisiones(b.w,'a',[lista])).size,1);
+    assert.equal(refs.filter(x=>x.campos===0).length,1);
+    delete refs[2].pdf;
+    assert.equal((await alertas()).size,1);
+    refs.length=0;
+    assert.equal((await alertas()).size,1);
+});
+test('Otra operación en la misma ficha, un retiro o una lectura parcial impiden reconstruir un alta',async t=>{
+    const {abrir,refs}=await conPreparacion(t);
+    for(const cambio of [{servicios:[{}]},{advertencias:['duda']},{estado_operativo:'hospedada'},
+        {noches_texto_efectivas:2},{analisis_titular:{estado:'ambiguo'}},{mascotas:2},{camas_adicionales:2}]){
+        const b=abrir();
+        Object.assign(b.copia[2],cambio);
+        assert.ok(!(await b.leer()).some(i=>i.altaDesdeFicha));
+    }
+    const c=abrir();c.w.parcial=true;
+    assert.ok(!(await c.leer()).some(i=>i.altaDesdeFicha));
+    refs.push({...refs.at(-1),tipo:'retiro'});
+    assert.ok(!(await abrir().leer()).some(i=>i.altaDesdeFicha));
+});
+test('Una nota sin interpretar conserva su revisión aunque los datos principales coincidan',async t=>{
+    const {abrir}=await conPreparacion(t,'1PERRO // Preguntar por cambio de fecha');
+    const reserva=(await abrir().leer()).find(x=>x.actual.cabana===3);
+    assert.ok(reserva.alertaMemoria&&!reserva.altaDesdeFicha);
 });

@@ -42,6 +42,22 @@ async function ejemplo(){
                 prueba.pausar=false;
                 await new Promise(ok=>{prueba.continuar=()=>{delete prueba.continuar;ok();};});
             }
+            if(prueba.modo==='salida'){
+                const lectura=prueba.lecturas;
+                return {...datos,revisar:[{
+                    titular:'Persona Prueba',cabana:5,entrada:'2026-12-20',salida:'2026-12-22',
+                    detalle:'El Libro y Cloudbeds registran la salida. En Proyecto H sigue hospedado.',
+                    verReserva(boton){
+                        if(!(boton instanceof HTMLButtonElement)||!boton.isConnected)return false;
+                        const ficha=document.createElement('dialog');
+                        ficha.setAttribute('aria-label','Ficha simulada de la cabaña 5');
+                        ficha.textContent='Reserva de prueba · Lectura '+lectura;
+                        document.body.appendChild(ficha);
+                        ficha.showModal();
+                        return true;
+                    }
+                }]};
+            }
             return datos;
         },
         async incorporarDesdeAviso({incorporacion:{listos}}){
@@ -118,6 +134,32 @@ async function pausarLectura(p,comprobar){
     await p.evaluate(()=>{prueba.pausar=true;});
     await comprobar.click();
     await p.waitForFunction(()=>Boolean(prueba.continuar));
+}
+
+async function comprobarSalida(p,aviso,comprobar,tema){
+    const lotes=await p.evaluate(()=>{prueba.modo='salida';return prueba.lotes;});
+    await comprobar.click();
+    const boton=aviso.getByRole('button',{name:'Revisar salida',exact:true});
+    const ficha=p.getByRole('dialog',{name:'Ficha simulada de la cabaña 5'});
+    await boton.waitFor();
+    await comprobarManual(p,aviso,tema,'salida');
+    const original=await boton.elementHandle();
+    const lectura=await p.evaluate(()=>prueba.lecturas);
+    await pausarLectura(p,comprobar);
+    assert.ok(await boton.isDisabled());
+    await p.evaluate(()=>prueba.continuar());
+    await boton.click({trial:true});
+    assert.ok(await original.evaluate(el=>el.isConnected),'La lectura conserva el botón de la misma fila');
+    assert.equal(await ficha.count(),0);
+    await boton.click();
+    await ficha.waitFor();
+    assert.equal(await ficha.innerText(),'Reserva de prueba · Lectura '+(lectura+1));
+    assert.ok(await p.locator('#haiku-asistente-panel').isHidden());
+    assert.equal(await p.locator('#haku-memoria').count(),0);
+    assert.deepEqual(await p.evaluate(()=>prueba.lotes),lotes);
+    await ficha.evaluate(el=>{el.close();el.remove();});
+    assert.equal(await aviso.count(),1);
+    assert.ok(await boton.isEnabled());
 }
 
 async function comprobarContinuidad(p,aviso,comprobar,incorporar){
@@ -316,6 +358,7 @@ async function comprobarContinuidad(p,aviso,comprobar,incorporar){
                 assert.doesNotMatch(await aviso.innerText(),/Sin pendientes/i);
                 await comprobarManual(p,aviso,tema,'parcial');
 
+                await comprobarSalida(p,aviso,comprobar,tema);
                 await p.context().setOffline(true);
                 await p.waitForFunction(()=>!navigator.onLine);
                 await aviso.getByText(/Sin conexión/i).waitFor();
