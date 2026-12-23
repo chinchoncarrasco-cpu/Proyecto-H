@@ -1047,11 +1047,36 @@
         }
         return listos;
     }
+    // Explicar solo los datos que el comparador operativo marcó como dudosos.
+    // No usar la fecha de entrada, el texto de la celda ni la ocupación como sustitutos.
+    const datosPorConfirmar=new Intl.ListFormat('es-CL');
+    function avisoOperativo(x,esServicio){
+        if(!esServicio)return x.estado==='diferente'?'La nota difiere de la registrada.':'Revisar la nota del Libro.';
+        const etiquetas={tonel:'Tonel de madera',jacuzzi:'Jacuzzi',tinaja:'Tinaja',masaje:'Masaje',lateout:'Salida tardía'};
+        const tipo=normalizar(x.servicio?.concepto);
+        const nombre=Object.hasOwn(etiquetas,tipo)?etiquetas[tipo]:'Servicio';
+        const lectura=x.lectura||{}, razones=razonesServicio({razon:x.razon,razones:lectura.razones});
+        const sinHorario=razones.some(r=>/^Falta (un horario inequívoco del servicio|horario del masaje)/.test(r));
+        const horario=lectura.hora||x.servicio?.hora;
+        const hora=!sinHorario&&typeof horario==='string'&&/^([01]?\d|2[0-3]):[0-5]\d(:[0-5]\d)?$/.test(horario)?
+            horario.split(':').slice(0,2).join(':').padStart(5,'0'):'';
+        const titulo=[nombre,hora].filter(Boolean).join(' · ');
+        if(/^La asociación de la reserva/.test(x.razon))return titulo+' · Confirma a qué reserva corresponde.';
+        if(x.estado==='diferente')return titulo+' · Compara con el servicio ya registrado.';
+        const confirmar=[];
+        const fechaOHora=razones.includes('Falta fecha u hora para comprobar el servicio existente sin adivinar.');
+        if(!lectura.fecha&&(fechaOHora||razones.some(r=>/^Falta (una fecha inequívoca del servicio|la fecha del masaje)/.test(r))))confirmar.push('el día');
+        if(!hora&&(sinHorario||fechaOHora))confirmar.push('la hora');
+        if(razones.some(r=>/^Falta indicar cuántas personas/.test(r)))confirmar.push('la cantidad de personas');
+        if(razones.some(r=>/^Falta definir si el servicio es cobrable/.test(r)))confirmar.push('si es de cortesía');
+        if(confirmar.length)return titulo+' · Confirma '+datosPorConfirmar.format(confirmar)+'.';
+        return tipo?titulo+' · Revisa los datos del servicio.':'Servicio o nota por revisar';
+    }
     function registrosBurbuja(registros,pendientes={},alertas) {
         // Una operación que exige revisión puede carecer de ingresoPendiente
         // precisamente porque ya existe un servicio con datos distintos.
         const ambito=new Set(lista(pendientes.revisionServicios?.reservas).map(claveReservaAviso));
-        const dudas=new Set();
+        const dudas=new Map();
         // Conservar la incorporación parcial de prestaciones independientes.
         // Un jacuzzi completo puede registrarse si falta agendar otro servicio.
         // Una nota sola jamás habilita esa excepción, ni se aplica a diferencias
@@ -1065,14 +1090,16 @@
                 const concepto=normalizar(x.servicio?.concepto);
                 if(permiso==='servicios.crear'&&x.estado==='revisar'&&x.ingresoPendiente&&concepto&&
                     servicios.get(clave)?.every(y=>y.item_id!==x.item_id&&normalizar(y.servicio?.concepto)!==concepto))continue;
-                dudas.add(clave);
+                if(!dudas.has(clave))dudas.set(clave,new Set());
+                dudas.get(clave).add(avisoOperativo(x,permiso==='servicios.crear'));
             }
         }
         const items=lista(registros).map(cotejarAlta).map(item=>{
             const alertaMemoria=alertas?.get(item.actual?.id);
             if(alertaMemoria)return {...item,alertaMemoria};
             if(item.retirosServicios?.length)return {...item,alertaServicio:'Verificar cambio de servicio'};
-            if(dudas.has(claveReservaAviso(item.actual)))return {...item,alertaServicio:'Servicio o nota por revisar'};
+            const motivos=dudas.get(claveReservaAviso(item.actual));
+            if(motivos)return {...item,alertaServicio:[...motivos].join(' ')};
             return item;
         });
         // Una nota y un alta de la misma estadía no deben eludir una alerta.
@@ -1114,6 +1141,37 @@
     function permisoMemoria(){
         return Boolean(admiteMemoria(root.HAIKU_LIBRO_RESERVA_V1)&&root.haikuSesion?.auth?.id&&
             esAdministrador()&&root.haikuTienePermiso?.('reservas.ver')===true);
+    }
+    // Agrupación exclusivamente visual. La cuenta, la comparación por fecha
+    // y la validación de las acciones conservan cada cabaña por separado.
+    function agruparConfirmaciones(filas){
+        const grupos=new Map(),resultado=filas.slice();
+        for(const [indice,fila] of filas.entries()){
+            const {item,detalle}=fila,r=item.actual,g=r?.reparto_grupo;
+            if(!g?.clave||g.conflicto||!r.titular||!r.fecha_checkin||!r.fecha_checkout||
+                !r.huespedes_grupo||!r.huespedes_total||r.ocupacion_contradictoria||
+                item.tipo!=='nueva'||item.sistema||item.alertaOcupacion||item.alertaSalida||item.alertaServicio||
+                item.requiereConfirmarEstadia||item.revision?.conflictoRutAlta)continue;
+            const cabanas=lista(g.cabanas).slice().sort((a,b)=>a-b);
+            if(cabanas.length<2||!cabanas.includes(r.cabana)||new Set(cabanas).size!==cabanas.length)continue;
+            const prefijo='Grupo de cabañas '+cabanas.join(', ')+' · ';
+            if(!detalle?.startsWith(prefijo)||detalle!==(item.alertaCloudbeds||item.alertaMemoria))continue;
+            const motivo=detalle.slice(prefijo.length);
+            const cambio=motivo.match(/^Confirmación distinta\. Libro (confirmada|pendiente) · Cloudbeds (pendiente|confirmada)(?: · (?:Informe del|Detectado el) [^·]+)?$/);
+            if(!cambio||cambio[1]===cambio[2])continue;
+            const clave=JSON.stringify([g.clave,r.titular,r.fecha_checkin,r.fecha_checkout,r.huespedes_grupo,cabanas,motivo]);
+            if(!grupos.has(clave))grupos.set(clave,{cabanas,motivo,indices:[]});
+            grupos.get(clave).indices.push(indice);
+        }
+        for(const {cabanas,motivo,indices} of grupos.values()){
+            // Una fila ausente, duplicada o con otro motivo impide agrupar.
+            const presentes=new Set(indices.map(i=>filas[i].cabana));
+            if(indices.length!==cabanas.length||!cabanas.every(c=>presentes.has(c)))continue;
+            const [primera,...resto]=indices;
+            resultado[primera]={...filas[primera],cabana:cabanas.join(', '),detalle:motivo};
+            for(const i of resto)resultado[i]=null;
+        }
+        return resultado.filter(Boolean);
     }
     function resumenMemoria(pendientes,hoy){
         const registros=registrosBurbuja(lista(pendientes.items),pendientes);
@@ -1232,7 +1290,8 @@
             if(!actual())throw Error('Los datos cambiaron.');
         }
         const {listos,incompleto}=resumen;
-        const revisar=resumen.revisar.map(({item,...fila})=>fila);
+        const revisionesVisibles=agruparConfirmaciones(resumen.revisar);
+        const revisar=revisionesVisibles.map(({item,...fila})=>fila);
         const opciones=new Map();
         const filas=listos.map(({item,...r},i)=>{
             const clave='l'+i;
@@ -1269,7 +1328,7 @@
             const actuales=new Set(['nuevas','modificadas','cancelaciones_confirmadas','ya_no_aparecen']
                 .flatMap(c=>lista(aviso[c])).flatMap(x=>[...claves(x.actual),...claves(x.anterior)]));
             const anterior=({item})=>!claves(item.actual||item.anterior).some(k=>actuales.has(k));
-            return {revisar:resumen.revisar.filter(anterior).length,listos:listos.filter(anterior).length};
+            return {revisar:agruparConfirmaciones(resumen.revisar.filter(anterior)).length,listos:listos.filter(anterior).length};
         }
         return {listos:filas,revisar,anteriores,incompleto:incompleto||parcial,sincronizacion,
             // Las categorías por fecha y los avisos de servicios incluyen
@@ -1793,7 +1852,7 @@
         return true;
     }
     const api = Object.freeze({esConsulta,renderizar,renderizarPendientes,detalleAviso,detalleTitularAmbiguo,detalleAbono,extraerCambiosDetectados,fusionarHistorialCambios,
-        crearCache,crearCachePendientes,instalar,obtenerMemoria,permisoMemoria,obtenerResultado,obtenerResultadoAviso,mostrarResultado,puedeIncorporar,puedeRevisarDesdeAviso,puedeCompletarPendientes,incorporarDesdeAviso,revisarDesdeAviso,
+        crearCache,crearCachePendientes,instalar,obtenerMemoria,agruparConfirmaciones,permisoMemoria,obtenerResultado,obtenerResultadoAviso,mostrarResultado,puedeIncorporar,puedeRevisarDesdeAviso,puedeCompletarPendientes,incorporarDesdeAviso,revisarDesdeAviso,
         puedeRevisarAbonos,revisarAbonosDesdeAviso,procesando:()=>ocupado});
     root.HAIKU_ASISTENTE_LIBRO_ACTUALIZACION_V1 = api;
     if (typeof module !== 'undefined') module.exports = api;

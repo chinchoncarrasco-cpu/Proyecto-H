@@ -237,6 +237,15 @@
         const grupo = f.multiple ? "Grupo de cabañas " + [...f.cabanas].sort((a,b)=>a-b).join(", ") + " · " : "";
         return grupo + "Confirmación distinta. Libro " + d.fuente + " · Cloudbeds " + d.cloudbeds;
     }
+    // Persistir sólo los campos comparados. La leyenda de pantalla, los nombres,
+    // el nombre del archivo y las referencias de reserva no salen de esta pestaña.
+    function conflictoInforme(f,motivo,pares={}){
+        const detalle={fuente:f.soloLectura?"pdf":f.resumenReservas?"resumen":"listado",...pares};
+        const estado=lista(f.libro?.diferencias).find(d=>d.campo==="estado");
+        if(avisoConfirmacion(f))detalle.confirmacion=[estado.fuente,estado.cloudbeds];
+        if(f.multiple)detalle.grupo=[...f.cabanas].sort((a,b)=>a-b);
+        return {estado:"conflicto",motivo,detalle:Object.freeze(detalle)};
+    }
     function evaluarCotejo(f, r) {
         const semantica = root.HAIKU_LIBRO_SEMANTICA;
         const alta = f.multiple ? f.altasGrupo && f.cabanas.includes(r.cabana)
@@ -244,12 +253,13 @@
         if (!alta || f.continuidadLibroPendiente || !["dato_distinto", "coincide", "informativo"].includes(f.libro?.estado)) return null;
         if (f.multiple && f.libro.soloAvisoGrupo) {
             const motivo = avisoConfirmacion(f);
-            return motivo ? {estado:"conflicto", motivo} : null;
+            return motivo ? conflictoInforme(f,motivo) : null;
         }
         if (!semantica.mismaPersona(f.titular, r.titular)) return null;
         const diferencias = lista(f.libro.diferencias);
         const fechas = diferencias.find(d => d.campo === "fechas");
-        if (fechas) return {estado: "conflicto", motivo: "Fechas distintas. Libro " + fechas.fuente + " · Cloudbeds " + fechas.cloudbeds};
+        if (fechas) return conflictoInforme(f,"Fechas distintas. Libro " + fechas.fuente + " · Cloudbeds " + fechas.cloudbeds,
+            {fechas:[f.entrada,f.salida]});
         const total = f.multiple ? r.huespedes_grupo : semantica.totalPersonas(r);
         if (!Number.isSafeInteger(total) || total < 1 || !Number.isSafeInteger(f.personas) || f.personas < 1 ||
             f.entrada !== r.fecha_checkin || f.salida !== r.fecha_checkout) return null;
@@ -260,12 +270,13 @@
         }
         const confirmacion = avisoConfirmacion(f);
         if (confirmacion) avisos.push(confirmacion);
-        if (avisos.length) return {estado:"conflicto",motivo:avisos.join(" · ")};
+        if (avisos.length) return conflictoInforme(f,avisos.join(" · "),
+            total!==f.personas?{personas:[total,f.personas]}:{});
         // El PDF horizontal y el listado clásico solo sirven para alertar.
         return !f.soloLectura && f.resumenReservas && !diferencias.some(d => d.campo === "estado")
             ? {estado:"coincide"} : null;
     }
-    function registrarCotejos(filas, libro, autor, turno) {
+    function registrarCotejos(filas, libro, autor, turno, leido) {
         const fuente = libro?.estado, semantica = root.HAIKU_LIBRO_SEMANTICA;
         if (!filas.some(f => f.desdeListado && f.tipo === "reserva") || !semantica?.totalPersonas ||
             !semantica.consolidarEstadiasMensuales || !semantica.mismaPersona ||
@@ -300,7 +311,7 @@
             if (!lote.length || lote.some(x=>!x.resultado)) continue;
             // Dos filas distintas para la misma estadía no desempatan por orden.
             for (const {clave,resultado} of lote)
-                nuevos.set(clave, nuevos.has(clave) ? null : {referencia: marca(f.id), resultado: Object.freeze(resultado)});
+                nuevos.set(clave, nuevos.has(clave) ? null : {referencia: marca(f.id), resultado: Object.freeze({...resultado,leido})});
         }
         if (!nuevos.size) return;
         if (alcance && !vigenteCotejo(alcance.autor, alcance)) descartarCotejos();
@@ -315,6 +326,9 @@
                 siguiente = previo?.resultado?.estado === "conflicto" ? previo :
                     nuevo?.resultado.estado === "conflicto" ? nuevo : null;
             }
+            // La misma advertencia conserva su primera detección y procedencia.
+            if (previo?.resultado?.estado === "conflicto" && siguiente?.resultado?.motivo === previo.resultado.motivo)
+                siguiente = previo;
             cotejos.set(clave, {...siguiente, turno});
             if (previo?.resultado?.estado !== siguiente?.resultado.estado || previo?.resultado?.motivo !== siguiente?.resultado.motivo) cambio = true;
         }
@@ -326,7 +340,7 @@
     }
 
     async function analizar(archivos, cliente, avance, documentos = [], nuevoInforme = false) {
-        const turno = ++secuencia, inicio = sesion;
+        const turno = ++secuencia, inicio = sesion, leido = Date.now();
         void cargarEstilos().catch(() => {});
         const autor = await usuario(cliente);
         const acceso = permisos();
@@ -397,7 +411,7 @@
                 }
             }catch(error){for(const f of conComprobantes){f.pagosLibroPreparados=[];f.revisionPagosLibro=[error?.message||"No se pudo preparar el pago con el Libro."];}}
         }
-        if (nuevoInforme && inicio === sesion && !errores.length) registrarCotejos(comparadas, libro, autor, turno);
+        if (nuevoInforme && inicio === sesion && !errores.length) registrarCotejos(comparadas, libro, autor, turno, leido);
         return { documentos, errores, filas: comparadas, preparacionPagosLibro,
             proyectoDisponible: proyecto?.disponible === true, hojas: (libro?.hojas || []).map(h => h.hoja),
             autor, fuenteLibro: libro?.estado };
