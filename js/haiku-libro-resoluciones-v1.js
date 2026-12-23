@@ -1,6 +1,7 @@
 /* Decisiones de campo: evidencia inmutable + resolución persistida = copia efectiva. */
 (function(root) {
     'use strict';
+    const S = root.HAIKU_LIBRO_SEMANTICA || (typeof module !== 'undefined' ? require('./haiku-libro-semantica-v1.js') : null);
     const tarifa = root.HAIKU_FULLDAY_TARIFA_V1 || (typeof module !== 'undefined' ? require('./haiku-fullday-tarifa-v1.js') : null);
     const canon = x => Array.isArray(x) ? x.map(canon) : x && typeof x === 'object'
         ? Object.fromEntries(Object.keys(x).sort().map(k => [k, canon(x[k])])) : x;
@@ -10,6 +11,10 @@
     function validarOcupacion(valor, r) {
         for (const k of campos) if (!Number.isInteger(valor?.[k]) || valor[k] < (k === 'adultos' ? 1 : 0) || valor[k] > 32767)
             throw Error(`${k === 'adultos' ? 'Adultos' : k === 'ninos' ? 'Niños' : 'Mascotas'} debe ser un entero entre ${k === 'adultos' ? 1 : 0} y 32767.`);
+        if (!r.ocupacion_contradictoria && r.huespedes_total && valor.adultos+valor.ninos!==r.huespedes_total)
+            throw Error('El desglose debe sumar '+r.huespedes_total+' huéspedes.');
+        if (r.huespedes_grupo && valor.adultos+valor.ninos>r.huespedes_grupo)
+            throw Error('El reparto de una cabaña excede el total de la reserva.');
         if (r.tipo_estadia === 'full_day') {
             const regla = tarifa?.resolverLibro({adultos:valor.adultos});
             if (!regla || regla.bloqueada) throw Error(regla?.mensaje || 'No está disponible la regla Full Day.');
@@ -19,7 +24,8 @@
     // Registro extensible. Ningún otro campo tiene un resolver ni se aprueba aquí.
     const resolvers = Object.freeze({ocupacion:{
         necesita(r) {
-            return !Number.isInteger(r.adultos) || r.adultos < 1 || r.adultos > 32767 ||
+            return !!r.ocupacion_contradictoria ||
+                (!S?.soloTotal?.(r) && (!Number.isInteger(r.adultos) || r.adultos < 1 || r.adultos > 32767)) ||
                 ['ninos','mascotas'].some(k => r[k] != null && (!Number.isInteger(r[k]) || r[k] < 0 || r[k] > 32767)) ||
                 (r.tipo_estadia === 'full_day' && (!tarifa || tarifa.resolverLibro(r).bloqueada));
         }, validar:validarOcupacion
@@ -40,6 +46,8 @@
         const id = identidad(r, estado);
         if (decision.campo !== 'ocupacion' || !decision.id || firma(decision.identidad) !== firma(id)) throw Error('La resolución no corresponde a esta evidencia del Libro.');
         Object.assign(copia, validarOcupacion(decision.valor_confirmado, r));
+        copia.huespedes_total = copia.adultos + copia.ninos;
+        copia.ocupacion_contradictoria = false;
         copia.libro_origen = id;
         copia.resolucion_manual = {id:decision.id, identidad:id, valor_confirmado:structuredClone(decision.valor_confirmado)};
         return copia;
@@ -86,7 +94,7 @@
     // ocupación válida, el dato incompleto del XLSX no es una tarea pendiente.
     // No se usan nombres/fechas aislados para decidir esta coincidencia.
     function ocupacionYaRegistrada(r, comparacion) {
-        if (!r?.id || !comparacion) return false;
+        if (!r?.id || !comparacion || r.ocupacion_contradictoria) return false;
         const encontrados = Array.from(comparacion).filter(i => i.libro?.id === r.id);
         if (encontrados.length !== 1 || encontrados[0].estado !== 'asociada') return false;
         const s = encontrados[0].sistema;
@@ -97,6 +105,8 @@
             (r.tipo_estadia === 'full_day' && !['fullday','full_day'].includes(s.tipo_estadia)) ||
             (r.tipo_estadia === 'alojamiento' && ['fullday','full_day'].includes(s.tipo_estadia))) return false;
         try {
+            if (S?.soloTotal?.(s) && r.tipo_estadia==='alojamiento' &&
+                (!r.huespedes_total || r.huespedes_total===s.huespedes_total)) return true;
             validarOcupacion({adultos:s.adultos,ninos:s.ninos,mascotas:s.mascotas},r);
             return true;
         } catch (_) { return false; }
@@ -117,6 +127,7 @@
         // V1 sólo completa reservas nuevas sin destino/candidato existente.
         const alcance = comparacion ? Promise.resolve(comparacion)
             : root.HAIKU_LIBRO_CONSULTAS?.compararSistema(reservas,root.haikuSupabase);
+        const repartos = new Map();
         for (const r of pendientes) {
             const key=firma(r);if(vistos.has(key))continue;vistos.add(key);
             const card=el('article','','haiku-libro-resolucion haiku-ocupacion-card');
@@ -129,7 +140,11 @@
                 el('p',`Cabaña ${r.cabana ?? '—'} · ${fechaCorta(r.fecha_checkin)} · ${r.id || 'Sin origen'}`,'haiku-ocupacion-meta'));
             const badge=el('span','Por completar','haiku-ocupacion-badge');
             cabecera.append(identidadVisual,badge);
-            const descripcion=el('p','No pudimos identificar cuántas personas se hospedan. Completa los datos para continuar.','haiku-ocupacion-aviso');
+            const aviso = r.ocupacion_contradictoria ? 'Las cantidades del Libro se contradicen. Comprueba el total y el desglose.' :
+                r.huespedes_grupo ? 'Indica solo los huéspedes de esta cabaña.' :
+                r.tipo_estadia==='full_day' && r.huespedes_total ? r.huespedes_total+' huéspedes. Confirma los adultos antes de calcular el Full Day.' :
+                'No pudimos identificar cuántas personas se hospedan. Completa los datos para continuar.';
+            const descripcion=el('p',aviso,'haiku-ocupacion-aviso');
             const resumen=el('dl','','haiku-ocupacion-resumen');resumen.hidden=true;
             resumen.setAttribute('aria-label','Ocupación confirmada');
             const estado=el('p','','haiku-ocupacion-estado');estado.setAttribute('role','status');
@@ -192,10 +207,26 @@
                 });
                 botones.append(cancelar,guardar);editor.append(camposEditor,ayuda,error,botones);
             });
-            card.append(cabecera,descripcion,resumen,estado,acciones,editor);contenedor.append(card);
+            card.append(cabecera,descripcion,resumen,estado,acciones,editor);
+            // Una entrada visible por grupo. Cada cabaña conserva su propia
+            // evidencia, su decisión persistente y su comprobación de vigencia.
+            let bloque=null;
+            if(r.reparto_grupo?.clave && r.huespedes_grupo && !r.huespedes_total){
+                const clave=r.reparto_grupo.clave;
+                bloque=repartos.get(clave);
+                if(!bloque){
+                    const detalle=el('details','','haiku-reparto-grupo');
+                    detalle.append(el('summary',(r.titular||'Grupo')+' · '+r.huespedes_grupo+
+                        ' huéspedes · Cabañas '+r.reparto_grupo.cabanas.join(', ')+' · '+fechaCorta(r.fecha_checkin)));
+                    detalle.append(el('p','El total corresponde a toda la reserva. Confirma el reparto por cabaña cuando lo conozcas.'));
+                    contenedor.append(detalle);bloque={detalle,cards:new Set()};repartos.set(clave,bloque);
+                    detalle.hidden=!comparacion;
+                }
+                bloque.cards.add(card);bloque.detalle.append(card);
+            }else contenedor.append(card);
             root.addEventListener?.('haiku:libro-cambio',()=>{
-                if(fuente){estado.hidden=false;estado.textContent='Llegó una actualización. Tus datos se conservan.';return;}
-                obsoleto=true;accion.disabled=true;
+                if(fuente && (!decision || !editor.hidden || root.HAIKU_LIBRO_RESERVA_V1?.crearLectura)){estado.hidden=false;estado.textContent='Llegó una actualización. Tus datos se conservan.';return;}
+                obsoleto=true;accion.disabled=true;resumen.hidden=true;
                 const confirmar=editor.querySelector?.('.haiku-ocupacion-boton--principal');
                 if(confirmar)confirmar.disabled=true;
                 card.dataset.ocupacionEstado='obsoleta';badge.textContent='Actualizar informe';
@@ -210,9 +241,13 @@
                 if (ocupacionYaRegistrada(r,comp)) {
                     card.hidden=true;
                     card.remove?.();
+                    if(bloque){
+                        bloque.cards.delete(card);
+                        if(!bloque.cards.size)bloque.detalle.remove?.();
+                    }
                     return;
                 }
-                card.hidden=false;
+                card.hidden=false;if(bloque)bloque.detalle.hidden=false;
                 const relacionado = i => i.sistema || i.candidatosDetalle?.length || i.candidatos?.length;
                 const existente = Array.from(comp).some(i=>i.libro?.id===r.id && relacionado(i)) ||
                     (comp.grupos || []).some(g=>g.items.some(i=>i.libro?.id===r.id) && g.items.some(relacionado)) ||

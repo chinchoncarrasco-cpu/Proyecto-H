@@ -149,7 +149,7 @@
         const { data, error } = await cliente
             .from("reserva_estadias")
             .select(`
-                id,reserva_id,fecha_ingreso,fecha_salida,adultos,ninos,mascotas,
+                id,reserva_id,fecha_ingreso,fecha_salida,adultos,ninos,huespedes_total,mascotas,
                 tipo_estadia,estado_estadia,hora_ingreso_prevista,
                 checkin_realizado_en,checkout_realizado_en,
                 fullday_liberado_en,fullday_liberacion_motivo,
@@ -285,6 +285,7 @@
             codigoHaiku: reserva.codigo_haiku || "",
             cloudbedsId: reserva.cloudbeds_id || "",
             titular: reserva.titular_nombre || "",
+            huespedes_total: estadia.huespedes_total ?? null,
             adultos: Number(estadia.adultos || 0),
             ninos: Number(estadia.ninos || 0),
             mascotas: Number(estadia.mascotas || 0),
@@ -395,6 +396,7 @@
             tipoEstadia: base.tipoEstadia,
             fulldayLiberadoEn: base.fulldayLiberadoEn,
             fulldayLiberacionMotivo: base.fulldayLiberacionMotivo,
+            huespedes_total: base.huespedes_total,
             adultos: base.adultos,
             ninos: base.ninos,
             mascotas: base.mascotas

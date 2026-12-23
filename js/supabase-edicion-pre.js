@@ -293,6 +293,13 @@
         if (!datos.titular || !datos.cabana || !datos.llegada || !datos.salida) {
             throw new Error("Faltan datos obligatorios para guardar la edición.");
         }
+        const total = typeof totalSinDesgloseEdicion === "function" ? totalSinDesgloseEdicion() : 0;
+        if (total && datos.adultos + datos.ninos !== 0 && datos.adultos + datos.ninos !== total) {
+            throw new Error("La cantidad de adultos y niños debe coincidir con el total de la ficha.");
+        }
+        if (!datos.adultos && (datos.tipoEstadia === "fullday" || datos.ninos || !total)) {
+            throw new Error("Completa la cantidad de adultos y niños para guardar este cambio.");
+        }
         if (datos.tipoEstadia === "fullday" && Number(datos.tarifaFullDay || 0) <= 0) {
             const resultado = reglaTarifa.resolver({
                 adultos: datos.adultos,

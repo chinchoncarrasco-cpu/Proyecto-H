@@ -2395,7 +2395,7 @@
     async function leerEstadiasSistema(cliente, {desde, hasta, focal, reservaIds} = {}) {
         const consultaEstadias = () => {
             let consulta=cliente.from("reserva_estadias")
-                .select("id,reserva_id,fecha_ingreso,fecha_salida,estado_estadia,tipo_estadia,fullday_liberado_en,adultos,ninos,mascotas,cabanas(numero),reservas(id,grupo_reserva_id,titular_nombre,titular_tipo_documento,titular_numero_documento,correo_contacto,telefono_contacto,estado_reserva,observaciones)");
+                .select("id,reserva_id,fecha_ingreso,fecha_salida,estado_estadia,tipo_estadia,fullday_liberado_en,adultos,ninos,huespedes_total,mascotas,cabanas(numero),reservas(id,grupo_reserva_id,titular_nombre,titular_tipo_documento,titular_numero_documento,correo_contacto,telefono_contacto,estado_reserva,observaciones)");
             // El informe histórico sólo necesita el pequeño intervalo de sus cambios.
             // Los clientes de prueba/legacy sin estos filtros conservan el recorrido normal.
             if(reservaIds?.length)consulta=consulta.in('reserva_id',reservaIds);
@@ -2421,7 +2421,9 @@
             estado_reserva: e.reservas?.estado_reserva,
             tipo_estadia: e.tipo_estadia,
             fullday_liberado_en: e.fullday_liberado_en,
-            adultos: e.adultos, ninos: e.ninos, mascotas: e.mascotas, observaciones: e.reservas?.observaciones,
+            adultos: e.huespedes_total>0 && !e.adultos ? null : e.adultos,
+            ninos: e.huespedes_total>0 && !e.adultos ? null : e.ninos,
+            huespedes_total:e.huespedes_total??null, mascotas: e.mascotas, observaciones: e.reservas?.observaciones,
             tipo_documento: e.reservas?.titular_tipo_documento
         }));
     }
@@ -2892,6 +2894,26 @@
         }
         return { antes, despues, cambios };
     }
+    // Solo se comparan cantidades disponibles. Nunca sustituir un desglose
+    // conocido por un total, ni componer un desglose con dos fuentes distintas.
+    function conflictoHuespedes(r,s) {
+        if(r?.ocupacion_contradictoria) return 'Las cantidades de huéspedes del Libro se contradicen.';
+        // Un cambio explícito de edades conserva su circuito de aprobación.
+        // Una cifra sin edades nunca da permiso para reescribir el desglose.
+        if (r.adultos>0 && s?.adultos>0 && !r.huespedes_total && !s.huespedes_total) return null;
+        const libro = S.totalPersonas(r), sistema = S.totalPersonas(s);
+        if (libro && sistema && libro!==sistema)
+            return 'El Libro indica '+libro+' huéspedes y Proyecto H indica '+sistema+'. Comprueba cuántos llegan antes de modificar la ocupación.';
+        return null;
+    }
+    function ocupacionVisible(r) {
+        const total=S.totalPersonas(r);
+        if (r.ocupacion_contradictoria) return 'Revisar ocupación';
+        if (!total && r.huespedes_grupo) return r.huespedes_grupo+' en el grupo · Sin reparto';
+        if (!total) return 'Sin dato';
+        const detalle=r.adultos>0?' · '+r.adultos+' ad. · '+(r.ninos??0)+' niñ.':' · Sin desglose';
+        return total+(total===1?' huésped':' huéspedes')+detalle+(r.huespedes_grupo?' de '+r.huespedes_grupo+' en el grupo':'');
+    }
     function actualizacionReservaLibro(r, s) {
         const original = [r.texto_original, ...(r.notas_importantes || []), ...(r.pagos_pendientes || []),
             ...(r.servicios || []).map(x => x.texto_original)].filter(Boolean);
@@ -2919,9 +2941,9 @@
                 correo_contacto:r.correo, telefono_contacto:r.telefono,
                 observaciones });
         const estadia = parcheLibro({ cabana_numero:s.cabana, fecha_ingreso:s.fecha_checkin, fecha_salida:s.fecha_checkout,
-            tipo_estadia:s.tipo_estadia === 'full_day' ? 'fullday' : s.tipo_estadia, adultos:s.adultos, ninos:s.ninos, mascotas:s.mascotas, estado_estadia:s.estado_operativo },
+            tipo_estadia:s.tipo_estadia === 'full_day' ? 'fullday' : s.tipo_estadia, adultos:S.soloTotal(s)?0:s.adultos, ninos:S.soloTotal(s)?0:s.ninos, mascotas:s.mascotas, estado_estadia:s.estado_operativo },
             { cabana_numero:r.cabana, fecha_ingreso:r.fecha_checkin, fecha_salida:r.fecha_checkout,
-                tipo_estadia:r.tipo_estadia === 'full_day' ? 'fullday' : r.tipo_estadia, adultos:r.adultos, ninos:r.ninos, mascotas:r.mascotas, estado_estadia:estado });
+                tipo_estadia:r.tipo_estadia === 'full_day' ? 'fullday' : r.tipo_estadia, adultos:r.adultos, ninos:r.adultos>0?r.ninos:null, mascotas:r.mascotas, estado_estadia:estado });
         return { tipo:'reserva_actualizar', reserva_id:s.reserva_id, estadia_id:s.id,
             reserva, estadia, cambios:[...reserva.cambios,...estadia.cambios],...(revisionNotas?{revisionNotas}:{}) };
     }
@@ -2999,7 +3021,11 @@
             if(fila.estado!=='asociada'||!fila.sistema)continue;
             const {libro:r,sistema:s}=fila,partes=separarObservacionesLibro(s.observaciones);
             const compartido=notasCompartidasComparacion(r,s,comparacion),patch=actualizacionReservaLibro(compartido,s);
+            const alerta = conflictoHuespedes(r,s);
+            if(alerta) cambios.push({campo:'huespedes_total',tipo:'revision',antes:S.totalPersonas(s),despues:S.totalPersonas(r),
+                id:'huespedes:'+s.id,reserva:r,sistema:s,accion:null,motivo:alerta,agregados:[],retirados:[]});
             for(const campo of ['adultos','ninos','mascotas','tipo_estadia','estado_estadia']){
+                if(alerta && ['adultos','ninos'].includes(campo))continue;
                 if(!Object.hasOwn(patch.estadia.despues,campo))continue;
                 cambios.push({...detallarCambioLibro({campo,antes:patch.estadia.antes[campo],ahora:patch.estadia.despues[campo]}),
                     id:campo+':'+s.id,reserva:r,sistema:s,accion:'revisar_notas',
@@ -3190,6 +3216,12 @@
     }
     function detalleCambioHistorico(cambio,reserva,sistema,comparacion,cambios=[],anteriorLibro=null){
         const campo=cambio.campo,objetivo=campo==='observaciones_libro'?cambio.ahora:reserva?.[campo];
+        if(campo==='huespedes_total' || campo==='huespedes_grupo'){
+            const proyecto = campo==='huespedes_grupo'?null:S.totalPersonas(sistema);
+            return {pendiente:!proyecto||proyecto!==objetivo,proyecto,accionable:false};
+        }
+        if(['adultos','ninos'].includes(campo) && S.soloTotal(reserva))
+            return {pendiente:false,proyecto:sistema[campo],accionable:false};
         if(campo==='operador'){
             if(S.normalizar(cambio.antes)===S.normalizar(cambio.ahora))return {pendiente:false,accionable:false,proyecto:'El operador no cambió'};
             const bloque=separarObservacionesLibro(sistema.observaciones).bloques.at(-1);
@@ -3274,11 +3306,13 @@
     function reservaPreparacionHistorial(reserva,sistema,campos,cambios=[],anteriorLibro=null){
         const r={...reserva,titular:sistema.titular,cabana:sistema.cabana,fecha_checkin:sistema.fecha_checkin,
             fecha_checkout:sistema.fecha_checkout,tipo_estadia:sistema.tipo_estadia,adultos:sistema.adultos,ninos:sistema.ninos,
+            huespedes_total:sistema.huespedes_total??null,
             mascotas:sistema.mascotas,estado_operativo:sistema.estado_operativo,estado_confirmacion:'no_determinado',rut_documento:sistema.rut_documento,
             _observacionesLibroParcial:{retirar:[]},
             _evidenciaNotasLibroAnterior:evidenciaNotasLibroAnterior(anteriorLibro,sistema),
             correo:sistema.correo,telefono:sistema.telefono,texto_original:'',notas_importantes:[],pagos_pendientes:[],pagos:[],pagos_sin_asociacion:[],servicios:[]};
         for(const campo of campos)if(campo in reserva)r[campo]=structuredClone(reserva[campo]);
+        if(campos.has('adultos')||campos.has('ninos'))r.huespedes_total=reserva.huespedes_total??null;
         // Esta preparación contiene sólo los campos pendientes, no una copia
         // completa del Libro. Conservar el resto del bloque y sustituir sólo
         // los fragmentos cuyo cambio anterior/actual conocemos explícitamente.
@@ -3406,6 +3440,16 @@
                         resueltos.push(registro.id);resueltosDetalle.push({...registro,motivo:'cancelada_en_libro'});
                     }else items.push({...registro,accionable:false,estado:'revision',sistema:compatibles.length===1?compatibles[0]:null});
                     continue;
+                }
+                if ((registro.tipo==='nueva'||registro.tipo==='modificacion') && resultado?.estado==='asociada' &&
+                    (!registro.fuente_vigente||registro.fuente_vigente.estado==='verificada')){
+                    const alerta=conflictoHuespedes(grupo.reserva,resultado.sistema);
+                    if(alerta){
+                        // Conservar el elemento y todos sus campos para revalidar tras la corrección.
+                        items.push({...registro,estado:'revision',accionable:false,sistema:resultado.sistema,
+                            revision:{motivos:[alerta]},alertaOcupacion:alerta,proyecto:alerta});
+                        continue;
+                    }
                 }
                 if(registro.tipo==='nueva'){
                     if(registro.fuente_vigente&&registro.fuente_vigente.estado!=='verificada'){
@@ -5144,6 +5188,11 @@
                     const payload = actualizacionReservaLibro(notasCompartidas,s), updateId = 'actualizar:' + (i.libro.id || claveReserva(i.libro)) + ':' + s.id;
                     const motivos = g.items.length > 1 && destino && !i.sistema && !destinosExactosGrupo.has(i) ?
                         ['Elige por separado la estadía destino de cada cabaña.'] : [];
+                    const alerta=conflictoHuespedes(i.libro,s);
+                    if (alerta) {
+                        add('pendientes','ocupacion:'+updateId,titulo,null,[alerta]);cambios++;
+                        motivos.push(alerta);
+                    }
                     for (const k of ['adultos','ninos','mascotas']) if (i.libro[k] != null && (!Number.isInteger(i.libro[k]) || i.libro[k] < (k === 'adultos' ? 1 : 0))) motivos.push('El Libro contiene una cantidad inválida de '+k+'.');
                     for (const k of ['rut_documento','correo','telefono']) if (new Set(hermanas.map(r => k === 'rut_documento' ? documentoCanon(r[k], r.tipo_documento) : S.normalizar(r[k])).filter(Boolean)).size>1) motivos.push('El Libro contiene valores incompatibles de '+k+' para la misma reserva.');
                     const dependeDe = [];
@@ -5195,7 +5244,13 @@
                 usados.add(key);
                 if (!esReservaValida(r)) motivos.push('Faltan titular, CAB o fechas válidas.');
                 if (!['alojamiento','full_day'].includes(r.tipo_estadia) || (r.tipo_estadia === 'full_day') !== (r.fecha_checkin === r.fecha_checkout)) motivos.push('Revisa el tipo de estadía y las fechas.');
-                if (!Number.isInteger(r.adultos) || r.adultos < 1 || r.adultos > 32767) motivos.push('Falta una cantidad válida de adultos.');
+                if (r.ocupacion_contradictoria) motivos.push('El total y el desglose de huéspedes del Libro se contradicen.');
+                else if (r.huespedes_grupo && !S.totalPersonas(r)) motivos.push('Falta distribuir '+r.huespedes_grupo+' huéspedes entre las cabañas del grupo.');
+                else if (!S.soloTotal(r) && (!Number.isInteger(r.adultos) || r.adultos < 1 || r.adultos > 32767)) motivos.push('Falta una cantidad válida de adultos.');
+                if(S.soloTotal(r)){
+                    const capacidad=typeof catalogoCabanasReserva!=='undefined' ? catalogoCabanasReserva[String(r.cabana)]?.capacidad : null;
+                    if(capacidad && r.huespedes_total>capacidad)motivos.push('La ocupación supera la capacidad de la cabaña. Revisa el reparto.');
+                }
                 for (const k of ['ninos','mascotas']) if (r[k] != null && (!Number.isInteger(r[k]) || r[k] < 0 || r[k] > 32767)) motivos.push('Cantidad inválida: ' + k);
                 const tarifa = r.tipo_estadia === 'full_day'
                     ? (r.resolucion_manual ? tarifaFullDay?.resolverLibro({adultos:r.adultos}) : tarifaFullDay?.resolverLibro(r)) : null;
@@ -5204,10 +5259,18 @@
                 }
                 estadias.push({ cabana_numero: r.cabana, datos: { fecha_ingreso: r.fecha_checkin, fecha_salida: r.fecha_checkout,
                     tipo_estadia: r.tipo_estadia === 'full_day' ? 'fullday' : 'alojamiento', adultos: r.adultos ?? null,
+                    ...(S.soloTotal(r)?{huespedes_total:r.huespedes_total}:{}),
                     ninos: r.ninos ?? null, mascotas: r.mascotas ?? null, estado_estadia: estadoLibro(r) || 'pendiente' }, noches: r.tipo_estadia === 'full_day' ? 0 : (Date.parse(r.fecha_checkout)-Date.parse(r.fecha_checkin))/86400000,
                     ...(tarifa && !tarifa.bloqueada ? { tarifas: { [r.fecha_checkin]: tarifa.tarifa } } : {}),
                     estado_libro: r.estado_operativo || null, notas: r.notas_importantes || [], solicitudes: r.servicios || [],
                     ...(r.resolucion_manual ? {ocupacion_manual:true,libro_origen:r.libro_origen,resolucion_manual:r.resolucion_manual} : {}) });
+            }
+            const reparto=g.items.map(i=>i.libro).filter(r=>r.reparto_grupo);
+            if(reparto.length && reparto.every(r=>S.totalPersonas(r)) && (reparto.length>1 || reparto[0].reparto_grupo.implicito)){
+                const objetivo=reparto[0].huespedes_grupo;
+                if(reparto.some(r=>r.huespedes_grupo!==objetivo)||reparto.reduce((n,r)=>n+S.totalPersonas(r),0)!==objetivo||
+                   reparto.length!==reparto[0].reparto_grupo.cabanas.length)
+                    motivos.push('Revisa el reparto completo antes de incorporar las cabañas del grupo.');
             }
             if (categoria === 'estadias' && !reservaId) motivos.push('Falta la reserva destino.');
             if (!estadias.length) { add('omitidos', id, titulo + ' · Las estadías ya existen.'); continue; }
@@ -7748,7 +7811,7 @@
                     `\nCAB ${r.cabana} · ${r.titular} · ${source(r.coordenadas_origen)}`,
                     `${r.fecha_checkin} → ${r.fecha_checkout} · ${r.tipo_estadia === "full_day" ? "Full Day" : `${r.noches} noches`}`,
                     `${etiquetas[r.estado_confirmacion] || r.estado_confirmacion}. ${etiquetas[r.estado_operativo]}.`,
-                    `Adultos: ${r.adultos ?? "sin dato"}; niños: ${r.ninos ?? "sin dato"}; mascotas: ${r.mascotas ?? "sin dato"}.`
+                    `Ocupación: ${ocupacionVisible(r)} · Mascotas: ${r.mascotas ?? "sin dato"}.`
                 );
                 if (r.rut_documento || r.correo || r.telefono) lines.push([r.rut_documento, r.correo, r.telefono].filter(Boolean).join(" · "));
                 if (r.operador || r.fecha_ingreso_libro) lines.push(`Ingreso al Libro: ${r.fecha_ingreso_libro || "sin fecha"} · operador ${r.operador || "sin dato"}.`);
@@ -8355,7 +8418,7 @@
             const section = title => { const node = elemento('section', 'haku-libro-consulta-seccion'); node.append(elemento('h4', '', title)); details.append(node); return node; };
             const guest = section('Datos del huésped'), grid = elemento('dl', 'haku-respuesta__datos');
             for (const [label, value] of [['RUT / documento', r.rut_documento], ['Correo', r.correo], ['Teléfono', r.telefono],
-                ['Adultos', r.adultos], ['Niños', r.ninos], ['Mascotas', r.mascotas]]) {
+                ['Huéspedes', ocupacionVisible(r)], ['Mascotas', r.mascotas]]) {
                 const dato = elemento('div', 'haku-respuesta__dato');
                 dato.append(elemento('dt', '', label), elemento('dd', '', String(value ?? 'Sin dato')));
                 grid.append(dato);
@@ -8978,7 +9041,7 @@
             const tipo=({retirado:'Retirado',agregado:'Agregado',modificado:'Modificado',cancelacion:'Cancelación',revision:'Requiere revisión'})[c.tipo]||'Requiere revisión';
             const detalle=elemento(compacto?'details':'div','haku-retiros-libro__detalle');card.append(detalle);
             const campo=({notas_importantes:'Notas del Libro',observaciones_libro:'Detalles del Libro',pagos_pendientes:'Notas de cobro',
-                servicios:'Servicios',reserva:'Reserva',adultos:'Adultos',ninos:'Niños',mascotas:'Mascotas',
+                servicios:'Servicios',reserva:'Reserva',huespedes_total:'Huéspedes',huespedes_grupo:'Huéspedes del grupo',adultos:'Adultos',ninos:'Niños',mascotas:'Mascotas',
                 tipo_estadia:'Tipo de estadía',estado_estadia:'Estado de la estadía'})[c.campo]||'Datos de la reserva';
             const encabezado=elemento(compacto?'summary':'div','haku-retiros-libro__encabezado');
             encabezado.append(elemento('strong','',campo),elemento('span','haku-retiros-libro__estado',tipo));
@@ -10702,7 +10765,7 @@
                     datoIncorporacion("Cabaña", `CAB ${estadia.cabana_numero}`),
                     datoIncorporacion("Fechas", periodo),
                     datoIncorporacion("Tipo", tipo),
-                    datoIncorporacion("Huéspedes", `${estadia.datos.adultos ?? "?"} ad. · ${estadia.datos.ninos ?? "?"} niñ. · ${estadia.datos.mascotas ?? "?"} masc.`)
+                    datoIncorporacion("Huéspedes", `${ocupacionVisible(estadia.datos)} · ${estadia.datos.mascotas ?? "?"} masc.`)
                 );
                 if (estadia.datos.tipo_estadia === 'fullday' && estadia.tarifas?.[estadia.datos.fecha_ingreso] != null) {
                     tarjeta.append(datoIncorporacion('Tarifa Full Day', money(estadia.tarifas[estadia.datos.fecha_ingreso])));

@@ -523,7 +523,7 @@
         const titularHuesped = huespedes.find(h => h.es_titular) || {};
         const acompanantes = huespedes.filter(h => !h.es_titular)
             .map(h => [h.nombre, h.apellido].filter(Boolean).join(" ")).filter(Boolean);
-        const ocupacion = Number(estadia.adultos || 0) + Number(estadia.ninos || 0);
+        const ocupacion = Number(estadia.huespedes_total) || Number(estadia.adultos || 0) + Number(estadia.ninos || 0);
         const nombre = String(reserva.titular_nombre || "").trim() || "Sin titular";
         const codigo = String(reserva.codigo_haiku || "").trim() || reserva.id;
         const cloudbeds = String(reserva.cloudbeds_id ?? "").trim();

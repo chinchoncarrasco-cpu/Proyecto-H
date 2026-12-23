@@ -99,8 +99,8 @@
             dato('Salida', fechaVisible(e.fecha_salida));
         }
         if (!ficha) return panel;
-        const personas = Number(e.adultos) + Number(e.ninos ?? 0);
-        dato('Huéspedes', personas > 0 ? personas : 'Sin registro');
+        const personas = Number(e.huespedes_total) || Number(e.adultos) + Number(e.ninos ?? 0);
+        dato('Huéspedes', personas > 0 ? (e.huespedes_total && !e.adultos ? personas+' · Sin desglose' : personas) : 'Sin registro');
         dato('Llegada prevista', String(e.hora_ingreso_prevista || '').slice(0, 5) || 'Sin definir');
 
         // Importes de toda la reserva, nunca prorrateados por cabaña ni tomados del calendario.

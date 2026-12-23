@@ -274,3 +274,36 @@ test('el campo Nombre al comienzo identifica al huésped y la instrucción sobre
  }
  assert.equal(normalizar('Ana Prueba//2 ADL//Nombre: Otra Persona').reservas[0].titular,'Ana Prueba');
 });
+test('instrucciones iniciales dejan el primer nombre válido y todas las notas originales',()=>{
+ for(const nota of ['Traer copas','Vista panorámica','Portón cerrado','Favor tocar timbre','Viaja con perro',
+  'Detalle de compras','POR FAVOR TRAER LAS TOALLAS','Viajan con una perrita','No tocar el citófono']){
+  for(const nombre of ['Amalia Prueba','Titular: Amalia Prueba']){
+   const texto=`${nota} // ${nombre} // 3 PAX // Acompañante: Andrés Robles // Otra Persona`;
+   const d=normalizar(texto);
+   assert.deepEqual(d.reservas.map(r=>r.titular),['Amalia Prueba'],texto);
+   assert.equal(d.reservas[0].texto_original,texto);
+   assert.equal(d.reservas[0].huespedes_total,3);
+   assert.ok(!d.anotaciones.some(a=>a.tipo==='reserva_por_identificar'));
+  }
+  assert.equal(normalizar(nota).reservas.length,0,nota);
+ }
+});
+test('una palabra del vocabulario de recepción aislada no desplaza el titular',()=>{
+ for(const nombre of ['Olga Vista','María Portón','Juan Cerrado','Amalia Copas','Ana del Río','Vista Flores','Favor Ruiz']){
+  const d=normalizar(`${nombre} // 2 ADL // Traer copas // Titular: Clara Real`);
+  assert.equal(d.reservas[0]?.titular,nombre);
+ }
+ assert.equal(normalizar('Titular: Vista Panorámica // 2 ADL // Clara Real').reservas[0]?.titular,'Vista Panorámica');
+ assert.equal(S.analizarTitular('Traer copas // Amalia Prueba').estado,'ambiguo');
+});
+test('una instrucción coloreada no sustituye al titular para determinar el estado',()=>{
+ const d=hoja('Traer copas // Amalia Prueba // 3 PAX');
+ d.celdas.find(c=>c.r===2&&c.c===2).runs=[
+  {texto:'Traer copas // ',font:{color:{rgb:'FFFFFFFF'}}},
+  {texto:'Amalia Prueba',font:{color:{rgb:'FFFF0000'}}},
+  {texto:' // 3 PAX',font:{color:{rgb:'FFFFFFFF'}}}
+ ];
+ const [r]=S.normalizarHoja(d,'Sep26').reservas;
+ assert.equal(r.titular,'Amalia Prueba');
+ assert.equal(r.estado_operativo,'no_determinado');
+});

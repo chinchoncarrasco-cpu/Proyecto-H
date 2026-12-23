@@ -319,15 +319,16 @@
             fila.dataset.resumenEstadiaId && reserva.etapa !== "checkout";
         const leerCampos = Boolean(estadiaCargada || datosReserva);
         const cantidad = nombre => Number((leerCampos && campo(fila, nombre)?.value) || datosReserva?.[nombre] || 0);
-        const adultos = cantidad("adultos");
-        const ninos = cantidad("ninos");
+        const totalSinEdades = Number(estadiaCargada && fila.dataset.resumenHuespedesTotal != null ? fila.dataset.resumenHuespedesTotal : datosReserva?.huespedes_total) || 0;
+        const adultos = totalSinEdades ? 0 : cantidad("adultos");
+        const ninos = totalSinEdades ? 0 : cantidad("ninos");
         const mascotas = cantidad("mascotas");
         const indicadorNoches = leerCampos ? fila.querySelector(".valor-noches")?.textContent?.trim() : "";
         const noches = Number(indicadorNoches || datosReserva?.noches || 0);
         const duracionNoches = noches > 0 ? `${noches} ${noches === 1 ? "noche" : "noches"}` : "";
         const duracion = estado === "fullday" || indicadorNoches === "FD" || datosReserva?.tipoEstadia === "fullday"
             ? "Full Day" : duracionNoches;
-        const ocupacion = [adultos > 0 && `${adultos} adl`, ninos > 0 && `${ninos} kid`,
+        const ocupacion = [totalSinEdades > 0 && `${totalSinEdades} pax`, adultos > 0 && `${adultos} adl`, ninos > 0 && `${ninos} kid`,
             mascotas > 0 && `${mascotas} pet`, duracion].filter(Boolean).join(" · ");
         texto(huesped?.querySelector(".sites-resumen-valor"),
             sinReserva || estado === "bloqueada" ? "Sin reserva" : titular || "Sin titular");
@@ -351,7 +352,7 @@
             estado.startsWith("sale") && estado !== "sale-ingresa"
                 ? `Salida ${fechaCorta(fecha)}${horaSalida ? ` · ${horaSalida}` : ""}`
                 : `Ingreso${fechaIngreso ? ` ${fechaCorta(fechaIngreso)}` : ""}${horaIngreso ? ` · ${horaIngreso}` : ""}`);
-        const personas = [adultos ? `${adultos} adulto${adultos === 1 ? "" : "s"}` : "",
+        const personas = [totalSinEdades ? `${totalSinEdades} · Sin desglose` : "", adultos ? `${adultos} adulto${adultos === 1 ? "" : "s"}` : "",
             ninos ? `${ninos} niño${ninos === 1 ? "" : "s"}` : "",
             mascotas ? `${mascotas} mascota${mascotas === 1 ? "" : "s"}` : ""]
             .filter(Boolean).join(" · ");
