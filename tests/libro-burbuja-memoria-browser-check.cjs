@@ -256,7 +256,7 @@ async function comprobarContinuidad(p,aviso,comprobar,incorporar){
             const cerrar=aviso.getByRole('button',{name:'Cerrar',exact:true});
             const comprobar=aviso.getByRole('button',{name:'Volver a comprobar',exact:true});
             const incorporar=aviso.getByRole('button',{name:'Incorporar (3)',exact:true});
-            const previos=aviso.getByRole('button',{name:/Pendientes anteriores · 1 listo/});
+            const previos=aviso.getByRole('button',{name:/Pendientes anteriores|Ver pendientes del Libro/});
             try{
                 // El acceso existe incluso si aún no hubo un aviso automático.
                 await comprobarAcceso(abrir);
@@ -267,29 +267,32 @@ async function comprobarContinuidad(p,aviso,comprobar,incorporar){
                 await p.keyboard.press('Escape');
                 await aviso.waitFor({state:'hidden'});
 
+                // Tres novedades y un caso anterior se consultan juntos desde el primer aviso.
                 await p.evaluate(()=>cargarLibro());
-                await previos.waitFor();
-                assert.doesNotMatch(await aviso.innerText(),/Cloudbeds|sin cotejo/i);
-                assert.equal(await aviso.locator('.haku-libro-auto__fuente-pdf').count(),0);
-                assert.equal(await aviso.getByRole('button',{name:'Incorporar (3)'}).count(),1);
+                await aviso.getByRole('button',{name:'Incorporar (4)'}).waitFor();
+                assert.equal(await previos.count(),0);
+                assert.match(await aviso.innerText(),/Sin PDF de hoy en esta pestaña/);
+                assert.equal(await aviso.getByRole('button',{name:/^Incorporar/}).count(),1);
+                assert.equal(await aviso.evaluate(el=>el.contains(document.activeElement)),false);
                 await conservarAviso(abrir,aviso);
                 await p.evaluate(async()=>{await cargarListado();});
-                await aviso.getByRole('button',{name:'Incorporar (2)'}).waitFor();
-                await previos.waitFor();
-                assert.match(await aviso.innerText(),/Libro 4.*Cloudbeds 5/);
+                await incorporar.waitFor();
+                await revisarDiferencia(aviso);
                 assert.match(await aviso.innerText(),/Luis Soto/);
-                assert.equal(await aviso.getByRole('button',{name:'Incorporar (3)'}).count(),0);
+                assert.equal(await aviso.getByRole('button',{name:/^Incorporar/}).count(),1);
                 assert.ok(await aviso.evaluate(el=>el.getBoundingClientRect().left>=0&&el.getBoundingClientRect().right<=innerWidth+1&&
                     [...el.querySelectorAll('.haku-libro-auto__cuerpo,.haku-libro-auto__acciones')].every(e=>e.scrollWidth<=e.clientWidth+1)));
                 if(process.env.HAKU_BUBBLE_CAPTURAS)await aviso.screenshot({path:path.join(process.env.HAKU_BUBBLE_CAPTURAS,'burbuja-'+tema+'-'+width+'.png')});
-                await previos.click();
                 const panel=p.locator('#haku-memoria');
-                // El aviso automático añade la reserva anterior a la lista de Bubble.
-                // El chat sigue cerrado mientras se vuelve a comprobar la copia.
+                // El círculo recupera la misma lista sin abrir el panel ni duplicar filas.
+                const lista=await aviso.innerText();
+                await cerrar.click();
+                await abrir.click();
                 await incorporar.waitFor();
+                await revisarDiferencia(aviso);
+                assert.equal(await aviso.innerText(),lista);
                 assert.equal(await aviso.getAttribute('role'),'dialog');
                 assert.equal(await previos.count(),0);
-                await revisarDiferencia(aviso);
                 await comprobarContinuidad(p,aviso,comprobar,incorporar);
                 await revisarDiferencia(aviso);
                 assert.deepEqual(await p.evaluate(()=>prueba.lotes),[]);

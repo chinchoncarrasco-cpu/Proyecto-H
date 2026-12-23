@@ -277,7 +277,7 @@
                     const resultado=await obtener(() => {
                         if (!vigente() || detectado) return;
                         detectado = true;
-                        mostrar({texto:'Detecté cambios en el Libro. Comprobando qué falta incorporar…',pendiente:true});
+                        mostrar({texto:'Detecté cambios en el Libro. Comprobando qué falta incorporar…',pendiente:true,soloCambiosNuevos});
                         iniciarEspera();
                     },{soloCambiosNuevos});
                     if (!vigente()) return;
@@ -596,7 +596,6 @@
     }
     let previsualizarMemoria,abrirBurbuja,recibirLectura;
     function instalar() {
-        let actualizarResumen,actualizarInforme;
         let toast, estadoConsulta, acciones=[],avisoProtegido=false,avisoDiferido,numeroAviso=0,adaptarPendientes,cerrarVistaLista;
         const consultando = () => root.HAIKU_ASISTENTE?.procesando?.() === true || root.HAIKU_LIBRO_CONSULTAS?.procesando?.() === true || root.HAIKU_ASISTENTE_LIBRO_ACTUALIZACION_V1?.procesando?.() === true;
         const consultaVisible = () => consultando() || Boolean(root.document.querySelector?.('#haiku-asistente-mensajes [data-haiku-libro-respuesta="1"], #haiku-asistente-mensajes .haiku-asistente-preview, #haiku-asistente-mensajes .haku-guia-operativa')) || Boolean(root.document.getElementById('haiku-asistente-texto')?.value?.trim());
@@ -650,7 +649,7 @@
         function limpiar() {
             avisoDiferido=null;
             if(avisoProtegido)return;
-            recibirLectura=actualizarResumen=actualizarInforme=null;
+            recibirLectura=null;
             cerrarVistaLista?.();cerrarVistaLista=null;
             toast?.remove();toast=null;estadoConsulta=null;adaptarPendientes=null;
             for (const boton of acciones) {
@@ -662,7 +661,7 @@
         }
         function cerrarAviso(){
             const volver=recibirLectura&&toast?.contains?.(root.document.activeElement);
-            recibirLectura=actualizarResumen=actualizarInforme=null;
+            recibirLectura=null;
             cerrarVistaLista?.();cerrarVistaLista=null;
             avisoProtegido=false;toast?.remove();toast=null;adaptarPendientes=null;
             acciones=acciones.filter(b=>b.isConnected!==false);
@@ -679,9 +678,25 @@
                 if(resultado&&vigente())mostrar({...resumir(resultado),resultado,soloCambiosNuevos});
             },()=>{if(vigente())mostrar(siguiente);});
         }
+        const puedeConsultar=()=>root.HAIKU_ASISTENTE_LIBRO_ACTUALIZACION_V1?.permisoMemoria?.()&&
+            typeof root.HAIKU_LIBRO_MEMORIA_V1?.consultar==='function';
+        function consultarBurbuja(enfocar){
+            const memoria=root.HAIKU_LIBRO_MEMORIA_V1;
+            if(!memoria?.consultar)return;
+            mostrar({consulta:true,inicial:true,texto:'Consultando el Libro…'});
+            const actual=toast;
+            if(enfocar)actual.focus({preventScroll:true});
+            void memoria.consultar(false,()=>toast===actual&&!avisoProtegido);
+        }
         function mostrar(aviso) {
             if(avisoProtegido){avisoDiferido=aviso;return;}
-            recibirLectura=actualizarResumen=actualizarInforme=null;
+            // La última edición solo decide si hay que avisar. También al
+            // salir de un recibo, usar la misma selección validada del círculo.
+            if(aviso.resultado?.soloNovedades&&!aviso.resultado.desdeMemoria&&puedeConsultar()){
+                consultarBurbuja(false);
+                return;
+            }
+            recibirLectura=null;
             const {texto,revision=false,pendiente=false,burbuja,consulta=false}=aviso;
             let {resultado,datos}=aviso;
             const doc=root.document;
@@ -742,9 +757,9 @@
             },{passive:true});
             let guardando=false,finalizado=false,estadoGuardado,vistaPendientes,avisoSiguiente,comprobando=false;
             const botonesIncorporar=[],actualizarSalidas=[];
-            let botonComprobar,informeBurbuja,consultarPendientes,enlacePendientes;
+            let botonComprobar,informeBurbuja;
             const memoria=root.HAIKU_LIBRO_MEMORIA_V1;
-            if((consulta||automatico&&api?.permisoMemoria?.())&&memoria?.consultar){
+            if(consulta&&memoria?.consultar){
                 const comprobar=nodo(marca,'button','haku-libro-auto__comprobar','Volver a comprobar');
                 comprobar.type='button';
                 comprobar.setAttribute('aria-label','Volver a comprobar');
@@ -754,20 +769,20 @@
                     comprobar.disabled=valor;
                     comprobar.setAttribute('aria-busy',String(valor));
                     for(const actualizar of actualizarSalidas)actualizar();
-                    for(const boton of [informeBurbuja,enlacePendientes,...botonesIncorporar]){
+                    for(const boton of [informeBurbuja,...botonesIncorporar]){
                         if(!boton)continue;
                         boton.incorporacionBloqueada=valor;
                         boton.disabled=valor||consultando();
                     }
                 };
                 const vigente=()=>toast===actual&&!avisoProtegido;
-                const recibir=lectura=>{
+                recibirLectura=lectura=>{
                     if(!vigente())return;
                     if(lectura.estado==='revisando'){ocupar(true);return;}
                     const nuevo=avisoDeLectura(lectura);
                     // Mantener el desplegable, el desplazamiento y el foco si
                     // solo cambió la lectura, renovando el lote que se validará.
-                    if(consulta&&aviso.firma===nuevo.firma){
+                    if(aviso.firma===nuevo.firma){
                         resultado=nuevo.resultado;
                         datos=nuevo.datos;
                         ocupar(false);
@@ -777,16 +792,11 @@
                     mostrar(nuevo);
                     if(enfocar)toast?.focus({preventScroll:true});
                 };
-                if(consulta)recibirLectura=recibir;
-                // El enlace del aviso y la comprobación manual comparten la
-                // burbuja. Mantener las novedades visibles hasta tener la lectura.
-                consultarPendientes=forzar=>{
+                comprobar.addEventListener('click',()=>{
                     if(comprobando||!vigente())return;
-                    recibirLectura=recibir;
                     ocupar(true);
-                    void memoria.consultar(forzar,vigente);
-                };
-                comprobar.addEventListener('click',()=>consultarPendientes(true));
+                    void memoria.consultar(true,vigente);
+                });
                 if(aviso.inicial)ocupar(true);
                 botonComprobar=comprobar;
             }
@@ -1116,45 +1126,6 @@
             if(aviso.advertencia)nodo(vistaCambios,'p','haku-libro-auto__aviso',aviso.advertencia);
             const bloquePendientes=nodo(cuerpoAviso,'div','haku-libro-auto__pendientes');
             bloquePendientes.hidden=!pendientesIniciales.length;
-            if(automatico&&consultarPendientes){
-                // La lectura de la cuenta puede llegar antes o después del aviso.
-                // Su recuento no modifica la selección ni el botón de esta actualización.
-                // Solo sustituir el aviso que aún está a la vista. Un listado
-                // cargado por el usuario no reabre avisos que ya se cerraron.
-                let turno=0;
-                actualizarInforme=async()=>{
-                    const id=++turno;
-                    const vigente=()=>id===turno&&toast===actual&&!avisoProtegido&&!recibirLectura;
-                    for(const b of botonesIncorporar){b.disabled=true;b.incorporacionBloqueada=true;}
-                    try{
-                        const soloCambiosNuevos=aviso.soloCambiosNuevos;
-                        const nuevo=await api.obtenerResultadoAviso({soloBurbuja:true,soloCambiosNuevos});
-                        if(!vigente())return;
-                        limpiar();
-                        if(nuevo)mostrar({...resumir(nuevo),resultado:nuevo,soloCambiosNuevos,actualizado:true});
-                    }catch(_){if(vigente())limpiar();}
-                };
-                const enlace=nodo(cuerpoAviso,'button','haku-libro-auto__memoria');
-                enlacePendientes=enlace;
-                enlace.type='button';
-                enlace.hidden=true;
-                acciones.push(enlace);
-                actualizarResumen=()=>{
-                    if(toast!==actual||recibirLectura||avisoProtegido)return;
-                    const otros=memoria.anteriores?.(resultado);
-                    const partes=[];
-                    if(otros?.revisar)partes.push(otros.revisar+' por revisar');
-                    if(otros?.listos)partes.push(otros.listos+(otros.listos===1?' listo':' listos'));
-                    enlace.hidden=!partes.length&&!alertas.length;
-                    enlace.disabled=guardando||consultando();
-                    enlace.textContent=partes.length?'Pendientes anteriores · '+partes.join(' · ')+' ›':'Ver pendientes del Libro ›';
-                };
-                enlace.addEventListener('click',()=>{
-                    if(toast!==actual||enlace.hidden||enlace.disabled||guardando||consultando())return;
-                    consultarPendientes(false);
-                });
-                actualizarResumen();
-            }
             if(vistaFechas)cuerpoAviso.appendChild(vistaFechas);
             const conservarConsulta=!consulta&&(resultado?.desdeMemoria||consultaVisible());
             if (conservarConsulta) {
@@ -1328,7 +1299,7 @@
             }
             function botonIncorporar(contenedor){
                 if(!api?.puedeIncorporar?.(resultado))return;
-                const contar=resultado?.desdeMemoria||automatico&&consultarPendientes;
+                const contar=resultado?.desdeMemoria;
                 const boton=doc.createElement('button');boton.type='button';boton.textContent=contar?'Incorporar ('+listos.length+')':'Incorporar';
                 boton.className='haku-libro-auto__incorporar';boton.title='Guardar los cambios completos de este aviso en Proyecto H';boton.disabled=consultando();
                 botonesIncorporar.push(boton);
@@ -1337,7 +1308,6 @@
                     guardando=true;avisoProtegido=true;cerrarVistaLista();
                     recibirLectura=null;
                     if(botonComprobar)botonComprobar.hidden=true;
-                    if(enlacePendientes)enlacePendientes.hidden=true;
                     if(!estadoGuardado){
                         estadoGuardado=nodo(cuerpoAviso,'div','haku-libro-auto__resultado');
                         estadoGuardado.setAttribute('role','status');
@@ -1429,7 +1399,7 @@
             doc.body.appendChild(toast);
             posicionarAviso();
             // Un aviso de fondo no inserta respuestas ni desplaza una consulta abierta.
-            if (!consulta && !pendiente && !conservarConsulta && !aviso.actualizado) {
+            if (!consulta && !pendiente && !conservarConsulta) {
                 const mensajes=doc.getElementById('haiku-asistente-mensajes');
                 if (mensajes) {
                     const mensaje=doc.createElement('div');mensaje.className='haiku-asistente-mensaje haiku-asistente-mensaje--asistente';
@@ -1450,7 +1420,13 @@
             },
             // Si ya se están viendo todos los pendientes, la lectura del
             // Libro incluye esta versión y evita un segundo aviso intermedio.
-            mostrar:aviso=>{if(!recibirLectura)mostrar(aviso);},
+            mostrar:aviso=>{
+                if(recibirLectura)return;
+                // Evitar un aviso fugaz antes de validar si queda una novedad.
+                // Los mensajes de demora y de error siguen disponibles.
+                if(aviso.pendiente&&aviso.soloCambiosNuevos&&puedeConsultar())return;
+                mostrar(aviso);
+            },
             limpiar:()=>{if(!recibirLectura)limpiar();}});
         root.addEventListener('haiku:libro-version-cargada',e=>{void control.cargar(e.detail);});
         abrirBurbuja=()=>{
@@ -1459,27 +1435,20 @@
                 if(toast){toast.tabIndex=-1;toast.focus({preventScroll:true});}
                 return;
             }
-            const memoria=root.HAIKU_LIBRO_MEMORIA_V1;
-            if(!memoria?.consultar)return;
-            mostrar({consulta:true,inicial:true,texto:'Consultando el Libro…'});
-            const actual=toast;
-            actual.focus({preventScroll:true});
-            void memoria.consultar(false,()=>toast===actual);
+            consultarBurbuja(true);
         };
         previsualizarMemoria=resultado=>{
             if(avisoProtegido||consultando()||!resultado?.desdeMemoria||!resultado.incorporacion?.listos?.length)return false;
             mostrar({...resumir(resultado),resultado});
             return true;
         };
-        root.addEventListener('haiku:memoria-disponible',()=>actualizarResumen?.());
-        root.addEventListener('haiku:memoria-informe',()=>{
-            if(!toast||avisoProtegido||recibirLectura)return;
-            if(actualizarInforme)void actualizarInforme();
-            else limpiar();
-        });
-        root.addEventListener('haiku:memoria-actualizada',()=>{
+        // La lectura compartida actualiza el aviso abierto. Las vistas de
+        // una selección puntual caducan si cambia el PDF o la memoria.
+        const invalidarSeleccion=()=>{
             if(toast&&!avisoProtegido&&!recibirLectura)limpiar();
-        });
+        };
+        root.addEventListener('haiku:memoria-informe',invalidarSeleccion);
+        root.addEventListener('haiku:memoria-actualizada',invalidarSeleccion);
         root.addEventListener('haiku:memoria-fin-sesion',()=>{
             recibirLectura=null;avisoProtegido=false;control.invalidar();
         });

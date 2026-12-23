@@ -744,11 +744,10 @@ test('la burbuja ofrece incorporar un estado verificado y explica cuando requier
  }
 });
 
-test('Pendientes anteriores conserva el aviso hasta mostrar el lote completo en Bubble y permite volver a comprobar',async()=>{
-    const h=interfaz(async()=>res({libro_actual:{generacion:2},nuevas:[{actual:{...row,id:'n'}}]}),{proyectar:true});
+test('Una edición abre la misma Bubble del círculo sin ofrecer un lote parcial ni abrir el panel',async()=>{
+    const h=interfaz(async()=>res({libro_actual:h.window.HAIKU_LIBRO_RESERVA_V1.estado(),nuevas:[{actual:{...row,id:'n'}}]}),{proyectar:true});
     const consultas=[],bubble=h.window.HAIKU_ASISTENTE_LIBRO_AUTO_V1;
-    let anteriores=null;
-    h.window.HAIKU_LIBRO_MEMORIA_V1={anteriores:()=>anteriores,abrir:()=>assert.fail('No debe abrir el panel de Haku'),
+    h.window.HAIKU_LIBRO_MEMORIA_V1={abrir:()=>assert.fail('No debe abrir el panel de Haku'),
         consultar:forzar=>consultas.push(forzar)};
     h.window.HAIKU_LIBRO_RESERVA_V1.memoriaPersistente=true;
     h.window.haikuSesion={auth:{id:'u'},usuario:{activo:true},roles:['administrador']};
@@ -756,20 +755,13 @@ test('Pendientes anteriores conserva el aviso hasta mostrar el lote completo en 
     h.window.HAIKU_LIBRO_CONSULTAS={revalidarCambiosDetectados:async items=>({
         items:items.map(x=>({...x,accionable:true})),resueltos:[]})};
     h.emitir('haiku:libro-version-cargada',eventoGoogle(2));await tick();
-    const boton=h.nodos().find(n=>n.className==='haku-libro-auto__memoria');
-    assert.equal(boton.hidden,true);
-    anteriores={revisar:1,listos:1};
-    h.emitir('haiku:memoria-disponible');
-    assert.equal(boton.hidden,false);
-    assert.match(boton.textContent,/anteriores.*1 por revisar.*1 listo/);
-    assert.ok(h.nodos().some(n=>n.textContent==='Incorporar (1)'));
-    assert.deepEqual(consultas,[]);
-    boton.dispatchEvent({type:'click'});
-    bubble.lectura({estado:'revisando'});
-    h.emitir('haiku:memoria-disponible');
-    boton.dispatchEvent({type:'click'});
     assert.deepEqual(consultas,[false]);
-    assert.ok(h.nodos().some(n=>n.textContent==='Incorporar (1)'&&n.disabled));
+    assert.equal(bubble.consultandoMemoria(),true);
+    assert.equal(h.nodos().some(n=>n.textContent==='Incorporar (1)'),false);
+    bubble.lectura({estado:'revisando'});
+    bubble.abrir();
+    assert.deepEqual(consultas,[false]);
+    assert.equal(h.document.body.children.length,1);
     const listos=[{...row,clave:'l0'},{...row,clave:'l1',titular:'Caso anterior',cabana:3}];
     const datos={listos,revisar:[{titular:'Por verificar',cabana:4,detalle:'Revisar ocupación'}],
         seleccionar:claves=>{
@@ -781,7 +773,7 @@ test('Pendientes anteriores conserva el aviso hasta mostrar el lote completo en 
     assert.equal(vista.role,'dialog');
     assert.match(textoNodo(vista),/Persona Prueba.*Caso anterior.*Por verificar/);
     assert.ok(h.nodos().some(n=>n.textContent==='Incorporar (2)'));
-    assert.equal(h.nodos().includes(boton),false);
+    assert.doesNotMatch(textoNodo(vista),/Pendientes anteriores|Ver pendientes del Libro/);
     const comprobar=h.nodos().find(n=>n.textContent==='Volver a comprobar');
     comprobar.dispatchEvent({type:'click'});
     bubble.lectura({estado:'listo',datos});
@@ -790,6 +782,20 @@ test('Pendientes anteriores conserva el aviso hasta mostrar el lote completo en 
     assert.equal(h.document.body.children.length,1);
     assert.equal(h.abierto(),0);
     assert.equal(h.calls(),1);
+
+    // Si se edita el Libro con la lista abierta, la lectura común renueva el
+    // lote sin sustituir la lista por el aviso parcial de esa edición.
+    h.cambiar();
+    h.emitir('haiku:libro-version-cargada',eventoGoogle(3));await tick();
+    assert.equal(h.calls(),2);
+    assert.equal(h.document.body.children[0],vista);
+    assert.ok(h.nodos().some(n=>n.textContent==='Incorporar (2)'&&n.disabled));
+    bubble.lectura({estado:'listo',datos:{...datos,revisar:[]}});
+    assert.equal(h.document.body.children.length,1);
+    assert.ok(h.nodos().some(n=>n.textContent==='Incorporar (2)'&&!n.disabled));
+    assert.doesNotMatch(textoNodo(h.document.body),/Por verificar|Pendientes anteriores/);
+    assert.equal(h.ids['haiku-asistente-mensajes'].children.length,0);
+    assert.deepEqual(consultas,[false,true]);
 });
 
 test('Bubble indica la fuente del PDF aunque solo cambie el cotejo y conserva la vista si se repite',()=>{
