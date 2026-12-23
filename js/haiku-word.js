@@ -480,10 +480,18 @@ export function montar(host,cuenta,db,identidad,wordBtn) {
     };
     copy.onclick=()=>{if(writing||loading)return;id=crypto.randomUUID();rev=null;remove.hidden=true;copy.hidden=true;title.value=('Copia de '+nombre()).slice(0,140);cambio();void guardar();};
     remove.onclick=async()=>{
-        if(loading||!rev||!active()||!confirm('¿Eliminar «'+nombre()+'» de tu cuenta?'))return;
+        if(loading||!rev||!active()||!window.HAIKU_DIALOGOS)return;
+        const documento=id,revision=rev,edicion=version;
+        if(!await window.HAIKU_DIALOGOS.confirmar('¿Eliminar «'+nombre()+'» de tu cuenta?',
+            {contexto:'Mis Word',accion:'Eliminar',peligro:true}))return;
+        if(!active()||loading||documento!==id)return;
+        if(revision!==rev||edicion!==version){
+            aviso('El documento cambió. Revísalo antes de eliminarlo.');
+            return;
+        }
         bloquear(true);
         try{
-            if(!await guardar()||!active())return;
+            if(!await guardar()||!active()||documento!==id)return;
             const {error}=await table().delete().eq('propietario',cuenta).eq('id',id).eq('revision',rev).select('id').single();
             if(error)throw error;
             if(active()){docs=docs.filter(d=>d.id!==id);mostrar();await actualizar();}

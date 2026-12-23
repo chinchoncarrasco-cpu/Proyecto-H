@@ -2502,6 +2502,13 @@ html[data-haiku-tema="oscuro"] .haku-ayuda select { color-scheme: dark; }
     border-radius: 9px;
     color: var(--haku-compacto-texto);
 }
+@media (max-width: 360px) {
+    .haku-orden .haku-busqueda-reservas__resultado {
+        grid-template-columns: 32px minmax(0, 1fr) auto;
+        gap: 4px;
+        padding-inline: 4px;
+    }
+}
 .haku-orden .haku-busqueda-reservas__resultado:hover:not(:disabled) {
     border-color: var(--cereza-linea-fuerte);
     background: var(--haku-compacto-superficie);

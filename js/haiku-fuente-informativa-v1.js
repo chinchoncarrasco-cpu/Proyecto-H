@@ -233,8 +233,17 @@ function descarga(archivo, url, texto) {
 }
 
 async function borrar(item) {
-    if (!window.confirm("¿Quitar «" + item.titulo + "» de tu cuenta y de los equipos sincronizados?")) return;
-    const cuenta = usuario;
+    const cuenta = usuario, turno = versionUsuario;
+    if (!cuenta || identidad() !== cuenta || !window.HAIKU_DIALOGOS) return;
+    if (!await window.HAIKU_DIALOGOS.confirmar("¿Quitar «" + item.titulo + "» de tu cuenta y de los equipos sincronizados?",
+        {contexto:"Fuente Informativa", accion:"Quitar", peligro:true})) return;
+    if (cuenta !== usuario || identidad() !== cuenta || turno !== versionUsuario) return;
+    const vigente = elementos().find(f => f.id === item.id);
+    if (!vigente || vigente.eliminada || vigente.revision !== item.revision ||
+        vigente.pendiente !== item.pendiente || seleccionado !== item.id) {
+        mostrarEstado("El elemento cambió. Revísalo antes de quitarlo.");
+        return;
+    }
     try {
         await operar("readwrite", almacen => almacen.put({usuario:cuenta,id:item.id,eliminada:true,
             revision:item.revision,pendiente:crypto.randomUUID()}));

@@ -916,7 +916,7 @@
                 const resumido=listos.length||pendientesIniciales.length;
                 const resumen=nodo(vistaCambios,'div','haku-libro-auto__resumen');
                 if(listos.length){
-                    const rotulo=api?.puedeIncorporar?.(resultado)?(automatico&&listos.length===1?'Listo para incorporar':'Listos para incorporar'):'Cambios completos';
+                    const rotulo=api?.puedeIncorporar?.(resultado)?'Listos para incorporar':'Cambios completos';
                     nodo(resumen,'strong','haku-libro-auto__titulo',`${rotulo} (${listos.length})`);
                     mostrarMovimientos(resumen,listos,'Ver más casos listos');
                     if(alertas.length){

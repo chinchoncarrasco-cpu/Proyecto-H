@@ -58,7 +58,12 @@ test('el visor sigue leyendo los bytes originales con Worker, sin editar el XLSX
     assert.match(reader, /new Worker\(`js\/supabase-libro-reserva-worker-v1\.js/);
     assert.match(reader, /copiaLocal\("guardar"/);
     assert.match(reader, /copiaLocal\("leer_anterior"/);
-    assert.match(reader, /accion === "borrar" \? almacen\.clear\(\)/);
+    // El borrado global corresponde solo al almacenamiento sin cuentas.
+    // libro-memoria-almacen.test.cjs prueba el aislamiento con dos usuarios.
+    assert.match(reader, /accion === "borrar" \? \(cuenta === "" \? almacen\.clear\(\) : almacen\.delete\("actual"\)\)/);
+    assert.match(reader, /accion === "borrar" && cuenta !== ""\) \{\s*almacen\.delete\("anterior"\)/);
+    assert.match(reader, /almacen\.delete\(clave\(CLAVE_CAMBIOS\)\)/);
+    assert.match(reader, /almacen\.delete\(clave\(CLAVE_CIERRES_CANCELACION\)\)/);
     assert.match(reader, /tipo, nombreHoja, buffer: copia/);
     assert.match(reader, /descargar|configurarDescarga/);
     assert.match(reader, /new Blob\(\[archivoBuffer\]/);
