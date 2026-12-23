@@ -143,6 +143,7 @@ body:has(> .sites-shell-topbar) {
 }
 
 .sites-shell-topbar {
+    --sites-shell-control-height: 38px;
     position: sticky;
     top: 0;
     z-index: 120;
@@ -196,6 +197,7 @@ body:has(> .sites-shell-topbar) {
 .sites-shell-searches {
     display: grid;
     grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr);
+    align-items: center;
     gap: 8px;
     width: min(445px, 44vw);
     min-width: 0;
@@ -206,7 +208,7 @@ body:has(> .sites-shell-topbar) {
 .sites-shell-topbar .busqueda-reservas-wrap,
 .sites-shell-topbar .busqueda-palabra-wrap {
     min-width: 0;
-    height: 38px !important;
+    height: var(--sites-shell-control-height) !important;
     padding: 0 11px !important;
     border: 1px solid var(--sites-shell-line) !important;
     border-radius: 6px !important;
@@ -238,7 +240,8 @@ body:has(> .sites-shell-topbar) {
     }
 
     body:has(#seccion-resumen.activa) .sites-shell-topbar .busqueda-reservas-wrap {
-        height: 38px !important;
+        height: var(--sites-shell-control-height) !important;
+        min-height: var(--sites-shell-control-height);
         border-color: var(--sites-shell-line) !important;
         background: var(--cereza-relieve) !important;
         box-shadow: none;
@@ -252,7 +255,7 @@ body:has(> .sites-shell-topbar) {
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    height: 38px;
+    height: var(--sites-shell-control-height);
     margin: 0;
     font-family: var(--sites-shell-font);
     cursor: pointer;
