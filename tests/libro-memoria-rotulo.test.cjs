@@ -59,7 +59,7 @@ function clienteSimulado(tablas){
         }
     };
 }
-async function abrir({partes=['F','ULDAY'],campo='notas_importantes',hoy=dia,editar,automatico}={}){
+async function abrir({partes=['F','ULDAY'],campo='notas_importantes',hoy=dia,editar,automatico,soloCuenta=false}={}){
     const tablas=tablasH();
     const nodo={value:'',addEventListener(){}};
     const w={crypto:webcrypto,TextEncoder,AbortController,structuredClone,setTimeout,clearTimeout,
@@ -77,7 +77,7 @@ async function abrir({partes=['F','ULDAY'],campo='notas_importantes',hoy=dia,edi
     const local={id:'local',tipo:'modificacion',actual,anterior,cambios:[cambio]};
     editar?.({local,tablas,estadia:tablas.reserva_estadias[0],S,diferencias:w.HAIKU_LIBRO_DIFERENCIAS_V1});
     const antes=structuredClone(tablas);
-    let historial={version:1,ultima_lectura:{version:'a',dia:hoy},cambios:[local]};
+    let historial={version:1,ultima_lectura:{version:'a',dia:hoy},cambios:soloCuenta?[]:[local]};
     const estado=()=>({version:'a',generacion:2,cargado:true});
     const libro=w.HAIKU_LIBRO_RESERVA_V1={memoriaPersistente:true,listo:async()=>{},estado,
         leerCambiosDetectados:async()=>structuredClone(historial),
@@ -91,6 +91,7 @@ async function abrir({partes=['F','ULDAY'],campo='notas_importantes',hoy=dia,edi
         vigente:()=>true,items:[actual,{...actual,notas_importantes:['F','ULLDAY']}].map(r=>({
             tipo:'modificacion',actual:r,cambios:[],fuente_vigente:{estado:'verificada'}}))});
     const api=w.HAIKU_ASISTENTE_LIBRO_ACTUALIZACION_V1;
+    let motivoAviso;
     if(automatico){
         const prev=automatico==='anterior'?[{...local,actual:anterior,cambios:[
             {campo:'notas_importantes',antes:[],ahora:[]}]}]:[];
@@ -104,6 +105,8 @@ async function abrir({partes=['F','ULDAY'],campo='notas_importantes',hoy=dia,edi
         if(automatico==='revisar'){
             assert.equal(aviso?.modificadas?.length,1);
             assert.equal(aviso.incorporacion?.listos?.length,0);
+            motivoAviso=aviso.modificadas[0].motivoBurbuja;
+            assert.ok(motivoAviso);
         }else assert.equal(aviso,null);
     }
     const m=await api.obtenerMemoria();
@@ -111,6 +114,7 @@ async function abrir({partes=['F','ULDAY'],campo='notas_importantes',hoy=dia,edi
     assert.equal(m.incompleto,false);
     assert.deepEqual(tablas,antes);
     assert.equal(m.listos.length,0);
+    if(motivoAviso)assert.equal(m.revisar[0]?.detalle,motivoAviso);
     return m.revisar;
 }
 
@@ -163,5 +167,72 @@ for(const [nombre,editar] of [
         const pendientes=await abrir({editar});
         assert.equal(pendientes.length,1);
         assert.equal(pendientes[0].cabana,6);
+    });
+}
+
+// Una sola edición puede cambiar el color, el rótulo y la fecha que
+// calculaba el lector anterior. Ejercitar la comparación real y la memoria.
+function historialMixto({local,diferencias},previo={}){
+    Object.assign(local.anterior,{tipo_estadia:'alojamiento',noches:1,fecha_checkout:'2030-10-11',
+        estado_confirmacion:'pendiente_por_color'},previo);
+    const hoja=r=>({hoja:r.hoja,cobertura:{geometria:true},reservas:[r],fechas:[dia,'2030-10-11']});
+    const diff=diferencias.comparar([hoja(local.anterior)],[hoja(local.actual)]);
+    assert.equal(diff.modificadas.length,1);
+    local.cambios=diff.modificadas[0].cambios;
+    assert.ok(local.cambios.some(x=>x.campo==='estado_confirmacion'));
+}
+
+for(const automatico of [false,'primera','anterior']){
+    test('La confirmación resuelta y el rótulo no se reabren · '+(automatico||'manual'),async()=>{
+        const filas=await abrir({automatico,editar:historialMixto});
+        assert.equal(filas.length,0);
+    });
+}
+for(const [nombre,partes] of [
+    ['separador en rojo',['// FULDAY']],
+    ['separador y letras en varios tramos',['// F','ULDAY']],
+    ['separador de cierre',['FULDAY //']],
+]){
+    test('El color del separador no convierte el rótulo en nota · '+nombre,async()=>{
+        assert.equal((await abrir({partes,automatico:'primera'})).length,0);
+    });
+}
+for(const previo of [{huespedes_total:3},{adultos:1},{mascotas:1}]){
+    test('El historial conserva la ocupación anterior ya conciliada · '+Object.keys(previo)[0],async()=>{
+        const filas=await abrir({editar:datos=>historialMixto(datos,previo)});
+        assert.equal(filas.length,0);
+    });
+}
+test('Los tramos de la nota pueden estar unidos en un historial anterior',async()=>{
+    const filas=await abrir({editar:({local})=>{local.cambios[0].antes=['FULDAY'];}});
+    assert.equal(filas.length,0);
+});
+test('El otro equipo coteja el bloque importado aunque sólo tenga las referencias de cuenta',async()=>{
+    assert.equal((await abrir({soloCuenta:true})).length,0);
+    const filas=await abrir({soloCuenta:true,editar:({estadia})=>{
+        estadia.reservas.observaciones=estadia.reservas.observaciones.replace('FULDAY','FULDAY // Preparar batas');
+    }});
+    assert.equal(filas.length,1);
+    assert.match(filas[0].detalle,/notas/i);
+});
+test('Aviso automático y consulta manual explican la confirmación que aún difiere',async()=>{
+    const filas=await abrir({automatico:'revisar',editar:datos=>{
+        historialMixto(datos);
+        datos.estadia.estado_estadia=datos.estadia.reservas.estado_reserva='pendiente';
+    }});
+    assert.match(filas[0].detalle,/confirmación/);
+});
+for(const [nombre,modificar,motivo] of [
+    ['confirmación pendiente',({estadia})=>{estadia.estado_estadia=estadia.reservas.estado_reserva='pendiente';},/confirmaci/i],
+    ['servicio agendado',({tablas})=>{tablas.servicios.push({reserva_id:'reserva',estado_servicio:'programado'});},/servicio/i],
+    ['indicación real',({local})=>{local.anterior.texto_original+=' // Preparar batas';},/texto|nota/i],
+    ['nota retirada en el historial',({local})=>{local.cambios.find(c=>c.campo==='notas_importantes').antes.push('Preparar batas');},/nota/i],
+    ['otra indicación en H',({estadia})=>{estadia.reservas.observaciones=estadia.reservas.observaciones.replace('FULDAY','FULDAY // Flores');},/texto|nota/i],
+]){
+    test('El Full Day conserva y explica una diferencia real · '+nombre,async()=>{
+        const filas=await abrir({editar:datos=>{historialMixto(datos);modificar(datos);}});
+        assert.equal(filas.length,1);
+        assert.match(filas[0].detalle,motivo);
+        assert.doesNotMatch(filas[0].detalle,/Falta el detalle|Preparar batas|Flores|@/);
     });
 }

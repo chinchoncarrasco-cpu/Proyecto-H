@@ -174,6 +174,7 @@
             // Una diferencia comprobada aporta el motivo que faltaba. Sin el
             // historial original ni siquiera una coincidencia permite crear.
             if(cotejo?.estado==='conflicto'&&cotejo.motivo)return cotejo.motivo;
+            if(r?.tipo_estadia==='full_day')return 'Full Day · La memoria no permite identificar el cambio anterior. Compara la ficha con el Libro.';
             return 'Falta el detalle del cambio original. Revisa la ficha del Libro antes de incorporarlo.';
         }
         return '';

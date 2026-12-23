@@ -1100,7 +1100,9 @@
         }
         const items=lista(registros).map(cotejarAlta).map(item=>{
             const alertaMemoria=alertas?.get(item.actual?.id);
-            if(alertaMemoria)return {...item,alertaMemoria};
+            // Para el Full Day ya se leyó esta misma alerta antes de comparar.
+            // Conservar el motivo específico obtenido con la ficha de H.
+            if(alertaMemoria)return item.rotuloFullDayVerificado&&item.alertaMemoria?item:{...item,alertaMemoria};
             if(item.retirosServicios?.length)return {...item,alertaServicio:'Verificar cambio de servicio'};
             const motivos=dudas.get(claveReservaAviso(item.actual));
             if(motivos)return {...item,alertaServicio:[...motivos].join(' ')};
