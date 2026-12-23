@@ -593,6 +593,10 @@
                     // Las referencias recuperadas de la cuenta sólo participan
                     // en esta verificación, nunca se copian al historial local.
                     if(dependencias.integrarCuenta)vigentes=dependencias.integrarCuenta(vigentes);
+                    if(soloAviso&&dependencias.prepararRotulos&&vigentes.some(x=>x.actual?.tipo_estadia==='full_day')){
+                        vigentes=await dependencias.prepararRotulos(vigentes);
+                        comprobar();
+                    }
                     const resultadoPendientes=memoria&&!vigentes.length?{items:[],resueltos:[]}:
                         await revalidarCambios(vigentes,{generacion:g});
                     if(!resultadoPendientes)throw new Error('No pude revalidar los cambios detectados contra Proyecto H.');
@@ -1034,8 +1038,8 @@
         if(cotejo?.estado==='conflicto')return {...item,alertaCloudbeds:cotejo.motivo||'El Libro y Cloudbeds difieren.'};
         return item;
     }
-    function revisionesCuenta(cuenta,pendientes){
-        if(cuenta&&permisoMemoria())return root.HAIKU_LIBRO_MEMORIA_CUENTA_V1?.consultarRevisiones?.(root,cuenta,lista(pendientes.items));
+    function revisionesCuenta(cuenta,pendientes,rotulos){
+        if(cuenta&&permisoMemoria())return root.HAIKU_LIBRO_MEMORIA_CUENTA_V1?.consultarRevisiones?.(root,cuenta,lista(pendientes.items),rotulos);
     }
     function listasDeServicios(detalles){
         const listos=new Map();
@@ -1372,10 +1376,19 @@
         const comprobacionAbonos=comprobarAbonos(resultado);
         try{
             // La burbuja compara sólo las dos últimas versiones. El informe conserva su historial.
-            const cache = burbuja ? crearCachePendientes({soloAviso:true,consultarHistorialYFinanzas:false}) : cachePendientesCompartida;
+            // Si aparece un Full Day, consultar sus marcas antes de comparar
+            // con H. Reutilizar esa única lectura sin sumar casos al aviso.
+            let anticipadas;
+            const prepararRotulos=async items=>{
+                const rotulos=new Set();
+                anticipadas=await revisionesCuenta(cuenta,{items},rotulos);
+                return items.map(x=>rotulos.has(x)?{...x,rotuloFullDayVerificado:true,
+                    alertaMemoria:anticipadas.get(x.actual.id)}:x);
+            };
+            const cache = burbuja ? crearCachePendientes({soloAviso:true,consultarHistorialYFinanzas:false,prepararRotulos}) : cachePendientesCompartida;
             const [pendientes]=await Promise.all([cache.obtener(resultado),comprobacionAbonos]);
             if (!burbuja) registroLeido.set(resultado,pendientes.registrosAviso);
-            const alertas=burbuja?await revisionesCuenta(cuenta,pendientes):null;
+            const alertas=burbuja?anticipadas??await revisionesCuenta(cuenta,pendientes):null;
             const aviso=proyectar(resultado,pendientes.registrosAviso,{resueltos:lista(pendientes.resueltos).length>0},pendientes,alertas);
             if (!aviso) return null;
             if(burbuja&&cuenta!==root.haikuSesion?.auth?.id)return null;
