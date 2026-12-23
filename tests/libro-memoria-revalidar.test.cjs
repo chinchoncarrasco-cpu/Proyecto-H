@@ -205,3 +205,27 @@ test('un alta con salida ya registrada no se reabre por comparar desgloses hist�
     assert.deepEqual(terminado.resueltos,['alta']);
     assert.deepEqual(terminado.items,[]);
 });
+
+test('Revisión recuperada sin historial no autoriza crear ni actualizar y se cierra al coincidir la nota',async()=>{
+    const h=memoria('Dejar batas'),r=h.registro;
+    Object.assign(r,{alertaMemoria:'Revisión pendiente',requiereInformeCompleto:true,tipo:'modificacion'});
+    r.actual.notas_importantes=['Dejar batas'];
+    r.anterior=structuredClone(r.actual);
+    const faltante=await h.revisar();
+    assert.equal(faltante.items.length,1);
+    assert.equal(faltante.items[0].accionable,false);
+    assert.equal(faltante.items[0].alertaMemoria,'Revisión pendiente');
+    assert.deepEqual(faltante.reservas,[]);
+    assert.deepEqual(faltante.revisionServicios.reservas,[]);
+    h.estadia.reservas.observaciones='Dejar batas';
+    assert.deepEqual((await h.revisar()).resueltos,[r.id]);
+});
+test('Una alerta recuperada sin ficha en Proyecto H no se puede preparar como alta',async()=>{
+    const h=memoria('');
+    h.registro.alertaMemoria='Revisar el informe';
+    h.state.db.reserva_estadias=[];
+    const pendiente=await h.revisar();
+    assert.equal(pendiente.items.length,1);
+    assert.equal(pendiente.items[0].accionable,false);
+    assert.deepEqual(pendiente.reservas,[]);
+});

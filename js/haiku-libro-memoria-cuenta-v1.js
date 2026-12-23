@@ -7,7 +7,7 @@
     const hex=v=>typeof v==='string'&&/^[a-f0-9]{64}$/.test(v);
     const tipos=['alta','cambio','revision','cierre','retiro','cancelacion'];
     const campos=['estado_confirmacion','estado_operativo','servicios','notas_importantes','huespedes_total','huespedes_grupo'];
-    const OPERACIONES=64, FRAGMENTO=32768;
+    const OPERACIONES=64, CONFLICTO_INFORME=128, FRAGMENTO=32768;
     const normal=v=>String(v||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/\s+/g,' ').trim();
     const identidad=r=>[normal(r?.titular),Number(r?.cabana),r?.fecha_checkin,r?.fecha_checkout];
     const valida=([t,n,a,b])=>!!t&&Number.isInteger(n)&&n>0&&fecha(a)&&fecha(b)&&b>=a;
@@ -36,11 +36,15 @@
     }
     function clasificar(item,base,S){
         if(['retiro','cancelacion'].includes(item.tipo))return [{...base,tipo:item.tipo,campos:0}];
+        // No se comparte el informe. Sólo se conserva la advertencia para
+        // esta versión exacta de la ficha, incluso tras recargar la página.
+        if(item.alertaCloudbeds)return [{...base,tipo:'revision',campos:CONFLICTO_INFORME}];
+        if(item.alertaSalida)return [{...base,tipo:'cambio',campos:1<<campos.indexOf('estado_operativo')}];
         // Comprobar otra vez el total con el sistema. Ni el número ni las
         // edades viajan a la cuenta, y la marca jamás pide crear una reserva.
         if(item.alertaOcupacion)return [{...base,tipo:'cambio',campos:1<<campos.indexOf('huespedes_total')}];
         const revisar=()=>[{...base,tipo:'revision',campos:0}];
-        if(item.requiereInformeCompleto||item.requiereConfirmarEstadia||item.retirosServicios?.length)return revisar();
+        if((item.requiereInformeCompleto&&!item.alertaServicio)||item.requiereConfirmarEstadia||item.retirosServicios?.length)return revisar();
         const tipo=item.tipo==='nueva'?'alta':'cambio';
         let mascara=0;
         const fragmentos=[];
@@ -74,10 +78,20 @@
         }
         return grupos;
     }
-    function reconstruir(refs,r,S){
-        const alta=refs.some(x=>x.tipo==='alta');
-        const regulares=refs.filter(x=>x.campos<FRAGMENTO);
-        if(regulares.some(x=>x.campos>=128||!['alta','cambio'].includes(x.tipo)))return null;
+    function motivoCuenta(refs,cotejo){
+        if(refs.some(x=>x.tipo==='revision'&&x.campos===CONFLICTO_INFORME)&&cotejo?.estado!=='coincide')
+            return cotejo?.motivo||'Un informe anterior mostró una diferencia. Carga el informe actualizado para comprobarla.';
+        if(refs.some(x=>x.tipo==='revision'&&x.campos===0))
+            return 'Falta el detalle del cambio original. Revisa la ficha del Libro antes de incorporarlo.';
+        return '';
+    }
+    const bloquear=alertaMemoria=>({alertaMemoria,requiereInformeCompleto:true,accionable:false});
+    function reconstruir(refs,r,S,cotejo){
+        const informe=refs.some(x=>x.tipo==='revision'&&x.campos===CONFLICTO_INFORME);
+        const alta=informe||refs.some(x=>x.tipo==='alta');
+        const regulares=refs.filter(x=>x.tipo!=='revision'&&x.campos<FRAGMENTO);
+        if(refs.some(x=>x.tipo==='revision'?![0,CONFLICTO_INFORME].includes(x.campos):
+            !['alta','cambio'].includes(x.tipo)||x.campos>=128&&x.campos<FRAGMENTO))return null;
         const mascara=regulares.reduce((m,x)=>m|x.campos,0);
         const cambios=[];
         for(let i=0;i<campos.length;i++)if(mascara&(1<<i)){
@@ -92,10 +106,14 @@
             if(ahora.some(x=>!x||normal(x)===normal(r.titular)))return null;
             cambios.push({campo:'observaciones_libro',antes:[],ahora,fragmentosCuenta:true});
         }
-        if(!alta&&!cambios.length)return null;
+        // Una referencia antigua de revisión puede venir sola o junto a
+        // cambios verificables. Nunca inventar el dato retirado o autorizarlo.
+        const alertaMemoria=motivoCuenta(refs,cotejo);
+        if(!alta&&!cambios.length&&!alertaMemoria)return null;
         // No inventar un texto anterior vacío: convertiría titular y PAX en notas.
         return {id:'cuenta:'+refs[0].huella,tipo:alta?'nueva':'modificacion',actual:r,
-            anterior:alta?null:structuredClone(r),cambios};
+            anterior:alta?null:structuredClone(r),cambios,
+            ...(alertaMemoria?bloquear(alertaMemoria):{})};
     }
     async function buscarFichas(libro,S,grupos,hash,comprobar){
         const lectura=await libro.crearLectura();comprobar();
@@ -142,7 +160,8 @@
                 !['nueva','modificacion'].includes(local.tipo))continue;
             const conocidos=new Set(lista(local.cambios).map(c=>c.campo));
             const nuevos=extra.cambios.filter(c=>!conocidos.has(c.campo));
-            if(nuevos.length)resultado[i]={...local,cambios:[...lista(local.cambios),...nuevos]};
+            if(nuevos.length||extra.alertaMemoria)resultado[i]={...local,cambios:[...lista(local.cambios),...nuevos],
+                ...(extra.alertaMemoria?bloquear(extra.alertaMemoria):{})};
         }
         return resultado;
     }
@@ -158,6 +177,27 @@
             if(error||!Array.isArray(data?.referencias)||typeof data.parcial!=='boolean')throw Error('Sin sincronizar');
             return data;
         }finally{clearTimeout(reloj);}
+    }
+    // La novedad automática y el clic final no deben ampliar el lote al
+    // consultar la cuenta. Sólo se comprueban alertas de las fichas elegidas.
+    async function consultarRevisiones(w,cuenta,items){
+        const activas=items.filter(i=>i.actual&&i.fuente_vigente?.estado==='verificada');
+        if(!activas.length)return new Map();
+        const {referencias,parcial}=await intercambiar(w,cuenta,[]);
+        if(parcial||cuenta!==w.haikuSesion?.auth?.id)throw Error('Falta comprobar las revisiones de tu cuenta.');
+        const porClave=agrupar(referencias.filter(x=>x.tipo==='revision'));
+        const alertas=new Map(), hash=firma(w,cuenta);
+        if(!porClave.size)return alertas;
+        for(const i of activas){
+            const r=i.actual,base=await referencia(r,hash);
+            if(!base)continue;
+            const refs=lista(porClave.get(base.clave)).filter(x=>x.huella===base.huella&&
+                x.desde===base.desde&&x.hasta===base.hasta);
+            if(!refs.length)continue;
+            const motivo=motivoCuenta(refs,w.HAIKU_CLOUDBEDS_COTEJO_V1?.consultar(r));
+            if(motivo)alertas.set(r.id,motivo);
+        }
+        return alertas;
     }
     async function sincronizar(w,{cuenta,libro,hoy,ventana,vigente,items}){
         const S=w.HAIKU_LIBRO_SEMANTICA;
@@ -191,8 +231,9 @@
             comprobar();
         }
         const validas=respuesta.referencias.filter(x=>x&&hex(x.clave)&&hex(x.huella)&&fecha(x.desde)&&fecha(x.hasta)&&
-            x.hasta>=hoy&&x.desde<=ventana.hasta&&x.hasta>=x.desde&&tipos.includes(x.tipo)&&Number.isInteger(x.campos)&&x.campos>=0&&x.campos<=65535);
+            x.hasta>=(ventana.desde||hoy)&&x.desde<=ventana.hasta&&x.hasta>=x.desde&&tipos.includes(x.tipo)&&Number.isInteger(x.campos)&&x.campos>=0&&x.campos<=65535);
         const grupos=agrupar(validas),buscar=new Map(),extras=[],omitidas=new Set();
+        const avisosInforme=[];
         for(const [k,refs] of grupos){
             const local=locales.get(k);
             if(refs.some(x=>x.tipo==='cierre')&&local)cierres.add(fila(local));
@@ -210,8 +251,16 @@
             if(!r){omitidas.add(k);continue;}
             const base=await referencia(r,hash);
             const coinciden=refs.filter(x=>x.huella===base?.huella&&x.tipo!=='cierre'&&x.desde===r.fecha_checkin&&x.hasta===r.fecha_checkout);
-            if(locales.has(k)&&coinciden.every(x=>unicos.some(y=>y.clave===k&&x.huella===y.huella&&x.tipo===y.tipo&&x.campos===y.campos)))continue;
-            const recuperada=coinciden.length&&reconstruir(coinciden,r,S);
+            // Un dato que no se puede transmitir con seguridad tampoco debe
+            // figurar como listo aquí si el control final exige revisarlo.
+            if(locales.has(k)&&coinciden.every(x=>x.tipo!=='revision'&&
+                unicos.some(y=>y.clave===k&&x.huella===y.huella&&x.tipo===y.tipo&&x.campos===y.campos)))continue;
+            const cotejo=w.HAIKU_CLOUDBEDS_COTEJO_V1?.consultar(r);
+            // El alta puede existir únicamente en la memoria de otro equipo.
+            if(cotejo?.estado==='conflicto'&&coinciden.some(x=>x.tipo==='alta')&&
+                !coinciden.some(x=>x.tipo==='revision'&&x.campos===CONFLICTO_INFORME))
+                avisosInforme.push({...base,tipo:'revision',campos:CONFLICTO_INFORME});
+            const recuperada=coinciden.length&&reconstruir(coinciden,r,S,cotejo);
             if(!recuperada){if(!locales.has(k))omitidas.add(k);continue;}
             extras.push(recuperada);
         }
@@ -220,12 +269,18 @@
         const revisadas=extras.length?await ctx.actualizarDesdeLibro(extras,libro,{ventana}):[];
         const verificadas=revisadas.filter(x=>x.fuente_vigente?.estado==='verificada'&&
             extras.some(y=>y.id===x.id&&fila(y.actual)===fila(x.actual)&&y.actual.id===x.actual.id));
-        const parcial=respuesta.parcial||verificadas.length!==extras.length;
+        let parcial=respuesta.parcial||verificadas.length!==extras.length;
+        const confirmadas=avisosInforme.filter(x=>verificadas.some(y=>y.id==='cuenta:'+x.huella));
+        for(let i=0;i<confirmadas.length;i+=500){
+            comprobar();
+            try{if((await intercambiar(w,cuenta,confirmadas.slice(i,i+500))).parcial)parcial=true;}
+            catch(_){parcial=true;}
+        }
         comprobar();
         return {estado:parcial?'parcial':'cuenta',sinCoincidencia:omitidas.size,
             integrar:verificadas.length||cierres.size?xs=>combinar(xs,verificadas,cierres):null};
     }
-    const api=Object.freeze({sincronizar});
+    const api=Object.freeze({sincronizar,consultarRevisiones});
     if(typeof module!=='undefined')module.exports=api;
     else root.HAIKU_LIBRO_MEMORIA_CUENTA_V1=api;
 })(typeof window!=='undefined'?window:globalThis);
