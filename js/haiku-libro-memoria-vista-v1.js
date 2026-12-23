@@ -1,4 +1,4 @@
-/* Pendientes locales del Libro. Las filas se reciben tras la revalidación,
+/* Pendientes del Libro. Las filas se reciben tras la revalidación,
    nunca se guardan en el DOM de la conversación ni en almacenamiento web. */
 (function (root) {
     'use strict';
@@ -42,6 +42,9 @@
 #haku-memoria button:hover:not(:disabled){box-shadow:inset 0 0 0 1px var(--cereza-acento)}
 #haku-memoria button:disabled{cursor:default;color:var(--cereza-secundario);background:var(--cereza-relieve);border-color:var(--cereza-linea)}
 #haku-memoria .hm-lista{flex:1;overflow:auto;overscroll-behavior:contain;min-height:0;padding:0 14px 8px}
+#haku-memoria .hm-sinc{margin:8px 0 0;color:var(--cereza-secundario);font-size:12px;line-height:1.4}
+#haku-memoria .hm-sinc time{white-space:nowrap;font-variant-numeric:tabular-nums}
+#haku-memoria .hm-sinc span{display:block;margin-top:4px}
 #haku-memoria details{border:1px solid var(--cereza-linea);border-radius:9px;margin-top:12px}
 #haku-memoria summary{padding:10px 12px;cursor:pointer;background:var(--cereza-relieve);border-radius:8px;font-weight:650}
 #haku-memoria details[open]>summary{border-radius:8px 8px 0 0}
@@ -83,6 +86,26 @@
         return b;
     }
     const fecha = valor => String(valor || '').replace(/^(\d{4})-(\d\d)-(\d\d)$/, '$3/$2/$1');
+
+    function mostrarSincronizacion(lista, {estado, sinCoincidencia = 0} = {}) {
+        if (!['cuenta','local','parcial'].includes(estado)) return;
+        const mensaje = elemento(lista,'p','hm-sinc');
+        mensaje.setAttribute('role','status');
+        if (estado === 'cuenta') {
+            const ahora = new Date();
+            const hora = ahora.toLocaleTimeString('es-CL',{
+                timeZone:'America/Santiago',hour:'2-digit',minute:'2-digit',hourCycle:'h23'
+            });
+            mensaje.textContent = 'Sincronizado con tu cuenta · ';
+            elemento(mensaje,'time','',hora + ' en Chile').dateTime = ahora.toISOString();
+        } else {
+            mensaje.textContent = estado === 'local' ?
+                'No pudimos sincronizar. Tus cambios siguen en este equipo. Volveremos a intentarlo al abrir la lista.' :
+                'Sincronización parcial. Quedan casos por comprobar.';
+        }
+        if (sinCoincidencia > 0) elemento(mensaje,'span','',
+            'No pudimos verificar algunos cambios de otra copia. Revisa que el Libro esté actualizado en ambos equipos.');
+    }
 
     function crear({abrir, previsualizar, informe}) {
         let acceso, subtitulo, flotante, insignia, etiqueta, panel, vista, observador;
@@ -183,15 +206,17 @@
                 if (error) boton(lista,'Reintentar',solicitar);
             }
         }
-        function mostrar({listos = [], revisar = [], incompleto = false}) {
+        function mostrar({listos = [], revisar = [], incompleto = false, sincronizacion}) {
             if (fase!=='listo' || !acceso?.isConnected || panel.hidden) return;
             const {lista,volver} = marco();
             const id = revision;
             const seleccion = [];
             let todos;
-            if (incompleto) elemento(lista,'p','hm-aviso',
+            if (sincronizacion) mostrarSincronizacion(lista,sincronizacion);
+            if (incompleto && sincronizacion?.estado !== 'parcial') elemento(lista,'p','hm-aviso',
                 'No se pudieron comprobar todos los cambios. El informe conserva los casos por revisar.');
-            if (!listos.length && !revisar.length && !incompleto)
+            const completa = !sincronizacion || (sincronizacion.estado === 'cuenta' && !(sincronizacion.sinCoincidencia > 0));
+            if (!listos.length && !revisar.length && !incompleto && completa)
                 elemento(lista,'p','hm-vacio','No quedan cambios operativos pendientes en esta vista. El informe conserva los demás cambios.');
             function casilla(padre) {
                 const entrada = elemento(padre,'input');

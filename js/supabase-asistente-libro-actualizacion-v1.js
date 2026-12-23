@@ -588,6 +588,9 @@
                         }
                     }
                     validar(g);
+                    // Las referencias recuperadas de la cuenta sólo participan
+                    // en esta verificación, nunca se copian al historial local.
+                    if(dependencias.integrarCuenta)vigentes=dependencias.integrarCuenta(vigentes);
                     const resultadoPendientes=memoria&&!vigentes.length?{items:[],resueltos:[]}:
                         await revalidarCambios(vigentes,{generacion:g});
                     if(!resultadoPendientes)throw new Error('No pude revalidar los cambios detectados contra Proyecto H.');
@@ -1091,7 +1094,7 @@
                 grupos.add(grupo);
                 fila.cabana=r.reparto_grupo.cabanas?.join(', ')||fila.cabana;
             }
-            revisar.push({...fila,detalle:motivo});
+            revisar.push({...fila,detalle:motivo,item});
         }
         const porFecha=(a,b)=>String(a.entrada).localeCompare(String(b.entrada))||Number(a.cabana)-Number(b.cabana);
         return {listos:listos.sort(porFecha),revisar:revisar.sort(porFecha),incompleto};
@@ -1127,11 +1130,38 @@
         }
         if(!actual())throw Error('La sesión cambió.');
         const informe={estado:'ok',libro_actual:{generacion},ventana,hoy,generado_en:new Date().toISOString()};
-        const cache=crearCachePendientes({memoria:true,consultarHistorialYFinanzas:false,vigente:actual});
-        const pendientes=await cache.obtener(informe);
+        const opcionesCache={memoria:true,consultarHistorialYFinanzas:false,vigente:actual};
+        let pendientes=await crearCachePendientes(opcionesCache).obtener(informe);
         if(Date.now()-inicio>=1000)await libro.leerCambiosDetectados({comprobarCopia:true});
         if(!actual())throw Error('Los datos cambiaron.');
-        const {listos,revisar,incompleto}=resumenMemoria(pendientes,hoy);
+        let resumen=resumenMemoria(pendientes,hoy),sincronizacion,integrarCuenta;
+        const nube=root.HAIKU_LIBRO_MEMORIA_CUENTA_V1;
+        if(nube){
+            try{
+                const datos=await nube.sincronizar(root,{cuenta,libro,hoy,ventana,vigente:actual,
+                    items:[...resumen.listos,...resumen.revisar].map(x=>x.item)});
+                if(datos.integrar){
+                    // Si el segundo equipo tiene otros casos, revalidar también
+                    // el lote conjunto. Las aprobaciones de otro equipo no viajan.
+                    const cache=crearCachePendientes({...opcionesCache,integrarCuenta:datos.integrar,
+                        guardar:async()=>{}});
+                    const juntos=await cache.obtener(informe);
+                    if(!actual())throw Error('Cambió la sesión.');
+                    resumen=resumenMemoria(juntos,hoy);
+                    pendientes=juntos;
+                    integrarCuenta=datos.integrar;
+                }
+                sincronizacion={estado:datos.estado,sinCoincidencia:datos.sinCoincidencia};
+            }catch(error){
+                if(!actual()||error?.lecturaCambiada)throw error;
+                sincronizacion={estado:'local'};
+            }
+            if(!actual())throw Error('Los datos cambiaron.');
+            if(Date.now()-inicio>=1000)await libro.leerCambiosDetectados({comprobarCopia:true});
+            if(!actual())throw Error('Los datos cambiaron.');
+        }
+        const {listos,incompleto}=resumen;
+        const revisar=resumen.revisar.map(({item,...fila})=>fila);
         const opciones=new Map();
         const filas=listos.map(({item,...r},i)=>{
             const clave='l'+i;
@@ -1146,10 +1176,14 @@
             await libro.leerCambiosDetectados({comprobarCopia:true});
             if(!mismaFuente()||!visible())return false;
             cachePendientesCompartida.invalidar();
-            mostrarResultado(completo);
+            if(integrarCuenta){
+                const ampliado=crearCachePendientes({integrarCuenta,consultarHistorialYFinanzas:false,
+                    vigente:mismaFuente,guardar:async()=>{}});
+                insertarResultado(completo,ampliado);
+            }else mostrarResultado(completo);
             return true;
         }
-        return {listos:filas,revisar,incompleto:incompleto||parcial,
+        return {listos:filas,revisar,incompleto:incompleto||parcial,sincronizacion,
             seleccionar(claves){
                 if(!actual()||!Array.isArray(claves)||!claves.length)return null;
                 const items=[...new Set(claves)].map(k=>opciones.get(k));
@@ -1250,6 +1284,7 @@
             return () => grupo.delete(avisar);
         };
         const cache = crearCache(async fechaReferencia=> {
+            const cuenta=root.haikuSesion?.auth?.id;
             if (!root.HAIKU_LIBRO_DIFERENCIAS_V1) throw new Error('El comparador del Libro todavía no está disponible.');
             if (diaDetectado !== fechaReferencia) {
                 diaDetectado = fechaReferencia;
@@ -1260,6 +1295,7 @@
                 generacionDetectada = g;
                 for (const avisar of observadores) avisar();
             }});
+            if(cuenta!==root.haikuSesion?.auth?.id)throw Error('Cambió la sesión durante la lectura.');
             const gLeida = resultado.libro_actual?.generacion;
             if (gLeida != null && gLeida === generacion() && hayCambiosBurbuja(resultado)) {
                 generacionConCambios = gLeida;
@@ -1276,7 +1312,7 @@
                     if(libro.memoriaPersistente&&version&&['ok','sin_cambios','sin_linea_base'].includes(resultado.estado)){
                         fusion.ultima_lectura={version,dia:fechaReferencia};
                     }
-                    if(libro.estado().generacion===g&&(JSON.stringify(fusion.cambios)!==JSON.stringify(lista(previo.cambios))||
+                    if(cuenta===root.haikuSesion?.auth?.id&&libro.estado().generacion===g&&(JSON.stringify(fusion.cambios)!==JSON.stringify(lista(previo.cambios))||
                         JSON.stringify(fusion.ultima_lectura)!==JSON.stringify(previo.ultima_lectura)))await libro.guardarCambiosDetectados(fusion,previo);
                 }
             }catch(error){console.warn('HAIKU · No se pudo conservar el historial local de cambios:',error);}
@@ -1284,10 +1320,12 @@
         },generacion,diaActual);
         cacheCompartida = cache;
         const cachePendientes=cachePendientesCompartida=crearCachePendientes({consultarHistorialYFinanzas:false,reutilizarFuente:true});
-        root.addEventListener('haiku:libro-cambio',()=>{
+        function invalidarLectura(){
             generacionDetectada=generacionConCambios=undefined;
             cache.invalidar();cachePendientes.invalidar();
-        });
+        }
+        root.addEventListener('haiku:libro-cambio',invalidarLectura);
+        root.addEventListener('haiku:memoria-fin-sesion',invalidarLectura);
         root.addEventListener('haiku:libro-incorporado',()=>cachePendientes.invalidar());
         function mensaje(tipo,texto) {
             const el = doc.createElement('div'); el.className = `haiku-asistente-mensaje haiku-asistente-mensaje--${tipo}`; el.textContent = texto; mensajes.appendChild(el); mensajes.scrollTop = mensajes.scrollHeight; return el;
@@ -1426,6 +1464,7 @@
                                         if(!esAdministrador())throw Error('Inicia sesión como administrador para cerrar este aviso.');
                                         if(libro.estado().generacion!==actuales.generacion)throw Error('El Libro cambió. Vuelve a revisar la cancelación.');
                                         await libro.cerrarAvisoCancelacion(firma);
+                                        root.HAIKU_LIBRO_MEMORIA_V1?.actualizar?.();
                                         cacheActual.invalidar();
                                         if(cacheActual!==cachePendientes)cachePendientes.invalidar();
                                     }:undefined;
@@ -1612,12 +1651,12 @@
             void revisar();
             return el;
         };
-        insertarResultado = resultado => {
+        insertarResultado = (resultado,cacheVista) => {
             const el = mensaje('asistente','');
             el.innerHTML = renderizar(resultado);
             enlazarCabecera(el, resultado);
             root.HAIKU_ASISTENTE_LIBRO_INCORPORACION_V1?.adjuntar(el, resultado, generacionInforme(resultado));
-            adjuntarPendientes(el,resultado);
+            adjuntarPendientes(el,resultado,cacheVista);
             mensajes.scrollTop = mensajes.scrollHeight;
             return el;
         };
