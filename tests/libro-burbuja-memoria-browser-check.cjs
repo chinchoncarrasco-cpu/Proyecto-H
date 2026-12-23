@@ -78,6 +78,7 @@ async function ejemplo(){
                     }
                 }]};
             }
+            if(prueba.cierrePDF)return datos;
             return {...datos,fuentePDF:prueba.cotejoOriginal?'Libro + PDF de hoy · 16:41':'Sin PDF de hoy en esta pestaña'};
         },
         async incorporarDesdeAviso({incorporacion:{listos,operacionesListas}}){
@@ -259,6 +260,70 @@ async function comprobarNovedadesPDF(p,aviso,comprobar,conPendientes){
     });
 }
 
+// Cerrar la tarjeta del informe no descarta la lectura local. La cuenta
+// simulada no tiene copia del PDF ni puede proporcionar el destino del ingreso.
+async function comprobarCierrePDF(p,abrir,aviso,comprobar){
+    await p.context().setOffline(false);
+    await p.clock.setFixedTime(new Date('2026-12-23T20:00:00Z'));
+    await p.evaluate(async()=>{
+        document.getElementById('haiku-asistente-texto').value='';
+        prueba.modo='todos';
+        prueba.ingresoPDF=prueba.cierrePDF=true;
+        const titular='Ejemplo Ingreso',entrada='2026-12-23',registro='2026-12-16',id='9000000000044';
+        const lector=await HAIKU_LIBRO_RESERVA_V1.crearLectura();
+        const [hoja]=await lector.consultarHojas(['Dic26']);
+        hoja.fechas.unshift(entrada);
+        hoja.reservas.push({id:'Dic26!CM6',hoja:'Dic26',coordenadas_origen:{hoja:'Dic26',celda:'CM6'},
+            titular,cabana:4,fecha_checkin:entrada,fecha_checkout:entrada,fecha_ingreso_libro:registro,
+            noches:0,tipo_estadia:'full_day',adultos:2,ninos:0,geometria_inequivoca:true,
+            estado_confirmacion:'confirmada_por_color',estado_operativo:'sin_checkin'});
+        const reservas={id:'reserva-4',cloudbeds_id:id,titular_nombre:titular,estado_reserva:'confirmada'};
+        const e={id:'estadia-4',reserva_id:reservas.id,cabanas:{numero:4},fecha_ingreso:entrada,
+            fecha_salida:entrada,estado_estadia:'confirmada',tipo_estadia:'fullday',adultos:2,ninos:0};
+        Object.assign(haikuSupabase,{
+            auth:{getSession:async()=>({data:{session:{user:{id:'demo'}}}})},
+            from(tabla){
+                const data=tabla==='reserva_estadias'?[{...e,reservas}]:
+                    tabla==='reservas'?[{...reservas,reserva_estadias:[e]}]:[];
+                const q={select:()=>q,in:()=>q,gte:()=>q,lte:()=>q,order:()=>q,range:async()=>({data})};
+                return q;
+            }
+        });
+        const pdf=(hora,estado)=>({archivo:estado+'.pdf',tipos:['reservas'],filtros:[],filas:[{
+            tipo:'reserva',id,titular,cabana:4,cabanas:[4],cantidadCabanas:1,entrada,salida:'2026-12-24',
+            noches:1,personas:2,estado,desdeListado:true,resumenReservas:true,soloLectura:true,
+            total:120000,pagado:0,saldo:120000,pdfCanal:{registro,emitido:Date.parse(entrada+'T'+hora+':00Z')},
+            origenes:[{pagina:1,fila:1},{pagina:2,fila:1}]
+        }]});
+        const api=HAIKU_ASISTENTE_CLOUDBEDS_INFORMES_V1;
+        const modelo=await api.analizar([],haikuSupabase,null,[pdf('16:51','confirmada'),pdf('19:41','hospedada')]);
+        await api.montar(document.body.appendChild(document.createElement('div')),modelo);
+    });
+    const cotejo=()=>p.evaluate(()=>{
+        const api=HAIKU_CLOUDBEDS_COTEJO_V1;
+        return [api.novedadesPDF()?.cambios.length,api.estadosParaLote().map(x=>x.estado)];
+    });
+    assert.deepEqual(await cotejo(),[1,['hospedada']]);
+    const cierre=p.getByRole('button',{name:'Cerrar informe Cloudbeds'});
+    await cierre.click();
+    await cierre.waitFor({state:'detached'});
+    const cdp=await p.context().newCDPSession(p);
+    try{await cdp.send('HeapProfiler.collectGarbage');}finally{await cdp.detach();}
+    assert.deepEqual(await cotejo(),[1,['hospedada']],'Cerrar la tarjeta debe conservar la novedad y el ingreso');
+    if(!await aviso.isVisible())await abrir.click();
+    await comprobar.click();
+    await comprobar.click({trial:true});
+    const novedades=aviso.locator('.haku-libro-auto__novedades-pdf');
+    await novedades.waitFor();
+    assert.match(await novedades.textContent(),/Incluido en «Incorporar»/);
+    const ingreso=aviso.locator('.haku-libro-auto__ver-detalle').filter({hasText:'Ejemplo Ingreso · CAB 4'});
+    if(!await ingreso.isVisible())await aviso.locator('summary').filter({hasText:'Ver más casos listos'}).click();
+    assert.equal(await ingreso.locator('small').innerText(),'Registrar ingreso · Cloudbeds');
+    assert.match(await aviso.textContent(),/Tonel de madera · Confirma el día y la cantidad de personas/);
+    assert.ok(await aviso.getByRole('button',{name:'Incorporar (4)',exact:true}).isEnabled());
+    assert.deepEqual(await p.evaluate(()=>prueba.lotes),[[1,2,3,4,10]],'Cerrar o releer nunca guarda el ingreso');
+}
+
 async function comprobarSalida(p,aviso,comprobar,tema){
     const lotes=await p.evaluate(()=>{prueba.modo='salida';return prueba.lotes;});
     await comprobar.click();
@@ -349,6 +414,7 @@ async function comprobarContinuidad(p,aviso,comprobar,incorporar){
             p.on('pageerror',e=>errores.push(e.message));
             await p.route('**/*',r=>{
                 const f=new URL(r.request().url()).pathname.slice(1);
+                if(f==='css/haku-cloudbeds-informes-v1.css')return r.fulfill({contentType:'text/css',body:leer(f)});
                 if(f==='assets/haku-cordillera-inverso.svg'&&fs.existsSync(path.join(__dirname,'..',f)))
                     return r.fulfill({contentType:'image/svg+xml',body:leer(f)});
                 return /^js\/[\w-]+\.js$/.test(f)?r.fulfill({contentType:'text/javascript',body:leer(f)}):r.abort();
@@ -361,7 +427,8 @@ async function comprobarContinuidad(p,aviso,comprobar,incorporar){
                 window.haikuTienePermiso=()=>true;
             });
             const cargar=nombre=>p.addScriptTag({url:'https://haku.invalid/js/'+nombre+'.js'});
-            for(const f of ['supabase-asistente-v1','haiku-libro-semantica-v1','haiku-libro-diferencias-v1','haiku-cloudbeds-informes-v1',
+            for(const f of ['supabase-asistente-v1','haiku-libro-semantica-v1','haiku-libro-diferencias-v1',
+                'haiku-cloudbeds-pdf-v1','haiku-cloudbeds-informes-v1',
                 'supabase-asistente-cloudbeds-informes-v1','supabase-asistente-libro-actualizacion-v1',
                 'supabase-asistente-libro-prioridad-v1','supabase-asistente-libro-auto-v1','haiku-libro-memoria-vista-v1'])await cargar(f);
             await p.evaluate(ejemplo);
@@ -505,6 +572,11 @@ async function comprobarContinuidad(p,aviso,comprobar,incorporar){
                 assert.equal(await p.locator('#haiku-asistente-texto').inputValue(),'Borrador de prueba');
                 assert.equal(await mensajes.textContent(),historial);
                 assert.deepEqual(await p.evaluate(()=>prueba.lotes),[[1,2,3,4,10]]);
+                if(width===1100&&tema==='oscuro'){
+                    await cargar('haiku-asistente-lenguaje-v1');
+                    await cargar('supabase-asistente-operaciones-v1');
+                    await comprobarCierrePDF(p,abrir,aviso,comprobar);
+                }
                 assert.deepEqual(errores,[]);
                 console.log('PASS burbuja',width,tema);
             }catch(e){console.error(errores,await p.locator('body').innerText());throw e;}

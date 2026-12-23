@@ -397,6 +397,40 @@ test("Si otra ficha cambia, el lote se detiene antes de escribir. Un sondeo sin 
     assert.match(p.resumen().filas[0].motivo,/ya registrado/);
 });
 
+test("Volver a comprobar recupera un ingreso antes excluido sin volver a adjuntar el PDF",async()=>{
+    const p=await panelPDF();
+    p.e.huespedes_total=3;
+    await p.cotejo.revalidarPDF(p.cliente);
+    assert.equal(p.cotejo.estadosParaLote().length,0);
+    assert.match(p.resumen().filas[0].motivo,/huéspedes/);
+    p.e.huespedes_total=2;
+    await p.cotejo.revalidarPDF(p.cliente);
+    const [opcion]=p.cotejo.estadosParaLote();
+    assert.equal(opcion.estado,"hospedada");
+    const datos=p.cotejo.novedadesPDF(o=>o===opcion);
+    assert.equal(p.cotejo.resumenPDF(datos).filas[0].motivo,"Incluido en «Incorporar»");
+    assert.equal(p.escrituras.length,0);
+});
+
+test("La burbuja explica un ingreso excluido por historial, permisos, carga del módulo o vínculo inválido",async()=>{
+    const p=await panelPDF();
+    const motivo=()=>p.cotejo.resumenPDF(p.cotejo.novedadesPDF(()=>false,()=>"Otra reserva en esa fecha.")).filas[0].motivo;
+    assert.equal(motivo(),"Otra reserva en esa fecha.");
+    p.rol.editar=false;
+    assert.match(motivo(),/permiso/);
+    p.rol.editar=true;
+    const ops=p.window.HAIKU_ASISTENTE_OPERACIONES_SUPABASE_V1;
+    delete p.window.HAIKU_ASISTENTE_OPERACIONES_SUPABASE_V1;
+    assert.match(motivo(),/No se cargó/);
+    assert.equal(p.cotejo.estadosParaLote().length,0);
+    p.window.HAIKU_ASISTENTE_OPERACIONES_SUPABASE_V1=ops;
+    p.reserva.titular_nombre="Otra Persona";
+    await p.cotejo.revalidarPDF(p.cliente);
+    assert.match(motivo(),/Proyecto H/);
+    assert.equal(p.cotejo.estadosParaLote().length,0);
+    assert.equal(p.escrituras.length,0);
+});
+
 test("El PDF veta una cancelación incompatible por ficha o por cabaña y entrada. Otro día no la decide",async()=>{
     const p = await panelPDF();
     const {destino} = p.cotejo.estadosParaLote()[0];

@@ -876,26 +876,48 @@
         return item.sistema?.reserva_id===d.reserva_id||item.sistema?.id===d.id||
             Number(r?.cabana)===Number(d.cabanas.numero)&&r.fecha_checkin===d.fecha_ingreso;
     }
-    function soloNotaOServicio(item,d,revisar){
+    function obstaculoEstado(item,d,revisar){
+        if(item.tipo==='cancelacion'||item.tipo==='retiro'||item.alertaSalida)
+            return 'Hay una salida, cancelación o retiro por comprobar.';
+        if(item.alertaOcupacion)return 'Revisa la ocupación de la estadía.';
+        if(item.alertaCloudbeds||item.requiereConfirmarEstadia||item.sistema?.reserva_id!==d.reserva_id||item.sistema?.id!==d.id)
+            return 'El historial del Libro no identifica la misma ficha de Proyecto H.';
         // El clasificador añade la duda de servicio a una copia. Recuperar
         // solo esa señal, sin descartar campos del registro original.
         const servicio=item.alertaServicio||revisar.some(({item:x})=>x.alertaServicio&&
             x.actual===item.actual&&x.id===item.id&&x.sistema===item.sistema&&x.tipo===item.tipo);
-        return item.tipo==='modificacion'&&!item.alertaSalida&&!item.alertaCloudbeds&&!item.alertaOcupacion&&
-            !item.requiereConfirmarEstadia&&item.sistema?.reserva_id===d.reserva_id&&item.sistema?.id===d.id&&
+        const campos=lista(item.cambios).map(c=>c.campo);
+        if(item.tipo==='modificacion'&&
             (servicio||item.actual?.tipo_estadia==='full_day'&&item.alertaMemoria&&item.actual.notas_importantes?.length)&&
-            lista(item.cambios).every(c=>['servicios','notas_importantes','observaciones_libro'].includes(c.campo));
+            campos.every(c=>['servicios','notas_importantes','observaciones_libro'].includes(c)))return '';
+        if(campos.some(k=>['estado_operativo','estado_confirmacion'].includes(k)))
+            return 'El Libro tiene otro cambio de estado para esa ficha.';
+        if(campos.some(k=>['huespedes_grupo','huespedes_total','adultos','ninos'].includes(k)))
+            return 'Revisa el cambio de ocupación del Libro.';
+        if(campos.some(k=>['titular','rut_documento','correo','telefono'].includes(k)))
+            return 'Revisa el cambio de titular o de sus datos de contacto en el Libro.';
+        if(campos.some(k=>['cabana','fecha_checkin','fecha_checkout','noches','tipo_estadia'].includes(k)))
+            return 'Revisa el cambio de cabaña, fechas o tipo de estadía en el Libro.';
+        return 'Hay otro cambio del Libro para la misma estadía.';
     }
     async function agregarEstados(resumen,pendientes,generacion){
         const cotejo=root.HAIKU_CLOUDBEDS_COTEJO_V1, api=root.HAIKU_LIBRO_CANCELACIONES_V1;
         const propuestas=lista(cotejo?.estadosParaLote?.());
-        const verificados=[];
+        const verificados=[],motivos=new Map();
         for(const p of propuestas){
-            if(!p.destino?.id||!p.destino.reserva_id||!['confirmada','hospedada'].includes(p.estado)||
-                propuestas.some(q=>q!==p&&q.destino?.reserva_id===p.destino.reserva_id))continue;
+            if(!p.destino?.id||!p.destino.reserva_id||!['confirmada','hospedada'].includes(p.estado))continue;
+            if(propuestas.some(q=>q!==p&&q.destino?.reserva_id===p.destino.reserva_id)){
+                motivos.set(p,'Hay más de un cambio de estado para la misma ficha.');
+                continue;
+            }
             // Una actualización de estado que ya entra por el Libro tiene
             // prioridad. Una duda exclusiva de servicio conserva su propia fila.
-            if(lista(pendientes.items).some(i=>coincideDestino(i,p.destino)&&!soloNotaOServicio(i,p.destino,resumen.revisar)))continue;
+            const otros=lista(pendientes.items).filter(i=>coincideDestino(i,p.destino));
+            const bloqueo=otros.map(i=>obstaculoEstado(i,p.destino,resumen.revisar)).find(Boolean);
+            if(bloqueo){
+                motivos.set(p,bloqueo);
+                continue;
+            }
             verificados.push(filaEstado(p));
         }
         if(api?.cancelacionParaLote&&cotejo?.permiteCancelacion){
@@ -915,6 +937,7 @@
             resumen.revisar=resumen.revisar.filter(x=>!aptas.has(x));
         }
         resumen.listos.push(...verificados);
+        return motivos;
     }
     const cambioDeEstado=texto=>Object.assign(Error(texto||'Los estados cambiaron. Vuelve a comprobar el lote.'),{haikuConflictoDatos:true});
     async function prepararEstados(acciones,generacion){
@@ -1469,7 +1492,7 @@
             if(Date.now()-inicio>=1000)await libro.leerCambiosDetectados({comprobarCopia:true});
             if(!actual())throw Error('Los datos cambiaron.');
         }
-        await agregarEstados(resumen,pendientes,generacion);
+        const motivosEstado=await agregarEstados(resumen,pendientes,generacion);
         if(!actual())throw Error('Cambió la sesión o la lectura del Libro.');
         const {listos,incompleto}=resumen;
         const revisionesVisibles=agruparConfirmaciones(resumen.revisar);
@@ -1527,6 +1550,7 @@
         return {listos:filas,revisar,anteriores,incompleto:incompleto||parcial,sincronizacion,
             fuentePDF:root.HAIKU_CLOUDBEDS_COTEJO_V1?.fuentePDF?.(),
             incluyeEstadoPDF:propuesta=>actual()&&listos.some(f=>accionesEstado.get(f.item)?.propuesta===propuesta),
+            motivoEstadoPDF:propuesta=>actual()&&motivosEstado.get(propuesta),
             // Las categorías por fecha y los avisos de servicios incluyen
             // también los casos en revisión. Esta proyección es solo visual.
             vistaBurbuja(){

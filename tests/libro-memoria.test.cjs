@@ -900,6 +900,25 @@ test('Un solo lote de once cabañas combina altas, ingresos y confirmaciones. La
     assert.equal(a.actualizaciones,9);assert.equal(a.confirmados.length,11);
     assert.equal(a.servicios_creados,0);assert.equal(a.notas_creadas,0);
 });
+test('Un aviso de tina no oculta el motivo si hay otro conflicto en el ingreso de un Full Day',async()=>{
+    for(const [campo,motivo] of [['huespedes_grupo',/ocupación/],['telefono',/contacto/],['fecha_checkout',/fechas/]]){
+        const s=entorno(),api=s.abrir();
+        const r=alta(3,s.hoy,s.hoy).actual;
+        Object.assign(r,{tipo_estadia:'full_day',notas_importantes:['Tina a las 13:30']});
+        s.cambios.modificadas=[{actual:r,anterior:{...r,notas_importantes:[]},
+            cambios:[{campo:'notas_importantes',antes:[],ahora:r.notas_importantes}]}];
+        s.ajuste=x=>x.actual.cabana===3?{...x,accionable:false,alertaMemoria:'Tina a las 13:30',
+            sistema:{id:'e3',reserva_id:'reserva3'},cambios:[...x.cambios,{campo}]}:x;
+        const propuesta=propuestaDeEstado(3);
+        estadosDePrueba(s,[propuesta]);
+        const m=await api.obtenerMemoria();
+        assert.equal(m.incluyeEstadoPDF(propuesta),false);
+        assert.match(m.motivoEstadoPDF(propuesta),motivo);
+        assert.match(m.revisar[0].detalle,/Tina/);
+        assert.equal(m.listos.length,2);
+        assert.equal(s.guardaEstado.length+s.escritos.length,0);
+    }
+});
 test('Propuestas PDF sin cambios del Libro y selección parcial. Un estado del Libro no se cuenta dos veces',async()=>{
     const s=entorno(),api=s.abrir();
     s.cambios={};
