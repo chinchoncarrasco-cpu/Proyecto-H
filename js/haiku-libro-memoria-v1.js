@@ -1,0 +1,122 @@
+// Pendientes del Libro. El historial se guarda junto a la copia local.
+// Este controlador no escribe en Proyecto H ni inicia descargas de Drive.
+(function(root){
+    'use strict';
+    function instalar(w){
+        const api=()=>w.HAIKU_ASISTENTE_LIBRO_ACTUALIZACION_V1;
+        const libro=()=>w.HAIKU_LIBRO_RESERVA_V1;
+        const doc=w.document;
+        let revision=0,programada,modelo,ultima,cuenta,desconectada=false,verificacion=false;
+        let ultimaVista=0;
+        const permitido=()=>!desconectada&&!verificacion&&api()?.permisoMemoria?.()&&libro()?.estado?.().cargado;
+        const avisar=nombre=>w.dispatchEvent(new w.CustomEvent(nombre));
+        const vista=w.HAIKU_LIBRO_MEMORIA_VISTA_V1.crear({
+            abrir:()=>revisar(true),
+            previsualizar(claves){
+                const aviso=modelo?.seleccionar(claves);
+                if(!aviso){void revisar(true);return false;}
+                const abierto=w.HAIKU_ASISTENTE_LIBRO_AUTO_V1?.previsualizar(aviso);
+                if(!abierto)w.haikuMostrarToast?.('Termina primero la revisión abierta en Haku.');
+                return abierto===true;
+            },
+            async informe(){
+                if(modelo&&await modelo.verInforme())return true;
+                void revisar(true);
+                return false;
+            }
+        });
+        function cancelar(){
+            revision++;
+            w.clearTimeout(programada);programada=undefined;
+            modelo=null;ultima=null;
+            vista.estado({estado:'oculto'});
+        }
+        async function revisar(abrir=false){
+            w.clearTimeout(programada);programada=undefined;
+            if(!permitido()){cancelar();return;}
+            const id=++revision,lector=libro(),usuario=w.haikuSesion.auth.id,g=lector.estado().generacion;
+            const vigente=()=>revision===id&&permitido()&&libro()===lector&&lector.estado().generacion===g&&
+                usuario===w.haikuSesion?.auth?.id;
+            const abierta=()=>Boolean(doc.getElementById('haku-memoria'));
+            modelo=null;
+            vista.estado({estado:'revisando'});
+            try{
+                if(w.navigator?.onLine===false)throw Error('Sin conexión');
+                const datos=await api().obtenerMemoria(vigente);
+                if(!vigente())return;
+                modelo=datos;
+                ultima={g,dia:w.HAIKU_LIBRO_DIFERENCIAS_V1.hoyChile()};
+                ultimaVista=Date.now();
+                const total=datos.listos.length+datos.revisar.length;
+                vista.estado({estado:'listo',total,incompleto:datos.incompleto});
+                if(abrir||abierta())vista.mostrar(datos);
+            }catch(_){
+                if(vigente()){
+                    ultima=null;
+                    vista.estado({estado:'error'});
+                }
+            }finally{
+                if(id===revision&&!vigente())cancelar();
+            }
+        }
+        function programar(espera=850){
+            if(!permitido())return;
+            w.clearTimeout(programada);
+            programada=w.setTimeout(()=>{void revisar();},espera);
+        }
+        function actualizar(){
+            if(!permitido())return;
+            // Los guardados en lote pueden producir varias confirmaciones.
+            // Invalidar de inmediato y agrupar la comprobación en una lectura.
+            revision++;modelo=null;ultima=null;
+            avisar('haiku:memoria-actualizada');
+            vista.estado({estado:'revisando'});
+            programar(450);
+        }
+        function alVolver(){
+            if(!permitido()||doc.visibilityState==='hidden'||programada!==undefined)return;
+            if(ultima?.g!==libro().estado().generacion||ultima?.dia!==w.HAIKU_LIBRO_DIFERENCIAS_V1?.hoyChile?.()||
+                Date.now()-ultimaVista>60000)programar(260);
+        }
+        function salir(){
+            desconectada=true;cuenta=null;
+            cancelar();avisar('haiku:memoria-fin-sesion');
+        }
+        function sesion(){
+            const id=w.haikuSesion?.auth?.id;
+            if(!id)return;
+            if(cuenta&&cuenta!==id)salir();
+            cuenta=id;desconectada=false;
+            if(!api()?.permisoMemoria?.()){cancelar();return;}
+            const turno=revision;
+            Promise.resolve(libro().listo()).then(()=>{
+                if(turno===revision&&cuenta===id)alVolver();
+            }).catch(()=>{if(turno===revision)cancelar();});
+        }
+        w.addEventListener('haiku:auth-ready',sesion);
+        w.haikuSupabase?.auth?.onAuthStateChange?.(evento=>{if(evento==='SIGNED_OUT')salir();});
+        w.addEventListener('haiku:libro-cambio',cancelar);
+        w.addEventListener('haiku:libro-vista-actualizada',({detail})=>{
+            verificacion=detail?.soloVerificacion===true;
+            if(!detail?.cargado||verificacion){cancelar();return;}
+            programar(detail?.restaurado?900:1250);
+        });
+        w.addEventListener('haiku:libro-incorporado',actualizar);
+        w.addEventListener('haiku:panel-estado',({detail})=>{if(detail?.abierto)alVolver();});
+        doc.addEventListener('visibilitychange',alVolver);
+        w.addEventListener('pageshow',alVolver);
+        w.addEventListener('offline',()=>{
+            if(!permitido())return;
+            revision++;modelo=null;ultima=null;
+            w.clearTimeout(programada);programada=undefined;
+            avisar('haiku:memoria-actualizada');
+            vista.estado({estado:'error'});
+        });
+        w.addEventListener('online',()=>programar(350));
+        w.addEventListener('load',sesion,{once:true});
+        if(doc.readyState==='complete')sesion();
+        return Object.freeze({actualizar});
+    }
+    if(typeof module!=='undefined')module.exports={instalar};
+    if(root.document)root.HAIKU_LIBRO_MEMORIA_V1=instalar(root);
+})(typeof window!=='undefined'?window:globalThis);

@@ -3070,6 +3070,7 @@
                 p_operacion_id: uuid(), p_servicios: servicios.map(x => x.payload), p_notas: notas.map(x => x.payload)
             });
             if (error) throw error; if (!data?.ok) throw new Error("Proyecto H no confirmó la incorporación.");
+            root.HAIKU_LIBRO_MEMORIA_V1?.actualizar?.();
             renderizarResultadoServicios(card, data, actual, elegidos, textoOriginal);
         } catch (error) {
             const aviso = document.createElement("div"); aviso.className = "haku-libro-servicios__razones"; aviso.textContent = mensajeErrorIncorporacion(error); card.append(aviso);

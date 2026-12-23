@@ -514,6 +514,7 @@
                 if (actual.tipo==="crear" && Number(respuesta?.data?.cantidad_reservas)!==1 ||
                     actual.tipo==="tarifa" && respuesta?.data?.ok!==true) throw new Error("Proyecto H devolvió un resultado sin confirmar. Reabre el informe antes de volver a intentar.");
                 guardada=true;
+                root.HAIKU_LIBRO_MEMORIA_V1?.actualizar?.();
                 boton.textContent="Aplicado";
                 aviso.textContent="Cambio guardado en Proyecto H.";
                 try {
@@ -1165,6 +1166,7 @@
                     estadoLote.textContent = partes(aplicados.length && `${aplicados.length} cambios aplicados`,
                         error?.message || "No se pudo completar la incorporación.");
                 } finally {
+                    if (aplicados.length) root.HAIKU_LIBRO_MEMORIA_V1?.actualizar?.();
                     for (const f of filasAplicadas) seleccionadas.delete(f);
                     if (filasAplicadas.size) {
                         listaLote.replaceChildren(...[...filasAplicadas].filter(Boolean).map(f => elemento("li", "haku-cloudbeds-informes__aplicado", "Aplicado · " + descripciones.get(f))));

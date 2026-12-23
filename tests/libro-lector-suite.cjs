@@ -3,7 +3,7 @@
 const fs=require('node:fs'),path=require('node:path'),{spawnSync}=require('node:child_process');
 const root=path.resolve(__dirname,'..');
 const archivos=fs.readdirSync(__dirname).filter(nombre=>nombre.endsWith('.test.cjs')&&
- /haiku-libro-semantica-v1|supabase-libro-reserva-worker-v1/.test(fs.readFileSync(path.join(__dirname,nombre),'utf8')))
+ (nombre.startsWith('libro-memoria')||/haiku-libro-semantica-v1|supabase-libro-reserva-worker-v1/.test(fs.readFileSync(path.join(__dirname,nombre),'utf8'))))
  .sort().map(nombre=>path.join('tests',nombre));
 if(!archivos.length)throw Error('No se encontraron pruebas del lector.');
 console.log(`Verificando el lector y sus consumidores: ${archivos.length} archivos de pruebas.`);

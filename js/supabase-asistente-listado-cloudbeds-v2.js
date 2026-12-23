@@ -316,6 +316,7 @@
     }
 
     async function refrescar() {
+        window.HAIKU_LIBRO_MEMORIA_V1?.actualizar?.();
         try { await window.haikuSincronizarReservasSupabase?.(); } catch {}
         try { await window.HAIKU_OPERACION_RESUMEN_FIX_V1?.refrescar?.(); } catch {}
         try { if (typeof window.cargarAbonosPagos === "function") await window.cargarAbonosPagos(); } catch {}

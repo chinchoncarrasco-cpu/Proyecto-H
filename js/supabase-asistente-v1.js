@@ -1275,6 +1275,7 @@
     }
 
     async function refrescarDespuesDeCrear() {
+        window.HAIKU_LIBRO_MEMORIA_V1?.actualizar?.();
         try {
             if (typeof window.haikuSincronizarReservasSupabase === "function") {
                 await window.haikuSincronizarReservasSupabase();

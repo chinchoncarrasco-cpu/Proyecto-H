@@ -2569,8 +2569,10 @@
             ? verificarPagosDeBloque(resultados,reservas || [],systemAll,pagos,resolucionesPago,cliente) : null]);
 
         const motorServicios = root.HAIKU_LIBRO_SERVICIOS_SCOPE_V2;
-        const operativa = q.incluirServicios !== false &&
-            (q.serviciosOperativos === true || q.incluirFinanzas !== false && q.focal !== true) &&
+        // La comparación operativa ya consulta los servicios y notas de cada
+        // candidato. Las altas sin historial de retiros no necesitan otra lectura.
+        const operativa = (q.serviciosOperativos === true ||
+            q.incluirServicios !== false && q.incluirFinanzas !== false && q.focal !== true) &&
             typeof motorServicios?.compararReservas === 'function'
             ? await motorServicios.compararReservas(validas, {desde, hasta}, cliente, system.map(s=>({
                 id:s.id,reserva_id:s.reserva_id,cabana_numero:s.cabana,titular_nombre:s.titular,
@@ -3092,6 +3094,9 @@
     function cambiosGlosaHistorica(registro){
         const cambios=registro.cambios||[],antes=registro.anterior,actual=registro.actual;
         if(!actual||cambios.some(c=>c.campo==='observaciones_libro'))return cambios;
+        // El historial de un alta puede acumular cambios de estado sin contar
+        // con la celda anterior. Eso no convierte el nombre y los PAX en notas.
+        if(registro.tipo==='nueva'&&!antes&&!cambios.some(c=>c.campo==='servicios'&&c.antes?.length))return cambios;
         // Las notas tipadas no incluyen necesariamente el texto de un servicio.
         // Resolver el servicio no debe cerrar su glosa importada todavía antigua.
         const prev=antes?fragmentosReservaLibro(antes):cambios.filter(c=>c.campo==='servicios')
@@ -3254,7 +3259,8 @@
             return {pendiente:canonHistorial(campo,objetivo)!==canonHistorial(campo,proyecto),proyecto,accionable:derivado};
         }
         if(campo==='servicios'){
-            const retirados=serviciosRetiradosLibro(reserva,sistema,comparacion.snapshot?.servicios||[],cambio.antes||[]);
+            const retirados=cambio.operacionesAlta&&!cambio.antes?.length?[]:
+                serviciosRetiradosLibro(reserva,sistema,comparacion.snapshot?.servicios||[],cambio.antes||[]);
             if(retirados.length)return {pendiente:true,accionable:false,proyecto:retirados.map(x=>x.motivo).join(' · '),serviciosRetirados:retirados};
             if(!reserva.servicios?.length&&cambio.antes?.length&&Array.isArray(comparacion.snapshot?.servicios)&&
                 cambio.antes.every(x=>{const d=describirServicioRetiro(reserva,x,sistema);return d.codigo&&d.fecha&&d.hora;}))
@@ -3264,7 +3270,8 @@
             const items=(comparacion.serviciosDetalle||[]).filter(x=>firmaReservaHistorial(x.reserva)===firmaReservaHistorial(reserva));
             const evidencias=new Set([...(reserva.servicios||[]),...(reserva.menciones_servicio||[])]
                 .flatMap(s=>[s.fragmento_original,s.texto_original]).filter(Boolean).map(S.normalizar));
-            const notas=(comparacion.notasDetalle||[]).filter(x=>firmaReservaHistorial(x.reserva)===firmaReservaHistorial(reserva)&&evidencias.has(S.normalizar(x.texto)));
+            const notas=(comparacion.notasDetalle||[]).filter(x=>firmaReservaHistorial(x.reserva)===firmaReservaHistorial(reserva)&&
+                (cambio.operacionesAlta===true||evidencias.has(S.normalizar(x.texto))));
             const pendientes=items.filter(x=>x.estado!=='en_sistema'),notasPendientes=notas.filter(x=>x.estado!=='en_sistema');
             // La incorporación de reservas no escribe servicios ni notas. Sus
             // pendientes conservan la revisión de su propio flujo operativo.
@@ -3353,6 +3360,14 @@
                 fecha_checkin:s.fecha_checkin,fecha_checkout:s.fecha_checkout}))}
         };
     }
+    // Un alta creada por otra vía no acredita sus servicios. Usar la ficha
+    // verificada, sin transformar toda la celda en una diferencia de notas.
+    function operacionesAltaVerificada(registro) {
+        const r=registro.actual;
+        return registro.tipo==='nueva' && registro.fuente_vigente?.estado==='verificada' &&
+            r?.estado_operativo!=='checked_out' && Boolean(r?.servicios?.length || r?.menciones_servicio?.length ||
+                (r?.texto_original && typeof root.HAIKU_LIBRO_SERVICIOS_SCOPE_V2?.compararReservas==='function'));
+    }
     async function revalidarCambiosDetectados(registros,cliente,{generacion}={}){
         let lista=(Array.isArray(registros)?registros:[]).map(r=>r.tipo==='modificacion'||r.tipo==='nueva'&&r.cambios?.length?
             {...r,cambios:cambiosGlosaHistorica(r)}:r);
@@ -3378,6 +3393,8 @@
         const entradas=[...grupos.values()];
         const reservas=entradas.map((grupo,indice)=>{
             const campos=new Set(grupo.registros.flatMap(x=>(x.cambios||[]).map(c=>c.campo)));
+            if(grupo.registros.some(operacionesAltaVerificada) &&
+                (grupo.reserva.servicios?.length || grupo.reserva.menciones_servicio?.length))campos.add('servicios');
             // Un alta necesita las notas vigentes completas, aunque el historial
             // sólo contenga el retiro obsoleto y no haya cambios de campo aislados.
             const notasAlta=grupo.registros.some(x=>x.tipo==='nueva');
@@ -3395,7 +3412,7 @@
         const fechas=lista.flatMap(x=>[x.anterior?.fecha_checkin,x.anterior?.fecha_checkout,x.actual?.fecha_checkin,x.actual?.fecha_checkout]).filter(Boolean).sort();
         const incluyeServicios=lista.some(x=>(x.cambios||[]).some(c=>c.campo==='servicios'));
         const q={desde:fechas[0],hasta:fechas.at(-1),focal:true,incluirFinanzas:false,
-            incluirServicios:incluyeServicios,serviciosOperativos:incluyeServicios};
+            incluirServicios:incluyeServicios,serviciosOperativos:incluyeServicios||lista.some(operacionesAltaVerificada)};
         const comparacion=await compararSistema(reservas,cliente,q);
         const conRetirosNotas=new Set(entradas.filter(g=>g.registros.some(r=>(r.cambios||[]).some(c=>
             ['notas_importantes','pagos_pendientes','observaciones_libro'].includes(c.campo)&&c.antes?.length))).map(g=>firmaReservaHistorial(g.reserva)));
@@ -3411,13 +3428,24 @@
         }
         const items=[],resueltos=reaparecidas.map(r=>r.id),resueltosDetalle=reaparecidas.map(r=>({...r,motivo:'reserva_reaparecida'})),filasPreparacion=[],reservasPreparacion=[];
         const altasRut = [];
+        // compararSistema filtra fichas incompletas. Tras ese filtro el orden
+        // de las filas ya no identifica el elemento original de la memoria.
+        const porIndice=new Map(Array.from(comparacion,x=>[x.libro?._historial_indice,x]));
         for(let indice=0;indice<entradas.length;indice++){
-            const grupo=entradas[indice],resultado=Array.from(comparacion).find(x=>x.libro?._historial_indice===indice)||Array.from(comparacion)[indice];
+            const grupo=entradas[indice],resultado=porIndice.get(indice);
             for(const detectado of grupo.registros){
                 // Un alta pendiente puede recibir cambios después de que otro
                 // operador ya guardó la reserva. Esos campos aún se comprueban.
-                const registro=detectado.tipo==='nueva'&&resultado?.estado==='asociada'&&detectado.cambios?.length
-                    ? {...detectado,tipo:'modificacion'} : detectado;
+                let registro=detectado;
+                if(detectado.tipo==='nueva'&&resultado?.estado==='asociada'){
+                    const cambios=[...detectado.cambios||[]];
+                    if(operacionesAltaVerificada(detectado)&&resultado.sistema?.estado_operativo!=='checked_out'){
+                        const i=cambios.findIndex(c=>c.campo==='servicios');
+                        if(i<0)cambios.push({campo:'servicios',antes:[],ahora:detectado.actual.servicios||[],operacionesAlta:true});
+                        else cambios[i]={...cambios[i],operacionesAlta:true};
+                    }
+                    if(cambios.length)registro={...detectado,tipo:'modificacion',cambios};
+                }
                 if(registro.tipo==='retiro'){
                     const candidatos=(comparacion.snapshot?.estadias_todas||[]).filter(s=>mismasFechas(grupo.reserva,s)&&
                         Number(s.cabana)===Number(grupo.reserva.cabana)&&identidad(grupo.reserva,s).confirmable);
@@ -3580,7 +3608,7 @@
         const preparable = reserva => !bloqueadas.has(firmaReservaHistorial(reserva));
         if (bloqueadas.size) prep=comparacionPreparacionHistorial(unicas.filter(x => preparable(x.libro)),comparacion);
         const reservasPrep=[...new Map(reservasPreparacion.filter(preparable).map(x=>[firmaReservaHistorial(x),x])).values()];
-        const fichasOperativas=new Map(items.filter(x=>x.sistema&&!x.requiereConfirmarEstadia&&(x.cambios||[]).some(c=>c.campo==='servicios'))
+        const fichasOperativas=new Map(items.filter(x=>x.sistema&&!x.alertaOcupacion&&!x.requiereConfirmarEstadia&&(x.cambios||[]).some(c=>c.campo==='servicios'))
             .map(x=>[firmaReservaHistorial(x.actual),x.actual]));
         return {items,resueltos,resueltosDetalle,reemplazos:reemplazos.filter(r=>!resueltos.includes(r.id)),total:items.length,reservas:reservasPrep,comparacion:prep,generacion,
             serviciosContexto:comparacion.serviciosDetalle||[],notasContexto:comparacion.notasDetalle||[],
@@ -11554,6 +11582,9 @@
             aviso.textContent = etapaIdentidad ? "Guardando titular y RUT antes de volver a comprobar los pagos…" : "Comprobando cambios recientes y ejecutando la incorporación completa…";
             try {
                 const ejecucion = await incorporar(plan);
+                // La memoria vuelve a consultar H en segundo plano. Un fallo
+                // de lectura no debe provocar un reintento de la escritura.
+                void Promise.resolve().then(() => root.HAIKU_LIBRO_MEMORIA_V1?.actualizar?.()).catch(() => {});
                 if (!ejecucion.siguientePlan) renderizarResultadoIncorporacion(out, ejecucion, volver);
                 await Promise.allSettled([
                     Promise.resolve().then(() => root.haikuSincronizarReservasSupabase?.()),
