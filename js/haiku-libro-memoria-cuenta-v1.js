@@ -169,11 +169,21 @@
     }
     function motivoCuenta(refs,cotejo,r,S){
         const alertas=refs.filter(x=>esAlerta(x)&&!confirmado(x,cotejo));
+        if(alertas.length&&cotejo?.pdf){
+            if(alertas.some(x=>instante(x)>cotejo.leido))
+                return 'La alerta es posterior al PDF. Comprueba la reserva con un informe más reciente.';
+            if(cotejo.estado==='sin_fila'){
+                const previo=alertas.some(x=>detalleSeguro(x.detalle))?recordar(alertas,r,S)+' · ':'';
+                return previo+'Esta reserva no aparece en el PDF. Revisa los filtros de Cloudbeds.';
+            }
+        }
         if(alertas.length)return cotejo?.estado==='conflicto'&&cotejo.motivo||recordar(alertas,r,S);
         if(refs.some(x=>x.tipo==='revision'&&x.campos===0)){
             // Una diferencia comprobada aporta el motivo que faltaba. Sin el
             // historial original ni siquiera una coincidencia permite crear.
             if(cotejo?.estado==='conflicto'&&cotejo.motivo)return cotejo.motivo;
+            if(cotejo?.pdf&&cotejo.estado==='coincide')
+                return 'Las fechas, los huéspedes y la confirmación coinciden. Falta el detalle de otro cambio. Revisa la ficha del Libro.';
             if(r?.tipo_estadia==='full_day')return 'Full Day · La memoria no permite identificar el cambio anterior. Compara la ficha con el Libro.';
             return 'Falta el detalle del cambio original. Revisa la ficha del Libro antes de incorporarlo.';
         }

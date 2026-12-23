@@ -274,6 +274,28 @@
     const tituloPorCanal = /^Reservations by Reservation Source and Origin\s*[—–-]\s*columns (\d+)[–-](\d+) of (\d+)$/i;
     const bloquePorCanal = pagina => pagina.items.map(i => texto(i.str).match(tituloPorCanal)).find(Boolean);
     const esPDFReservasPorCanal = paginas => paginas.some(bloquePorCanal);
+    // El segundo bloque no trae identificador. Para resolver un aviso además
+    // de comparar, verificar por separado la llegada de TODAS las filas y
+    // exigir una única combinación de registro, llegada y salida.
+    function evidenciaPorCanal(generado, columnas, filas) {
+        const sello = /^Generated on: (\d{4}-\d\d-\d\d) (\d\d:\d\d:\d\d) UTC$/.exec(generado);
+        if (!sello || columnas[15] !== "bookingdatetimeproperty" || columnas[16] !== "bookingwindow" ||
+            columnas[18] !== "rateplansprivatenames" || columnas[19] !== "rateplanspublicnames" ||
+            columnas[20] !== "rateplanschannelnames") return [];
+        const iso = sello[1] + "T" + sello[2] + ".000Z";
+        const emitido = Date.parse(iso);
+        if (!Number.isFinite(emitido) || new Date(emitido).toISOString() !== iso) return [];
+        const registros = filas.map(c => fecha(c[15]));
+        if (!filas.every((c,i) => registros[i] && /^-?\d{1,5}$/.test(c[16]) &&
+            sumarDias(registros[i], Number(c[16])) === fecha(c[0]))) return [];
+        const claves = filas.map((c,i) => [fecha(c[0]),fecha(c[12]),registros[i]].join("/"));
+        const vistas = new Set(), repetidas = new Set();
+        for (const k of claves) (vistas.has(k) ? repetidas : vistas).add(k);
+        return filas.map((c,i) => ({
+            emitido, registro:repetidas.has(claves[i]) || c.slice(18,21).some(v => clave(v).includes("fullday"))
+                ? null : registros[i]
+        }));
+    }
     function leerReservasPorCanal(paginas, archivo) {
         const partes = paginas.map(bloquePorCanal);
         if (!partes.some(Boolean)) return null;
@@ -324,6 +346,7 @@
         verificar(columnas[4] === "bookedroomtypes" && columnas[11] === "reservationguestcount" &&
             columnas[10] === "reservationroomnights" && columnas[13] === "reservationstatus");
         const filas = bloques[0].map(({c},i) => [...c, ...bloques[1][i].c]);
+        const evidencia = evidenciaPorCanal(generado, columnas, filas);
         const doc = parsearXLSX([{hoja:"Reservas", primeraFila:0, filas:[columnas,...filas]}], archivo);
         verificar(doc.filas.length === filas.length);
         doc.filas.forEach((fila,i) => {
@@ -331,6 +354,7 @@
             verificar(fila.id && fila.titular && fila.estado && fila.entrada && fila.salida && noches >= 0 &&
                 fila.cantidadCabanas > 0 && noches * fila.cantidadCabanas === fila.noches);
             fila.soloLectura = true;
+            if (evidencia[i]) fila.pdfCanal = evidencia[i];
             fila.origenes = bloques.map(b => ({archivo, pagina:b[i].pagina, fila:i+1}));
         });
         return doc;
@@ -532,15 +556,21 @@
             // el mismo estado en todas las celdas y una distribución exacta.
             const fuente = miembros[0].confirmacion;
             const claveGrupo = fuentes[0].reparto_grupo?.clave;
-            // A veces el listado trae el apellido dos veces. Con dos o más
-            // cabañas corroboradas solo sirve para alertar, nunca para aprobar.
-            const soloAvisoGrupo = grupo && miembros.length >= 2 && fuente !== fila.estado &&
+            // El apellido repetido por sí solo no acredita la identidad. Solo
+            // contrastar el grupo íntegro si además consta el mismo día de
+            // registro en cada ficha y en una fila inequívoca del PDF.
+            const repetido = grupo && miembros.length >= 2 &&
                 miembros.every(r => repiteApellido(fila.titular,r.titular));
+            const soloAvisoGrupo = repetido && fuente !== fila.estado;
+            const registroGrupoPDF = Boolean(repetido && fuente === fila.estado && fila.soloLectura &&
+                fila.pdfCanal?.registro && fuentes.every(r => r.fecha_ingreso_libro === fila.pdfCanal.registro &&
+                    !r.reparto_grupo?.implicito && r.reparto_grupo?.cabanas?.length === miembros.length &&
+                    new Set(r.reparto_grupo.cabanas).size === miembros.length));
             if (grupo && suma && claveGrupo && esConfirmacion(fila.estado) && esConfirmacion(fuente) &&
                 miembros.every(r => r.confirmacion === fuente && r.reservaLibro?.reparto_grupo?.clave === claveGrupo &&
                     !r.reservaLibro.reparto_grupo.conflicto && r.geometriaSegura && !r.fullDay &&
-                    !["checked_out","hospedada"].includes(r.estado) && (soloAvisoGrupo || equivalente(fila.titular,r.titular)))) {
-                base = {...base, soloAvisoGrupo, origenesGrupo:miembros.map(r => r.origen)};
+                    !["checked_out","hospedada"].includes(r.estado) && (soloAvisoGrupo || registroGrupoPDF || equivalente(fila.titular,r.titular)))) {
+                base = {...base, soloAvisoGrupo, registroGrupoPDF, origenesGrupo:miembros.map(r => r.origen)};
                 if (fuente !== fila.estado) return {...base,estado:"dato_distinto",
                     detalle:base.detalle + " Difiere la confirmación del grupo.",
                     diferencias:[...lista(base.diferencias),{campo:"estado",cloudbeds:fila.estado,fuente}]};
