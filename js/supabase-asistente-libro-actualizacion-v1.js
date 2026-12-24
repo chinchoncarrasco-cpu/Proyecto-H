@@ -1144,7 +1144,7 @@
                 };
                 if(!estado.reservasTerminadas){
                     const entrada=limitarPreparacion(estado.inicial.preparacion);
-                    if(idsAutorizados.size&&!entrada?.reservas.length)
+                    if((alcance?.cuenta||alcance?.automatico)&&idsAutorizados.size&&!entrada?.reservas.length)
                         throw cambioDeEstado('Faltan reservas en el lote. Vuelve a comprobar el Libro.');
                     if(!estado.plan&&entrada?.reservas.length){
                         informar('preparar');
@@ -1200,15 +1200,17 @@
                 informar(estado.cierreTerminado?'pendientes':'cierre');
                 let pendientes=estado.recibos.length
                     ? await estado.cache.obtener(informe,{revalidar:true}) : estado.inicial;
-                // Después del servicio solo pueden quedar notas para actualizar.
                 // Una lectura atrasada no autoriza volver a enviar un alta.
+                // El informe también admite un primer plan que solo se pudo
+                // preparar después de confirmar el servicio pendiente.
                 const entradaFinal=estado.guardarServicios&&limitarPreparacion(pendientes.preparacion,true);
                 if(!estado.cierreTerminado&&(estado.planFinal?.solicitudPendiente||entradaFinal?.reservas.length)){
                     if(!estado.planFinal){
                         estado.entradaFinal=entradaFinal;
                         estado.planFinal=await api.prepararIncorporacion(estado.entradaFinal,estado.decisiones,estado.aprobados);
+                        const primerPlan=!estado.plan&&!alcance?.cuenta&&!alcance?.automatico;
                         for(const item of estado.planFinal.items)item.seleccionado=Boolean(item.seleccionado&&
-                            item.payload?.tipo==='reserva_actualizar');
+                            (item.payload?.tipo==='reserva_actualizar'||primerPlan&&['nuevas','estadias'].includes(item.categoria)));
                     }
                     const guardarCierre=estado.planFinal.items.some(x=>x.seleccionado);
                     if(guardarCierre){
