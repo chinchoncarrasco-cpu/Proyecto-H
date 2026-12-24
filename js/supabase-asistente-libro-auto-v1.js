@@ -1343,6 +1343,27 @@
                 if(abierto)recibo.open=true;
                 if(foco)cabecera.focus?.({preventScroll:true});
             }
+            function seguirPendientesRecibo(){
+                // fin.pendientes corresponde al lote seleccionado. Las revisiones
+                // excluidas y los estados del PDF se concilian en la lectura
+                // compartida que programa la memoria al terminar de guardar.
+                if(toast!==actual||!avisoProtegido)return;
+                const espera='Pendientes del Libro · Aún sin verificar.';
+                const seguimiento=nodo(estadoGuardado,'p','haku-libro-auto__aviso',espera);
+                recibirLectura=({estado,datos})=>{
+                    if(toast!==actual||!finalizado||!avisoProtegido)return;
+                    const sync=datos?.sincronizacion;
+                    if(estado!=='listo'||datos?.incompleto||sync?.estado!=='cuenta'||sync.sinCoincidencia>0||
+                        !Array.isArray(datos.listos)||!Array.isArray(datos.revisar)||root.navigator?.onLine===false){
+                        seguimiento.textContent=estado==='revisando'?espera:'Vuelve a abrir la burbuja para comprobar los pendientes.';
+                        return;
+                    }
+                    const revisar=datos.revisar.length, listos=datos.listos.length;
+                    seguimiento.textContent=revisar||listos?
+                        'Pendientes del Libro · '+revisar+' por revisar · '+listos+(listos===1?' listo':' listos')+' para incorporar':
+                        'Sin pendientes en la copia revisada.';
+                };
+            }
             const pasosIncorporacion={
                 comprobar:'Comprobando cambios del Libro…',
                 preparar:'Preparando la incorporación en Proyecto H…',
@@ -1396,7 +1417,8 @@
                         if(vistaFechas)vistaFechas.hidden=true;
                         if(resumen)mostrarRecibo(fin,resumen);
                         else estadoGuardado.textContent=pendientes.length?'Quedan cambios por revisar.':resultado?.soloNovedades?'Revisión terminada sin nuevos cambios guardados.':'Ingresos de este aviso revisados.';
-                        if(resultado?.soloNovedades&&restantes.length){
+                        if(resultado?.desdeMemoria)seguirPendientesRecibo();
+                        else if(resultado?.soloNovedades&&restantes.length){
                             const aviso=restantes.length===1?'Queda 1 caso por revisar.':`Quedan ${restantes.length} casos por revisar.`;
                             nodo(estadoGuardado,'p','haku-libro-auto__aviso',aviso+' Abre «Ver informe» para revisarlo'+(restantes.length===1?'':'s')+'.');
                         }

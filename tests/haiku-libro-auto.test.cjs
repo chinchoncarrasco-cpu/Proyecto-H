@@ -798,6 +798,72 @@ test('Una edición abre la misma Bubble del círculo sin ofrecer un lote parcial
     assert.deepEqual(consultas,[false,true]);
 });
 
+test('El recibo conserva lo guardado y cuenta los pendientes de toda la burbuja tras la lectura compartida',async()=>{
+    const h=interfaz(()=>assert.fail('El recibo no pide otro informe'));
+    const bubble=h.window.HAIKU_ASISTENTE_LIBRO_AUTO_V1;
+    let consultas=0,guardados=0;
+    h.window.haikuSesion={auth:{id:'u'},usuario:{activo:true},roles:['administrador']};
+    h.window.HAIKU_LIBRO_MEMORIA_V1={consultar(){consultas++;}};
+    h.window.HAIKU_ASISTENTE_LIBRO_ACTUALIZACION_V1={...h.window.HAIKU_ASISTENTE_LIBRO_ACTUALIZACION_V1,
+        async incorporarDesdeAviso(){
+            guardados++;
+            return {reservas_creadas:5,actualizaciones:3,pendientes:Array.from({length:4},()=>({}))};
+        }};
+    const sincronizacion={estado:'cuenta',sinCoincidencia:0};
+    const revisar=Array.from({length:7},(_,i)=>({titular:'Prueba '+i,cabana:i+1,detalle:'Revisar ocupación'}));
+    const modelo=n=>{
+        const listos=Array.from({length:n},(_,i)=>({...row,clave:'l'+i,cabana:i+1,titular:'Alta '+i}));
+        return {listos,revisar,sincronizacion,seleccionar:()=>res({desdeMemoria:true,soloNovedades:true,
+            nuevas:listos.map(actual=>({actual})),incorporacion:{listos}})};
+    };
+    const consultar=datos=>bubble.lectura({estado:'listo',datos});
+    const buscar=texto=>h.nodos().find(n=>n.textContent===texto);
+    const recibo=()=>h.nodos().find(n=>n.className==='haku-libro-auto__recibo');
+    bubble.abrir();
+    consultar(modelo(10));
+    const boton=buscar('Incorporar (10)');
+    boton.dispatchEvent({type:'click'});
+    boton.dispatchEvent({type:'click'});
+    await tick();
+    const detalle=recibo();
+    assert.match(textoNodo(detalle),/5 reservas · 3 actualizaciones/);
+    assert.doesNotMatch(textoNodo(h.document.body),/Quedan 4 casos/);
+    detalle.open=true;
+    const datos=modelo(2);
+    const totales='Pendientes del Libro · 7 por revisar · 2 listos para incorporar';
+    for(const lectura of [{estado:'revisando'},{estado:'error'},{estado:'sinLibro'},
+        {estado:'listo',datos:{...datos,incompleto:true}},
+        {estado:'listo',datos:{...datos,sincronizacion:{estado:'local'}}},
+        {estado:'listo',datos:{...datos,sincronizacion:{estado:'cuenta',sinCoincidencia:1}}}]){
+        consultar(datos);
+        assert.ok(buscar(totales));
+        bubble.lectura(lectura);
+        assert.ok(!buscar(totales));
+        assert.equal(recibo(),detalle);
+        assert.equal(detalle.open,true);
+        assert.equal(h.document.body.children.length,1);
+    }
+    consultar({...modelo(0),revisar:[]});
+    assert.ok(buscar('Sin pendientes en la copia revisada.'));
+    consultar(datos);
+    assert.ok(buscar(totales));
+    assert.equal(consultas,1);
+    assert.equal(boton.disabled,true);
+    buscar('Cerrar').dispatchEvent({type:'click'});
+    assert.equal(h.document.body.children.length,0);
+    consultar(datos);
+    assert.equal(h.document.body.children.length,0);
+    bubble.abrir();
+    consultar(datos);
+    assert.equal(h.document.body.children.length,1);
+    assert.equal(recibo(),undefined);
+    assert.ok(buscar('Incorporar (2)'));
+    assert.ok(buscar('Requieren revisión (7)'));
+    assert.equal(consultas,2);
+    assert.equal(guardados,1);
+    assert.equal(h.abierto(),0);
+});
+
 test('Bubble indica la fuente del PDF aunque solo cambie el cotejo y conserva la vista si se repite',()=>{
     const h=interfaz(()=>assert.fail('No debe abrir informes ni incorporar'));
     const bubble=h.window.HAIKU_ASISTENTE_LIBRO_AUTO_V1;

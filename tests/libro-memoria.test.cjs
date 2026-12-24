@@ -1067,3 +1067,56 @@ test('Solo una cancelación del Libro verificada y sin veto queda junto a los li
         }
     }
 });
+
+test('Una reserva de grupo cuenta una vez, con dos fichas inseparables y el reparto visible en el lote',async()=>{
+    const s=entorno(),api=s.abrir(),q=s.w.HAIKU_LIBRO_CONSULTAS;
+    const grupo={clave:'agrupada',ids:['r6','r7'],cabanas:[6,7],personas:[2,5],total:7};
+    s.cambios.nuevas=[alta(7),alta(6),alta(10)];
+    for(const {actual:r} of s.cambios.nuevas.slice(0,2)){
+        r.titular='Titular de prueba';
+        r.reparto_grupo={clave:'grupo',cabanas:[6,7],implicito:false};
+        r.huespedes_grupo=7;
+        r.huespedes_total=r.cabana===6?2:5;
+    }
+    const revalidar=q.revalidarCambiosDetectados;
+    q.revalidarCambiosDetectados=async xs=>{
+        const out=await revalidar(xs);
+        if(grupo.ids.every(id=>out.reservas.some(r=>r.id===id)))out.gruposAlta=[grupo];
+        return out;
+    };
+    let llamadas=0;
+    q.prepararIncorporacion=async(entrada,decisiones)=>{
+        assert.equal(decisiones.get(grupo.clave).valor,'nueva');
+        assert.equal(entrada.gruposAlta.length,1);
+        assert.deepEqual(Array.from(entrada.reservas,r=>r.id).sort(),grupo.ids);
+        const estadias=entrada.reservas.map(r=>({cabana_numero:r.cabana,datos:{
+            fecha_ingreso:r.fecha_checkin,fecha_salida:r.fecha_checkout,huespedes_total:r.huespedes_total}}));
+        return {items:[{id:'reserva:agrupada',seleccionado:true,categoria:'nuevas',payload:{estadias}}]};
+    };
+    q.confirmarIncorporacion=async()=>{
+        llamadas++;
+        return {resultado:{ok:true,reservas_creadas:1},detalle:{reservas:[
+            {cabana:'CAB 6',cabanasGrupo:[6,7],conEstadiasAdicionales:true,periodo:'2 noches'}]}};
+    };
+    const m=await api.obtenerMemoria();
+    assert.equal(m.listos.length,2);
+    const unica=m.listos.find(f=>f.cabana==='6, 7');
+    assert.match(unica.detalle,/CAB 6 · 2 personas.*CAB 7 · 5 personas/);
+    assert.equal(m.vistaBurbuja().nuevas.length,2);
+    const aviso=m.seleccionar([unica.clave]);
+    assert.equal(aviso.incorporacion.listos.length,1);
+    assert.equal(aviso.nuevas.length,2);
+    assert.deepEqual(Array.from(aviso.incorporacion.reservasListas).sort(),grupo.ids);
+    const [fin]=await Promise.all([api.incorporarDesdeAviso(aviso),api.incorporarDesdeAviso(aviso)]);
+    assert.equal(llamadas,1);
+    assert.equal(fin.confirmados[0].cabana,'CAB 6, 7');
+});
+
+test('Si el plan omite una ficha anunciada, la burbuja detiene el lote antes de la primera escritura',async()=>{
+    const s=entorno(),api=s.abrir();
+    const m=await api.obtenerMemoria(),aviso=m.seleccionar(m.listos.map(f=>f.clave));
+    s.w.HAIKU_LIBRO_CONSULTAS.prepararIncorporacion=async()=>({items:[
+        {id:'r1',categoria:'nuevas',seleccionado:true},{id:'r2',categoria:'pendientes',seleccionado:false}]});
+    await assert.rejects(()=>api.incorporarDesdeAviso(aviso),/no incluye todas/);
+    assert.deepEqual(s.escritos,[]);
+});
