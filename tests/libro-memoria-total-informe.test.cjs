@@ -164,7 +164,8 @@ test('Un grupo incompleto, implícito o sin respaldo nunca se ofrece como altas 
     }
 });
 
-test('Un grupo se envía una vez sin pagos, incluso con doble clic y una lectura posterior atrasada',async()=>{
+for(const adicionales of [0,1])test('Un grupo se envía una vez sin pagos con doble clic y lectura atrasada · '+
+    (adicionales?'recibo con estadía añadida':'recibo conjunto'),async()=>{
     const h=grupoDePrueba(),enviados=[];
     // El servidor confirma el alta, pero la consulta posterior sigue devolviendo
     // cero filas. El cierre de notas nunca debe volver a enviar la reserva.
@@ -173,7 +174,7 @@ test('Un grupo se envía una vez sin pagos, incluso con doble clic y una lectura
     h.cliente.rpc=async(nombre,args)=>{
         if(nombre!=='haiku_incorporar_libro_v1')return leer(nombre,args);
         enviados.push(structuredClone(args.p_items));
-        return {data:{ok:true,reservas_creadas:1,estadias_agregadas:0,pagos_creados:0,actualizaciones:0,
+        return {data:{ok:true,reservas_creadas:1,estadias_agregadas:adicionales,pagos_creados:0,actualizaciones:0,
             resultados:args.p_items.map(x=>({tipo:x.tipo,item_id:x.item_id,reserva_id:'11111111-1111-4111-8111-111111111111'})),
             omitidos:0,detalle_omitidos:[]}};
     };
@@ -208,7 +209,9 @@ test('Un grupo se envía una vez sin pagos, incluso con doble clic y una lectura
     assert.equal(enviados[0][0].estadias.length,2);
     assert.deepEqual(enviados[0][0].estadias.map(e=>[e.cabana_numero,e.datos.huespedes_total]),[[2,2],[3,5]]);
     assert.equal(fin.reservas_creadas,1);
-    assert.equal(fin.confirmados.length,1);
-    assert.equal(fin.confirmados[0].cabana,'CAB 2, 3');
+    assert.equal(fin.estadias_agregadas,adicionales);
+    assert.deepEqual(Array.from(fin.confirmados,x=>[x.grupo,x.cabana,x.detalles[0][0]]),adicionales?
+        [['reservas','CAB 2','Estadía principal'],['estadias','CAB 3','Estadía añadida']]:
+        [['reservas','CAB 2, 3','Reserva de grupo incorporada']]);
     assert.equal(h.escrituras,0);
 });
