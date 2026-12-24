@@ -860,16 +860,24 @@
     }
     const tieneServiciosAviso=r=>lista(r?.servicios).length>0||lista(r?.menciones_servicio).length>0;
     function reciboReservas(fin) {
+        // Si el recibo desglosa las estadías, cada fila lleva solo su cabaña.
+        // Mantener el rótulo conjunto cuando la respuesta solo trae el alta.
+        const adicionales=lista(fin.detalle?.estadias);
+        const desglosadas=new Set(adicionales.length===fin.resultado.estadias_agregadas
+            ? adicionales.map(x=>x.identidad?.reservaId).filter(Boolean) : []);
         const confirmados=[['reservas','reservas_creadas','Reserva incorporada'],
             ['estadias','estadias_agregadas','Estadía añadida'],['actualizaciones','actualizaciones','Reserva actualizada']]
             .flatMap(([grupo,total,accion])=>{
                 const filas=lista(fin.detalle?.[grupo]);
-                return filas.length===fin.resultado[total]?filas.map(x=>({
-                    titular:x.titular,cabana:x.cabanasGrupo?.length?'CAB '+x.cabanasGrupo.join(', '):x.cabana,reservaId:x.identidad?.reservaId,
-                    periodo:x.periodo,grupo,fechaIngreso:x.fechaIngreso,
-                    detalles:[[x.cabanasGrupo?.length?'Reserva de grupo incorporada':
-                        grupo==='reservas'&&x.conEstadiasAdicionales?'Estadía principal':accion,x.periodo]]
-                })):[];
+                if(filas.length!==fin.resultado[total])return [];
+                return filas.map(x=>{
+                    const reservaId=x.identidad?.reservaId;
+                    const conjunta=x.cabanasGrupo?.length&&!desglosadas.has(reservaId);
+                    const etiqueta=conjunta?'Reserva de grupo incorporada':
+                        grupo==='reservas'&&x.conEstadiasAdicionales?'Estadía principal':accion;
+                    return {titular:x.titular,cabana:conjunta?'CAB '+x.cabanasGrupo.join(', '):x.cabana,
+                        reservaId,periodo:x.periodo,grupo,fechaIngreso:x.fechaIngreso,detalles:[[etiqueta,x.periodo]]};
+                });
             });
         return {...fin.resultado,confirmados};
     }
