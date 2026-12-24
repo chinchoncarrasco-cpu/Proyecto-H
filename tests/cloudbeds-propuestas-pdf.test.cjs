@@ -627,3 +627,81 @@ test("No recuperar un PDF de otra sesión, cuenta, día, permisos o con la lectu
         assert.equal(p.escrituras.length,0);
     }
 });
+
+// Un solo registro del PDF con los totales del grupo, en orden inverso a
+// las celdas del Libro. Las edades y los importes no intervienen en el alta.
+async function grupoNuevoPDF(cambio){
+    const p=await panelPDF();
+    p.fichas.length=0;
+    const {fila,celda}=caso({full:false,ingreso:false});
+    const filas=[{...fila,id:"9000000000090",estado:"confirmada",multiple:true,cabana:null,cabanas:[7,6],
+        titular:celda.titular+" Ríos",cantidadCabanas:2,personas:7,noches:2}];
+    const reservas=[6,7].map(n=>({...celda,id:"Dic26!CM"+(n+2),coordenadas_origen:{hoja:"Dic26",celda:"CM"+(n+2)},
+        cabana:n,adultos:null,huespedes_total:n===6?2:5,huespedes_grupo:7,
+        reparto_grupo:{clave:"grupo",cabanas:[6,7],implicito:false,conflicto:false}}));
+    p.window.HAIKU_LIBRO_RESERVA_V1.crearLectura=async()=>({
+        estado:()=>({...p.fuente}),listarHojas:()=>["Dic26"],
+        consultarHojas:async()=>[{hoja:"Dic26",cobertura:{geometria:true},
+            fechas:[fila.entrada,fila.salida],reservas:structuredClone(reservas)}]
+    });
+    p.window.HAIKU_ASISTENTE_LIBRO_ACTUALIZACION_V1={permisoMemoria:()=>true};
+    const permiso=p.window.haikuTienePermiso;
+    p.window.haikuTienePermiso=k=>k==="reservas.crear"?p.rol.crear!==false:permiso(k);
+    cambio?.(filas,reservas,p);
+    await p.window.HAIKU_ASISTENTE_CLOUDBEDS_INFORMES_V1.analizar([],p.cliente,null,[{filas}]);
+    return {...p,reservas,verificar:(rs=reservas)=>p.cotejo.verificarGrupoNuevo(rs)};
+}
+
+test("Un PDF local vigente respalda una sola alta por el grupo exacto, incluso con apellido repetido",async()=>{
+    for(const cambio of [null,(filas,rs)=>filas[0].titular=rs[0].titular]){
+        const p=await grupoNuevoPDF(cambio);
+        const [a,b]=p.reservas;
+        assert.equal(p.verificar(),true);
+        assert.equal(p.verificar([b,a]),true);
+        for(const rs of [[],[a],[a,b,b],[a,a],[a,{...b,huespedes_total:3}],[a,{...b,titular:"Otra Persona"}],
+            [a,{...b,reparto_grupo:{...b.reparto_grupo,implicito:true}}],
+            [a,{...b,reparto_grupo:{...b.reparto_grupo,cabanas:[7,8]}}]])assert.equal(p.verificar(rs),false);
+        p.rol.crear=false;
+        assert.equal(p.verificar(),false);
+        p.rol.crear=true;
+        p.fuente.generacion++;
+        assert.equal(p.verificar(),false);
+        await p.cotejo.revalidarPDF(p.cliente);
+        assert.equal(p.verificar(),true);
+        p.sesion.auth.id="otra";
+        assert.equal(p.verificar(),false);
+        assert.equal(p.escrituras.length,0);
+    }
+});
+
+test("Un grupo parcial, ambiguo, ya asociado o con una diferencia no queda acreditado por el PDF",async()=>{
+    for(const cambio of [
+        fs=>fs[0].estado="pendiente",fs=>fs[0].personas=6,fs=>fs[0].titular="Otra Persona",
+        fs=>fs[0].salida="2026-12-27",fs=>fs[0].cabanas=[6,6],fs=>fs[0].cabanas=[6,8],
+        fs=>fs.push(structuredClone(fs[0])),fs=>fs.push({...fs[0],id:"9000000000091",cabanas:[7,8]}),
+        fs=>fs[0].pdfCanal.registro="2026-12-15",fs=>fs[0].soloLectura=false,
+        (_,rs)=>rs[1].reparto_grupo.implicito=true,(_,rs)=>rs[1].huespedes_total=3,
+        (_,rs)=>rs[1].estado_confirmacion="pendiente_por_color",(_,rs)=>rs[1].titular="Otra Persona",
+        (fs,rs,p)=>{p.reserva.cloudbeds_id=fs[0].id;p.fichas.push({reserva:p.reserva,e:p.e});},
+        (fs,rs,p)=>{p.e.cabanas.numero=6;p.fichas.push({reserva:p.reserva,e:p.e});}
+    ]){
+        const p=await grupoNuevoPDF(cambio);
+        assert.equal(p.verificar(),false,String(cambio));
+        assert.equal(p.escrituras.length,0);
+    }
+});
+
+test("El día siguiente y un informe posterior de la cuenta invalidan el grupo de la pestaña",async()=>{
+    const p=await grupoNuevoPDF();
+    assert.equal(p.verificar(),true);
+    p.Reloj.instante+=86400000;
+    assert.equal(p.verificar(),false);
+    const q=await grupoNuevoPDF();
+    Object.assign(q.window,{crypto:require("node:crypto").webcrypto,TextEncoder});
+    q.cliente.rpc=async nombre=>{
+        assert.equal(nombre,"haiku_libro_novedades_pdf_v1");
+        return {data:{desde:null,hasta:Date.parse("2026-12-23T19:55:00Z"),cambios:[]}};
+    };
+    await q.cotejo.revalidarPDF(q.cliente);
+    assert.equal(q.verificar(),false);
+});

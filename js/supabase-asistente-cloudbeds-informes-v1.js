@@ -439,6 +439,7 @@
         ref.opciones=new Map();
         ref.fuente=libro?.estado;
         ref.vetos=ref.cruces=null;
+        ref.gruposNuevos=new Map();
         if(!vigenteCotejo(ref.autor,ref.fuente)||!proyecto?.disponible)return;
         // Un ID que apunta a otra ficha sigue siendo un veto aunque el
         // comparador no haya podido atribuir la fila a esa ficha.
@@ -451,6 +452,18 @@
             entrada:f.entrada,salida:f.salida,reservaId:f.destino?.reservaId,estadiaId:f.destino?.estadiaId,
             cancelada:f.estado==="cancelada"&&!f.conflicto&&!f.repetida&&!f.identidadCompartida&&
                 !f.identidadEnConflicto&&!!f.pdfCanal?.registro&&!f.multiple}));
+        // Una sola fila de la edición local debe cubrir todas las cabañas.
+        // El cotejo por celda valida también el registro del titular, incluso
+        // cuando el informe repite el último apellido del grupo.
+        for(const f of modelo.filas){
+            if(!f.altasGrupo||!f.multiple||!f.id||f.identidadEnConflicto||f.identidadCompartida||f.conflicto||f.repetida||
+                f.libro?.estado!=="informativo"||f.libro.origenesGrupo?.length!==f.cantidadCabanas||
+                f.cabanas.length!==f.cantidadCabanas||new Set(f.cabanas).size!==f.cantidadCabanas||
+                modelo.filas.some(otra=>otra!==f&&otra.id===f.id)||
+                proyecto.reservas.some(r=>r.cloudbedsId===f.id||f.cabanas.includes(r.cabana)&&r.estado!=="cancelada"&&
+                    r.entrada<f.salida&&(r.entrada===f.entrada||r.salida>f.entrada)))continue;
+            ref.gruposNuevos.set(f.id,{cabanas:[...f.cabanas],personas:f.personas});
+        }
         if(!ref.comparacion)return;
         for(const {indice,estadoAnterior} of ref.comparacion.cambios){
             const fila=modelo.documentos[0].filas[indice];
@@ -500,6 +513,31 @@
         const ref=pdfActivo;
         if(!vigenteAccion(ref)||!ref.opciones)return [];
         return [...ref.opciones.values()].filter(o=>o.destino&&!enEnvio.has(o));
+    }
+    // La memoria de cuenta, las coincidencias individuales y los grupos
+    // incompletos no autorizan una reserva multicabaña.
+    function verificarGrupoNuevo(reservas){
+        const ref=pdfActivo,primera=reservas?.[0],clave=primera?.reparto_grupo?.clave;
+        if(!ref?.gruposNuevos?.size||publicacion||enCurso||!autorizada(ref.autor)||
+            root.haikuTienePermiso?.("reservas.crear")!==true||!vigenteCotejo(ref.autor,ref.fuente)||
+            ref.pagos!==permisos().verPagos||!pdfDeHoy(ref.emision,Date.now())||
+            alcance?.ultimaEmision!==ref.emision||cuentaVigente()?.hasta>ref.emision||
+            !Array.isArray(reservas)||reservas.length<2||!clave||primera.fecha_checkin<diaChile.format(Date.now()))return false;
+        const id=consultar(primera)?.idReserva,grupo=ref.gruposNuevos.get(id);
+        if(!grupo||grupo.cabanas.length!==reservas.length)return false;
+        const pendientes=new Set(grupo.cabanas);
+        let suma=0;
+        for(const r of reservas){
+            const g=r?.reparto_grupo,total=r&&root.HAIKU_LIBRO_SEMANTICA.totalPersonas(r);
+            if(!g||g.clave!==clave||g.implicito||g.conflicto||!pendientes.delete(r.cabana)||
+                !Array.isArray(g.cabanas)||g.cabanas.length!==reservas.length||!grupo.cabanas.every(c=>g.cabanas.includes(c))||
+                r.tipo_estadia!=="alojamiento"||r.estado_operativo!=="sin_checkin"||
+                r.huespedes_grupo!==grupo.personas||!Number.isSafeInteger(total)||total<=0)return false;
+            const prueba=consultar(r);
+            if(!prueba?.pdf||prueba.estado!=="coincide"||prueba.idReserva!==id||prueba.leido!==ref.emision)return false;
+            suma+=total;
+        }
+        return suma===grupo.personas;
     }
     async function prepararEstadosLote(propuestas){
         const cliente=root.haikuSupabase,ref=pdfActivo;
@@ -647,7 +685,7 @@
         try{await lectura;}finally{if(enCurso?.lectura===lectura)enCurso=undefined;}
     }
     root.HAIKU_CLOUDBEDS_COTEJO_V1 = Object.freeze({ consultar, revision: () => revision, revalidarPDF, fuentePDF, novedadesPDF, resumenPDF,
-        estadosParaLote, prepararEstadosLote, permiteCancelacion });
+        estadosParaLote, prepararEstadosLote, permiteCancelacion, verificarGrupoNuevo });
 
     function avisoConfirmacion(f) {
         const d = lista(f.libro?.diferencias).find(d => d.campo === "estado");

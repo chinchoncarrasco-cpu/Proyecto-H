@@ -3564,6 +3564,66 @@
         return !estadias.some(s=>s.fecha_checkin===r.fecha_checkin&&s.fecha_checkout===salida.antes&&
             Number(s.cabana)===Number(r.cabana)&&identidad(r,s).compatible);
     }
+    // La coincidencia de nombres y fechas por sí sola nunca decide un grupo.
+    // Exigir tanto el reparto explícito de todas las cabañas del Libro como
+    // una única reserva acreditada por el PDF local. No guardar la decisión.
+    function altaGrupalVerificada(g) {
+        if(g.estado!=='ambigua'||g.items.length<2||g.items.some(i=>i.estado!=='sin_coincidencia'||
+            i.sistema||i.candidatos?.length||i.candidatosDetalle?.length))return;
+        const rs=g.items.map(i=>i.libro).sort((a,b)=>a.cabana-b.cabana);
+        const primera=rs[0],clave=primera.reparto_grupo?.clave,total=primera.huespedes_grupo;
+        const cabanas=rs.map(r=>r.cabana),ids=rs.map(r=>r.id);
+        if(!clave||!Number.isSafeInteger(total)||total<rs.length||new Set(ids).size!==rs.length||
+            new Set(cabanas).size!==rs.length||rs.some(r=>{
+                const reparto=r.reparto_grupo;
+                return !r.id||!Number.isInteger(r.cabana)||r.tipo_estadia!=='alojamiento'||r.resolucion_manual||
+                    r.estado_operativo!=='sin_checkin'||r.estado_confirmacion!==primera.estado_confirmacion||
+                    !mismasFechas(r,primera)||r.advertencias?.length||r.ocupacion_contradictoria||
+                    r.huespedes_grupo!==total||!(S.totalPersonas(r)>0)||reparto?.clave!==clave||
+                    reparto.implicito!==false||reparto.conflicto||!Array.isArray(reparto.cabanas)||
+                    JSON.stringify([...reparto.cabanas].sort((a,b)=>a-b))!==JSON.stringify(cabanas);
+            })||rs.reduce((n,r)=>n+S.totalPersonas(r),0)!==total||
+            root.HAIKU_CLOUDBEDS_COTEJO_V1?.verificarGrupoNuevo?.(rs)!==true)return;
+        return {clave:g.clave,ids,cabanas,total,personas:rs.map(r=>S.totalPersonas(r))};
+    }
+    function verificarAltasConjuntas(prep,items){
+        const grupos=[],incluidas=new Set();
+        for(const g of prep.grupos){
+            if(g.items.length<2)continue;
+            const filas=items.filter(x=>x.tipo==='nueva'&&g.items.some(i=>i.libro.id===x.actual?.id));
+            if(!filas.length)continue;
+            let grupo;
+            if(filas.length===g.items.length&&filas.every(x=>x.accionable&&x.altaSinCoincidencia&&
+                x.fuente_vigente?.estado==='verificada'&&!x.requiereInformeCompleto&&!x.fichaActualOpcional)&&
+                g.items.every(i=>filas.filter(x=>x.actual.id===i.libro.id).length===1)){
+                grupo=altaGrupalVerificada(g);
+                if(grupo){
+                    const plan=crearPlanIncorporacion(g.items.map(i=>i.libro),comparacionPreparacionHistorial(g.items,prep),
+                        new Map([[g.clave,{valor:'nueva'}]]));
+                    bloquearAltasEnCabanasOcupadas(plan,prep.snapshot);
+                    if(!plan.items.some(x=>x.categoria==='nuevas'&&x.seleccionado&&
+                        x.payload?.estadias?.length===filas.length))grupo=null;
+                }
+            }
+            if(grupo)grupos.push(grupo);
+            for(const x of filas){
+                incluidas.add(x);
+                if(!grupo&&x.accionable){
+                    x.accionable=false;
+                    x.estado='revision';
+                    x.alertaGrupo='Confirma en «Ver informe» si las cabañas forman una sola reserva.';
+                    x.cabanasRevision=g.cabanas;
+                }
+            }
+        }
+        for(const x of items){
+            if(x.tipo!=='nueva'||!x.accionable||incluidas.has(x)||!x.actual?.reparto_grupo?.clave)continue;
+            x.accionable=false;
+            x.estado='revision';
+            x.alertaGrupo='Falta verificar el grupo completo antes de crear la reserva.';
+        }
+        return grupos;
+    }
     async function revalidarCambiosDetectados(registros,cliente,{generacion,desdeBurbuja=false}={}){
         let lista=(Array.isArray(registros)?registros:[]).map(r=>r.tipo==='modificacion'||r.tipo==='nueva'&&r.cambios?.length?
             {...r,cambios:cambiosGlosaHistorica(r)}:r);
@@ -3878,10 +3938,10 @@
         // Una propuesta de varias cabañas conserva todas sus filas hasta que
         // se resuelva el grupo. En la confirmación se comprueba el alta entera.
         const individuales = new Set(prep.grupos.filter(g => g.items.length === 1).map(g => g.items[0]));
-        const altasIndividuales = altasRut.filter(x => individuales.has(x.fila));
-        const {conflictos} = await revisarRutAltas(altasIndividuales.map(x => x.alta), cliente);
+        const altasAComprobar = desdeBurbuja ? altasRut : altasRut.filter(x => individuales.has(x.fila));
+        const {conflictos} = await revisarRutAltas(altasAComprobar.map(x => x.alta), cliente);
         const bloqueadas = new Set();
-        for (const {alta,item,fila} of altasIndividuales) {
+        for (const {alta,item,fila} of altasAComprobar) {
             const conflicto = conflictos.get(alta);
             if (!conflicto) continue;
             item.accionable = false;
@@ -3895,6 +3955,7 @@
             delete item.vistaIncorporacion;
             bloqueadas.add(firmaReservaHistorial(fila.libro));
         }
+        const gruposAlta=desdeBurbuja?verificarAltasConjuntas(prep,items):[];
         const preparable = reserva => !bloqueadas.has(firmaReservaHistorial(reserva));
         if (bloqueadas.size) prep=comparacionPreparacionHistorial(unicas.filter(x => preparable(x.libro)),comparacion);
         const reservasPrep=[...new Map(reservasPreparacion.filter(preparable).map(x=>[firmaReservaHistorial(x),x])).values()];
@@ -3902,6 +3963,7 @@
         const fichasOperativas=new Map(items.filter(x=>x.sistema&&!x.alertaOcupacion&&!x.alertaSalida&&!x.alertaMemoria&&!x.requiereConfirmarEstadia&&(x.cambios||[]).some(c=>c.campo==='servicios'))
             .map(x=>[firmaReservaHistorial(x.actual),x.actual]));
         return {items,resueltos,resueltosDetalle,reemplazos:reemplazos.filter(r=>!resueltos.includes(r.id)),total:items.length,reservas:reservasPrep,comparacion:prep,generacion,
+            ...(gruposAlta.length?{gruposAlta}:{}),
             serviciosContexto:comparacion.serviciosDetalle||[],notasContexto:comparacion.notasDetalle||[],
             revisionServicios:{reservas:[...fichasOperativas.values()],generacion},
             q:{...q,incluirServicios:false,serviciosOperativos:false}};
@@ -6592,6 +6654,12 @@
                 root.haikuTienePermiso?.('reservas.editar')!==true)
                 throw Object.assign(Error('Cambió la estadía o el permiso para registrar su salida.'),{haikuConflictoDatos:true});
         }
+        for(const grupo of result.gruposAlta||[]){
+            const candidatos=comparacion.grupos.filter(g=>g.clave===grupo.clave);
+            if(candidatos.length!==1||decisiones.get(grupo.clave)?.valor!=='nueva'||
+                JSON.stringify(altaGrupalVerificada(candidatos[0]))!==JSON.stringify(grupo))
+                throw Object.assign(Error('Cambió el grupo o su respaldo. Vuelve a comprobar el Libro y el PDF.'),{haikuConflictoDatos:true});
+        }
         await acreditarNotasAbiertas(comparacion,root.HAIKU_LIBRO_RESERVA_V1);
 
         for (const decision of [...decisiones.values()].filter(d => d?.itemId)) {
@@ -6998,6 +7066,8 @@
                     cabana:principal ? `CAB ${principal.cabana}` : '',
                     periodo:principal ? `${fechaBreve(principal.desde)} → ${fechaBreve(principal.hasta)}` : '',
                     fechaIngreso:principal?.desde,
+                    ...(ctx.estadias.length>1&&ctx.estadias.every(e=>e.desde===principal.desde&&e.hasta===principal.hasta)
+                        ?{cabanasGrupo:ctx.estadias.map(e=>e.cabana).sort((a,b)=>a-b)}:{}),
                     conEstadiasAdicionales:ctx.estadias.length > 1});
             } else if (r.tipo === 'estadia') {
                 const confirmadas = resultados.filter(x => x.item_id === r.item_id && x.tipo === r.tipo);

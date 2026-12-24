@@ -43,6 +43,7 @@ function prueba(){
                 valor_confirmado:{adultos:2,ninos:0,mascotas:0}})):[]};
         }
     };
+    h.cliente=cliente;
     h.revisar=async(desdeBurbuja=true,entradas=[registro])=>{
         const antes=structuredClone(entradas);
         const out=await Q.revalidarCambiosDetectados(entradas,cliente,{generacion:5,desdeBurbuja});
@@ -113,4 +114,101 @@ test('la preparación y la confirmación detienen cualquier cambio del respaldo 
         await assert.rejects(h.confirmar(out,plan),/respaldo de huéspedes/,String(escenario));
         assert.equal(h.escrituras,0);
     }
+});
+
+function grupoDePrueba(){
+    const h=prueba();
+    h.pdf={estado:'coincide',pdf:true};
+    globalThis.catalogoCabanasReserva[3]={capacidad:5};
+    globalThis.HAIKU_CLOUDBEDS_COTEJO_V1.verificarGrupoNuevo=rs=>Boolean(h.pdf)&&rs.length===2;
+    h.fichas=[2,3].map((cabana,i)=>{
+        const x=structuredClone(h.registro);
+        x.id='alta'+cabana;
+        Object.assign(x.actual,{id:'May28!B'+(cabana+1),coordenadas_origen:{hoja:'May28',celda:'B'+(cabana+1)},
+            cabana,estado_confirmacion:'confirmada_por_color',huespedes_total:i?5:2,huespedes_grupo:7,
+            reparto_grupo:{clave:'grupo',cabanas:[2,3],implicito:false,conflicto:false}});
+        return x;
+    });
+    return h;
+}
+
+test('La burbuja prepara una sola alta de grupo, conserva el reparto y vuelve a validar el PDF al confirmar',async()=>{
+    const h=grupoDePrueba();
+    const informe=await h.revisar(false,h.fichas);
+    assert.ok(!informe.gruposAlta?.length);
+    assert.equal((await h.preparar(informe)).items.some(i=>i.seleccionado),false);
+    const out=await h.revisar(true,h.fichas);
+    assert.equal(out.gruposAlta.length,1);
+    const decisiones=new Map([[out.gruposAlta[0].clave,{valor:'nueva'}]]),aprobados=new Set();
+    const plan=await Q.prepararIncorporacion(out,decisiones,aprobados,h.cliente);
+    const altas=plan.items.filter(x=>x.seleccionado);
+    assert.equal(altas.length,1);
+    assert.equal(altas[0].categoria,'nuevas');
+    assert.deepEqual(altas[0].payload.estadias.map(x=>[x.cabana_numero,x.datos.huespedes_total,x.datos.adultos,x.datos.ninos]),
+        [[2,2,null,null],[3,5,null,null]]);
+    h.pdf=null;
+    await assert.rejects(Q.confirmarIncorporacion(out,decisiones,aprobados,plan,h.cliente),e=>e.haikuConflictoDatos===true);
+    assert.equal(h.escrituras,0);
+});
+
+test('Un grupo incompleto, implícito o sin respaldo nunca se ofrece como altas sueltas',async()=>{
+    for(const cambiar of [h=>h.pdf=null,h=>h.fichas.pop(),h=>h.fichas[0].actual.huespedes_total=1,
+        h=>h.fichas[0].actual.reparto_grupo.implicito=true,h=>h.fichas[1].actual.reparto_grupo.conflicto=true,
+        h=>h.fichas[0].actual.reparto_grupo.cabanas=[2,4],h=>h.fichas[0].actual.estado_confirmacion='pendiente_por_color']){
+        const h=grupoDePrueba();
+        cambiar(h);
+        const out=await h.revisar(true,h.fichas);
+        assert.ok(!out.gruposAlta?.length,String(cambiar));
+        assert.equal(out.items.some(x=>x.accionable),false,String(cambiar));
+        assert.equal(h.escrituras,0);
+    }
+});
+
+test('Un grupo se envía una vez sin pagos, incluso con doble clic y una lectura posterior atrasada',async()=>{
+    const h=grupoDePrueba(),enviados=[];
+    // El servidor confirma el alta, pero la consulta posterior sigue devolviendo
+    // cero filas. El cierre de notas nunca debe volver a enviar la reserva.
+    const leer=h.cliente.rpc;
+    h.cliente.auth.getUser=async()=>({data:{user:{id:h.cuenta}}});
+    h.cliente.rpc=async(nombre,args)=>{
+        if(nombre!=='haiku_incorporar_libro_v1')return leer(nombre,args);
+        enviados.push(structuredClone(args.p_items));
+        return {data:{ok:true,reservas_creadas:1,estadias_agregadas:0,pagos_creados:0,actualizaciones:0,
+            resultados:args.p_items.map(x=>({tipo:x.tipo,item_id:x.item_id,reserva_id:'11111111-1111-4111-8111-111111111111'})),
+            omitidos:0,detalle_omitidos:[]}};
+    };
+    let registro={version:1,cambios:[]};
+    const window={
+        document:{getElementById:()=>({value:'',addEventListener(){}})},addEventListener(){},
+        haikuSesion:{auth:{id:h.cuenta},usuario:{activo:true},roles:['administrador']},
+        haikuSupabase:h.cliente,haikuTienePermiso:globalThis.haikuTienePermiso,
+        HAIKU_LIBRO_RESERVA_V1:{memoriaPersistente:true,listo:async()=>{},
+            estado:()=>({...globalThis.HAIKU_LIBRO_RESERVA_V1.estado(),cargado:true}),
+            leerCambiosDetectados:async()=>structuredClone(registro),guardarCambiosDetectados:async r=>{registro=structuredClone(r);}},
+        HAIKU_LIBRO_DIFERENCIAS_V1:{...require('../js/haiku-libro-diferencias-v1.js'),hoyChile:()=>'2028-04-28',
+            compararUltimasVersiones:async()=>({estado:'ok',libro_actual:{generacion:5},nuevas:h.fichas.map(({actual})=>({actual}))})},
+        HAIKU_LIBRO_CONTEXTO_V1:{actualizarDesdeLibro:async xs=>xs.map(x=>({...x,fuente_vigente:{estado:'verificada'}})),enriquecer:async xs=>xs},
+        HAIKU_LIBRO_SEMANTICA:globalThis.HAIKU_LIBRO_SEMANTICA,
+        HAIKU_LIBRO_CONSULTAS:{...Q,prepararIncorporacion:(...xs)=>Q.prepararIncorporacion(...xs,h.cliente),
+            confirmarIncorporacion:(...xs)=>Q.confirmarIncorporacion(...xs,h.cliente)},
+        HAIKU_CLOUDBEDS_COTEJO_V1:globalThis.HAIKU_CLOUDBEDS_COTEJO_V1
+    };
+    const fuente=require('node:fs').readFileSync(require.resolve('../js/supabase-asistente-libro-actualizacion-v1.js'),'utf8');
+    require('node:vm').runInNewContext(fuente,{window,structuredClone,setTimeout,clearTimeout});
+    const api=window.HAIKU_ASISTENTE_LIBRO_ACTUALIZACION_V1,memoria=await api.obtenerMemoria();
+    assert.equal(memoria.listos.length,1);
+    const lote=memoria.seleccionar([memoria.listos[0].clave]);
+    assert.equal(lote.incorporacion.listos.length,1);
+    assert.equal(lote.incorporacion.reservasListas.length,2);
+    assert.equal(enviados.length,0);
+    const [fin]=await Promise.all([api.incorporarDesdeAviso(lote),api.incorporarDesdeAviso(lote)]);
+    assert.equal(enviados.length,1);
+    assert.equal(enviados[0].length,1);
+    assert.equal(enviados[0][0].tipo,'reserva_nueva');
+    assert.equal(enviados[0][0].estadias.length,2);
+    assert.deepEqual(enviados[0][0].estadias.map(e=>[e.cabana_numero,e.datos.huespedes_total]),[[2,2],[3,5]]);
+    assert.equal(fin.reservas_creadas,1);
+    assert.equal(fin.confirmados.length,1);
+    assert.equal(fin.confirmados[0].cabana,'CAB 2, 3');
+    assert.equal(h.escrituras,0);
 });
